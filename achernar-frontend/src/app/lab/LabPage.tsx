@@ -70,6 +70,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Primitives() {
   const [slider, setSlider] = useState([40]);
+  // cmdk scrolls its selected item into view on mount, which drags the whole
+  // page down when the inline Command starts off-screen. Start with no
+  // selection; arrow keys still move the highlight.
+  const [commandValue, setCommandValue] = useState("");
   return (
     <>
       <Section title="Button">
@@ -215,7 +219,7 @@ function Primitives() {
       </Section>
 
       <Section title="Command (inline), Resizable, Sidebar">
-        <Command className="w-64 border border-border">
+        <Command className="w-64 border border-border" value={commandValue} onValueChange={setCommandValue}>
           <CommandInput placeholder="Type a command" />
           <CommandList>
             <CommandEmpty>No results.</CommandEmpty>
