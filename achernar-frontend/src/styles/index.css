@@ -16,6 +16,8 @@
 /* components/cloudValidation.css is still imported by CloudValidationPanel.tsx
    and declares @layer legacy itself; it moves here with that component. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "./tokens.css";   /* --ac-* per theme (Appendix A) */
+@import "./theme.css";
 
 /*
  * Utilities are generated only from the redesign's own directories. The legacy

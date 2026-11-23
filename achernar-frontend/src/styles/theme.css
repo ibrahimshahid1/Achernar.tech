@@ -1,0 +1,151 @@
+/*
+ * Theme wiring (redesign plan 3.12 and 3.13): variants, the shadcn contract
+ * mapped onto the --ac-* roles, the type/breakpoint scale, base rules,
+ * density, the Night guard and reduced motion.
+ */
+
+/* "dark:" means any dark-scheme theme, so shadcn's dark: rules also apply in Night. */
+@custom-variant dark     (&:where([data-theme="graphite"], [data-theme="graphite"] *, [data-theme="night"], [data-theme="night"] *));
+@custom-variant night    (&:where([data-theme="night"], [data-theme="night"] *));
+@custom-variant daylight (&:where([data-theme="daylight"], [data-theme="daylight"] *));
+
+/* The shadcn contract mapped onto Achernar roles. Declared on every themed scope,
+   so nested data-theme subtrees (the Lab page) resolve correctly. */
+:root, [data-theme] {
+  --background: var(--ac-bg);
+  --foreground: var(--ac-fg);
+  --card: var(--ac-surface-1);
+  --card-foreground: var(--ac-fg);
+  --popover: var(--ac-popover);
+  --popover-foreground: var(--ac-fg);
+  --primary: var(--ac-accent);                 /* the action colour */
+  --primary-foreground: var(--ac-accent-fg);
+  --secondary: var(--ac-surface-2);
+  --secondary-foreground: var(--ac-fg);
+  --muted: var(--ac-surface-2);
+  --muted-foreground: var(--ac-fg-secondary);
+  --accent: var(--ac-surface-3);               /* shadcn "accent" = hover surface, not the action colour */
+  --accent-foreground: var(--ac-fg);
+  --destructive: var(--ac-status-critical);
+  --border: var(--ac-border);
+  --input: var(--ac-border-strong);            /* control boundary, 3:1 or better */
+  --ring: var(--ac-ring);
+  --radius: 4px;
+  --chart-1: var(--ac-viz-1); --chart-2: var(--ac-viz-2); --chart-3: var(--ac-viz-3); --chart-4: var(--ac-viz-4);
+  --chart-5: var(--ac-viz-5); --chart-6: var(--ac-viz-6); --chart-7: var(--ac-viz-7); --chart-8: var(--ac-viz-8);
+  --sidebar: var(--ac-bg);
+  --sidebar-foreground: var(--ac-fg-secondary);
+  --sidebar-primary: var(--ac-accent);
+  --sidebar-primary-foreground: var(--ac-accent-fg);
+  --sidebar-accent: var(--ac-surface-2);
+  --sidebar-accent-foreground: var(--ac-fg);
+  --sidebar-border: var(--ac-border);
+  --sidebar-ring: var(--ac-ring);
+}
+
+/* Remove what the system bans. */
+@theme {
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --blur-*: initial;            /* removes blur-* and backdrop-blur-* */
+  --animate-*: initial;         /* no spin, pulse, bounce or ping */
+  --text-*: initial;
+  --breakpoint-*: initial;
+}
+
+/* Define the scale. "static" always emits these variables, because base CSS and
+   canvas code read them directly, not only through utilities. */
+@theme static {
+  --text-micro: 11px;  --text-micro--line-height: 14px; --text-micro--letter-spacing: 0.06em; --text-micro--font-weight: 600;
+  --text-xs: 11px;     --text-xs--line-height: 16px;
+  --text-sm: 12px;     --text-sm--line-height: 16px;
+  --text-base: 13px;   --text-base--line-height: 20px;
+  --text-md: 14px;     --text-md--line-height: 20px;
+  --text-lg: 16px;     --text-lg--line-height: 24px;
+  --text-xl: 20px;     --text-xl--line-height: 28px;
+  --text-readout: 20px;    --text-readout--line-height: 24px;
+  --text-readout-lg: 28px; --text-readout-lg--line-height: 32px;
+
+  --breakpoint-sm: 600px;   /* medium window: navigation rail */
+  --breakpoint-md: 840px;   /* two panes */
+  --breakpoint-lg: 1200px;  /* expanded sidebar, three panes */
+  --breakpoint-xl: 1600px;  /* wide */
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@theme inline {
+  /* shadcn semantic colours */
+  --color-background: var(--background);   --color-foreground: var(--foreground);
+  --color-card: var(--card);               --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);         --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);         --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);     --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);             --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);           --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);  --color-input: var(--input);  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1); --color-chart-2: var(--chart-2); --color-chart-3: var(--chart-3); --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5); --color-chart-6: var(--chart-6); --color-chart-7: var(--chart-7); --color-chart-8: var(--chart-8);
+  --color-sidebar: var(--sidebar);                         --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);         --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);           --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);           --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Achernar roles */
+  --color-viewport: var(--ac-viewport);  --color-plot: var(--ac-plot);
+  --color-surface-1: var(--ac-surface-1); --color-surface-2: var(--ac-surface-2); --color-surface-3: var(--ac-surface-3);
+  --color-border-subtle: var(--ac-border-subtle); --color-border-strong: var(--ac-border-strong);
+  --color-selection: var(--ac-selection);
+  --color-fg: var(--ac-fg); --color-fg-secondary: var(--ac-fg-secondary); --color-fg-tertiary: var(--ac-fg-tertiary);
+  --color-fg-disabled: var(--ac-fg-disabled); --color-fg-inverse: var(--ac-fg-inverse);
+  --color-link: var(--ac-link);
+  --color-status-off: var(--ac-status-off);         --color-tint-off: var(--ac-tint-off);
+  --color-status-standby: var(--ac-status-standby); --color-tint-standby: var(--ac-tint-standby);
+  --color-status-normal: var(--ac-status-normal);   --color-tint-normal: var(--ac-tint-normal);
+  --color-status-active: var(--ac-status-active);   --color-tint-active: var(--ac-tint-active);
+  --color-status-caution: var(--ac-status-caution); --color-tint-caution: var(--ac-tint-caution);
+  --color-status-serious: var(--ac-status-serious); --color-tint-serious: var(--ac-tint-serious);
+  --color-status-critical: var(--ac-status-critical); --color-tint-critical: var(--ac-tint-critical);
+  --color-well-fg: var(--ac-well-fg); --color-well-fg-muted: var(--ac-well-fg-muted); --color-well-plate: var(--ac-well-plate);
+  --color-viz-grid: var(--ac-viz-grid); --color-viz-axis: var(--ac-viz-axis); --color-viz-cursor: var(--ac-viz-cursor);
+
+  /* Shape: every radius utility resolves to 0, 2 or 4 px. */
+  --radius-xs: 2px; --radius-sm: 2px; --radius-md: 2px; --radius-lg: 4px;
+  --radius-xl: 4px; --radius-2xl: 4px; --radius-3xl: 4px; --radius-4xl: 4px;
+
+  /* Elevation: one overlay shadow, removed in Night by its token. */
+  --shadow-overlay: var(--ac-shadow-overlay);
+}
+
+/* Base, density and Night rules. */
+@layer base {
+  html { background: var(--ac-bg); color: var(--ac-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 20px;
+         font-variant-numeric: tabular-nums; font-optical-sizing: auto; }
+  /* The legacy console re-declares its own typography on .legacy-root (section 8.4). */
+  :focus-visible { outline: 2px solid var(--ac-ring); outline-offset: 1px; }
+  ::selection { background: var(--ac-selection); color: var(--ac-fg); }
+  * { scrollbar-width: thin; scrollbar-color: var(--ac-border-strong) transparent; }
+  :where(p, li, td, dd) a:not([data-slot]) { text-decoration: underline; text-underline-offset: 2px; }  /* inline links; primitives carry data-slot */
+  [data-theme="night"] body { font-weight: 500; }
+  [data-theme="night"] { caret-color: var(--ac-fg); accent-color: var(--ac-accent);
+                         --text-micro: 12px; --text-micro--line-height: 16px; --text-xs: 12px; }
+  /* The red PNG cursors (default, pointer, text, crosshair, grab) land with Night hardening in M8. */
+  [data-theme="night"] .app-shell { -webkit-touch-callout: none; }
+}
+:root { --control-h: 28px; --row-h: 28px; --control-text: 13px; --hit-min: 24px; }
+[data-density="compact"] { --control-h: 24px; --row-h: 24px; }
+@media (pointer: coarse) { :root { --control-h: 44px; --row-h: 44px; --control-text: 16px; --hit-min: 44px; } }
+
+#night-guard { display: none; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+  mix-blend-mode: multiply; background: rgb(calc(255 * var(--night-level, 0.4)) 0 0); }
+[data-theme="night"] #night-guard { display: block; }
+/* shader and authored canvases map themselves; everything else gets the red-only luma filter */
+[data-theme="night"] :is(img, video, canvas):not([data-night]) { filter: url(#night-luma); }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0s !important; transition-duration: 0s !important; } }
+[data-theme="night"] *, [data-theme="night"] ::before, [data-theme="night"] ::after { animation: none !important; transition-duration: 0s !important; }

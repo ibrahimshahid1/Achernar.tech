@@ -4,6 +4,8 @@ import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // Stylesheets load before App: index.css declares the cascade layer order, and
 // it must come before any component CSS that names a layer (cloudValidation.css).
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles/index.css";
 import App from "./App";
 

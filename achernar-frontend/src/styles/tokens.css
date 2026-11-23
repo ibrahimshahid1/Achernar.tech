@@ -1,0 +1,165 @@
+/*
+ * Achernar design tokens (redesign plan section 3.2, Appendix A).
+ * Hex is authoritative: canvas and WebGL code read these values at runtime.
+ * src/styles/tokens.contrast.test.ts parses this file and enforces the
+ * section 3.3 contrast minima, so edit tokens together with that table.
+ */
+:root,
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --ac-viewport: #080808;
+  --ac-plot: #070C16;
+  --ac-bg: #0D0E11;
+  --ac-surface-1: #15171A;
+  --ac-surface-2: #1E2124;
+  --ac-surface-3: #26292D;
+  --ac-popover: #26292D;
+  --ac-border-subtle: #25282C;
+  --ac-border: #35383D;
+  --ac-border-strong: #6F747B;
+  --ac-selection: #153758;
+  --ac-fg: #E4E6E9;
+  --ac-fg-secondary: #BABEC3;
+  --ac-fg-tertiary: #A0A5AB;
+  --ac-fg-disabled: #55585D;
+  --ac-fg-inverse: #090A0D;
+  --ac-accent: #3675B2;
+  --ac-accent-fg: #F9FAFC;
+  --ac-link: #64A4E0;
+  --ac-ring: #E6E8EA;
+  --ac-status-off: #9AA0A7;
+  --ac-status-standby: #5ECAD6;
+  --ac-status-normal: #54C57A;
+  --ac-status-active: #6AB1F3;
+  --ac-status-caution: #F0CF4C;
+  --ac-status-serious: #FB9437;
+  --ac-status-critical: #FF736A;
+  --ac-tint-off: #2A2D31;
+  --ac-tint-standby: #213438;
+  --ac-tint-normal: #1F3329;
+  --ac-tint-active: #23303D;
+  --ac-tint-caution: #383422;
+  --ac-tint-serious: #3A2B1F;
+  --ac-tint-critical: #3A2627;
+  --ac-well-fg: #E9E9E9;
+  --ac-well-fg-muted: #ABABAB;
+  --ac-viz-grid: #1E2532;
+  --ac-viz-axis: #566175;
+  --ac-viz-cursor: #CDD1D8;
+  --ac-viz-1: #4084E7;
+  --ac-viz-2: #DE7300;
+  --ac-viz-3: #B84981;
+  --ac-viz-4: #5AA266;
+  --ac-viz-5: #916AE2;
+  --ac-viz-6: #B19005;
+  --ac-viz-7: #00A199;
+  --ac-viz-8: #E54C4D;
+  --ac-well-plate: rgb(0 0 0 / 0.78);
+  --ac-shadow-overlay: 0 6px 16px -4px rgb(0 0 0 / 0.55);
+}
+
+[data-theme="night"] {
+  color-scheme: dark;
+  --ac-viewport: #000000;
+  --ac-plot: #000000;
+  --ac-bg: #000000;
+  --ac-surface-1: #0A0000;
+  --ac-surface-2: #140000;
+  --ac-surface-3: #1E0000;
+  --ac-popover: #1E0000;
+  --ac-border-subtle: #3C0000;
+  --ac-border: #6E0000;
+  --ac-border-strong: #C40000;
+  --ac-selection: #280000;
+  --ac-fg: #FF0000;
+  --ac-fg-secondary: #FA0000;
+  --ac-fg-tertiary: #F70000;
+  --ac-fg-disabled: #780000;
+  --ac-fg-inverse: #000000;
+  --ac-accent: #FF0000;
+  --ac-accent-fg: #000000;
+  --ac-link: #FF0000;
+  --ac-ring: #FF0000;
+  --ac-status-off: #C40000;
+  --ac-status-standby: #CC0000;
+  --ac-status-normal: #D40000;
+  --ac-status-active: #E00000;
+  --ac-status-caution: #EC0000;
+  --ac-status-serious: #F80000;
+  --ac-status-critical: #FF0000;
+  --ac-tint-off: #200000;
+  --ac-tint-standby: #210000;
+  --ac-tint-normal: #220000;
+  --ac-tint-active: #240000;
+  --ac-tint-caution: #250000;
+  --ac-tint-serious: #270000;
+  --ac-tint-critical: #270000;
+  --ac-well-fg: #FF0000;
+  --ac-well-fg-muted: #F70000;
+  --ac-viz-grid: #460000;
+  --ac-viz-axis: #C40000;
+  --ac-viz-cursor: #FF0000;
+  --ac-viz-1: #FF0000;
+  --ac-viz-2: #DC0000;
+  --ac-viz-3: #BE0000;
+  --ac-viz-4: #FF0000;
+  --ac-viz-5: #DC0000;
+  --ac-viz-6: #BE0000;
+  --ac-viz-7: #FF0000;
+  --ac-viz-8: #DC0000;
+  --ac-well-plate: rgb(0 0 0 / 0.85);
+  --ac-shadow-overlay: none;
+}
+
+[data-theme="daylight"] {
+  color-scheme: light;
+  --ac-viewport: #080808;
+  --ac-plot: #070C16;
+  --ac-bg: #EEF0F3;
+  --ac-surface-1: #FBFCFD;
+  --ac-surface-2: #F2F3F5;
+  --ac-surface-3: #E8EAEC;
+  --ac-popover: #FBFCFD;
+  --ac-border-subtle: #E4E6E9;
+  --ac-border: #D4D6D9;
+  --ac-border-strong: #80848A;
+  --ac-selection: #C6E1FF;
+  --ac-fg: #14161A;
+  --ac-fg-secondary: #44484D;
+  --ac-fg-tertiary: #5D6167;
+  --ac-fg-disabled: #9C9FA1;
+  --ac-fg-inverse: #FBFCFD;
+  --ac-accent: #3974BD;
+  --ac-accent-fg: #FBFCFD;
+  --ac-link: #2561A9;
+  --ac-ring: #3C7DCD;
+  --ac-status-off: #5C6168;
+  --ac-status-standby: #006B74;
+  --ac-status-normal: #007037;
+  --ac-status-active: #2A6497;
+  --ac-status-caution: #725F00;
+  --ac-status-serious: #944E00;
+  --ac-status-critical: #B42F2E;
+  --ac-tint-off: #EBECEE;
+  --ac-tint-standby: #E2EEEF;
+  --ac-tint-normal: #E2EEE9;
+  --ac-tint-active: #E6EDF3;
+  --ac-tint-caution: #EDECE4;
+  --ac-tint-serious: #F1EBE4;
+  --ac-tint-critical: #F4E8E8;
+  --ac-well-fg: #E9E9E9;
+  --ac-well-fg-muted: #ABABAB;
+  --ac-viz-grid: #1E2532;
+  --ac-viz-axis: #566175;
+  --ac-viz-cursor: #CDD1D8;
+  --ac-viz-1: #4084E7;
+  --ac-viz-2: #DE7300;
+  --ac-viz-3: #B84981;
+  --ac-viz-4: #5AA266;
+  --ac-viz-5: #916AE2;
+  --ac-viz-6: #B19005;
+  --ac-viz-7: #00A199;
+  --ac-viz-8: #E54C4D;
+  --ac-well-plate: rgb(0 0 0 / 0.78);
+  --ac-shadow-overlay: 0 6px 16px -4px rgb(0 0 0 / 0.18);
+}
