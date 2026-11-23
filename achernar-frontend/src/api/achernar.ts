@@ -57,16 +57,30 @@ export interface CamParam {
      * one of those two. Display only: send `current` (the index) when setting.
      */
     current_value?: number;
+    /** Panel section the daemon assigns (`parameter_group`). Absent from older daemons. */
+    group?: "acquisition" | "cooling" | "image" | "advanced";
 }
 
 /** A selectable stream format / binning mode (from GET /camera/formats). */
 export interface CamFormat {
     index: number;
+    /** Stable for this camera connection. Absent from older daemons. */
+    id?: string;
     format: string;
     width: number;
     height: number;
     bin: number;
+    /** Region-of-interest fraction the driver applies (`roi_num / roi_den`). */
+    roi_num?: number;
+    roi_den?: number;
     framerate: number;
+    /** The daemon can deliver this format as preview frames (`stream_type_previewable`). */
+    previewable?: boolean;
+    /**
+     * The daemon can persist this format as a capture. It does not claim the
+     * encoding is linear, lossless or suitable for calibration.
+     */
+    capture_supported?: boolean;
     /**
      * How the driver produces frames in this format.
      *

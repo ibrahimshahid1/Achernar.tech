@@ -342,6 +342,10 @@ export interface EquipmentState {
         name?: string;
         connected?: boolean;
         connection_id?: string | null;
+        /** Driver that owns this connection; `"sim"` is the simulator (plan 4.2, rule 5). */
+        driver_id?: string | null;
+        /** Index within the driver's enumeration. */
+        device_index?: number | null;
         cooling: boolean;
         temperature: number | null;
         status?: "disconnected" | "connecting" | "idle" | "streaming" | "exposing" | "downloading" | "processing" | "disconnecting" | "error";
