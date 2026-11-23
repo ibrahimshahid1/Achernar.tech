@@ -2,12 +2,62 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>web</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0D0E11" />
+    <title>Achernar</title>
+    <!-- No-flash bootstrap (redesign plan 3.13): paint the theme background and
+         restore theme, density and the Night dimmer before any CSS loads. -->
+    <style>html{background:#0D0E11}html[data-theme=night]{background:#000}html[data-theme=daylight]{background:#EEF0F3}</style>
+    <script id="theme-bootstrap">
+      (function () {
+        var d = document.documentElement, t = "graphite", lvl = 0.4, den = "regular";
+        try {
+          var p = JSON.parse(localStorage.getItem("achernar.prefs.v1") || "{}");
+          if (p.theme === "graphite" || p.theme === "daylight" || p.theme === "night") t = p.theme;
+          else if (p.theme === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "daylight" : "graphite";
+          if (typeof p.nightLevel === "number" && p.nightLevel >= 0.05 && p.nightLevel <= 1) lvl = p.nightLevel;
+          if (p.density === "compact") den = "compact";
+        } catch (e) {}
+        d.dataset.theme = t; d.dataset.density = den;
+        d.style.setProperty("--night-level", String(lvl));
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute("content", t === "night" ? "#000000" : t === "daylight" ? "#EEF0F3" : "#0D0E11");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <div id="night-guard" aria-hidden="true"></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <filter id="night-luma" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/>
+      </filter>
+    </svg>
+    <!-- Engine floor (redesign plan 8.7): Tailwind v4 needs Safari/iOS 16.4+,
+         Chrome/Edge 111+ or Firefox 128+. Older engines get a plain splash and
+         the app never mounts (src/main.tsx checks data-engine). -->
+    <script id="engine-floor">
+      (function () {
+        var ok = false;
+        try {
+          ok = typeof CSS !== "undefined" && typeof CSS.supports === "function"
+            && CSS.supports("color", "color-mix(in srgb, red 50%, blue)")
+            && typeof window.CSSLayerBlockRule === "function"
+            && typeof window.CSSPropertyRule === "function";
+        } catch (e) { ok = false; }
+        if (ok) return;
+        document.documentElement.setAttribute("data-engine", "unsupported");
+        var root = document.getElementById("root");
+        if (!root) return;
+        root.innerHTML =
+          '<main style="max-width:36rem;margin:15vh auto;padding:0 16px;font:400 16px/1.5 system-ui,sans-serif;color:#E4E6E9">' +
+          '<h1 style="font-size:20px;font-weight:600;margin:0 0 12px">Achernar needs a newer browser engine</h1>' +
+          '<p style="margin:0 0 8px">This browser cannot run the Achernar interface. Supported engines: Safari or iOS 16.4 or later, Chrome or Edge 111 or later, Firefox 128 or later.</p>' +
+          '<p style="margin:0">In the desktop app, update the operating system: macOS 13.3 or later, or Windows 10 or later with a current WebView2.</p>' +
+          '</main>';
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
