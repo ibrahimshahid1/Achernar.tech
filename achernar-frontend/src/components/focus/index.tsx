@@ -2,7 +2,7 @@ import { useState } from "react";
 import { achernarApi } from "../../api/achernar";
 import { useFocusRun, type FocusRunState, type FocusSample } from "../../hooks/useFocusRun";
 import { useSharedObs } from "../../hooks/useSharedObs";
-import type { SharedObservation } from "../../lib/sharedObservation";
+import type { SharedObservation } from "../../lib/telemetry/visionObservation";
 import {
     evaluateRb2,
     ABORT_STARS_AT_CENTRE,

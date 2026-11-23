@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useDaemonWS, type DaemonWsMessage } from "./useDaemonWS";
-import { mapSharedObservation, type SharedObservation } from "../lib/sharedObservation";
+import { mapSharedObservation, type SharedObservation } from "../lib/telemetry/visionObservation";
 
 export type {
     BackgroundProvenance,
     BackgroundSummary,
     SharedObservation,
     StarRejectionTallies,
-} from "../lib/sharedObservation";
+} from "../lib/telemetry/visionObservation";
 
 /**
  * Subscribe to VISION_UPDATE (SharedObservation) events.

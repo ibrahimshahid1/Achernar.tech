@@ -3,7 +3,7 @@ import {
     displayBackgroundLevel,
     displayBackgroundNoise,
     mapSharedObservation,
-} from "./sharedObservation";
+} from "./visionObservation";
 
 // Shapes follow the daemon's serde output for SharedObservation and
 // BackgroundResult (achernar-daemon/src/vision/{shared_observation,background_model}.rs).
