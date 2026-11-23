@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "check:styles": "node scripts/check-style-bans.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"

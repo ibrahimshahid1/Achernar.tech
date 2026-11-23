@@ -49,6 +49,13 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      # GATING: style bans (redesign plan 1.3, 3.12). Fails with file:line on
+      # banned utilities and top-layer DOM features outside
+      # achernar-frontend/scripts/style-bans.allowlist.json. The legacy
+      # console is exempt until M7, listed in the script.
+      - name: Style bans (web)
+        run: pnpm -C achernar-frontend run check:styles
+
       # GATING: strict typecheck. Catches broken imports, the kind of
       # split-brain/orphaned-module regressions this gate exists to prevent.
       - name: TypeScript typecheck (web)

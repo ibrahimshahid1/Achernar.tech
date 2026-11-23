@@ -1,0 +1,33 @@
+{
+  "description": "Exceptions to scripts/check-style-bans.mjs. Each entry names the file, the rule, the exact class or pattern, and why it is allowed. \"onlyWith\" (optional) restricts the exception to class strings that also contain every listed class, so the replacement indicator cannot be dropped while the exception still applies. An entry that matches nothing fails the check.",
+  "exceptions": [
+    {
+      "file": "src/components/ui/dropdown-menu.tsx",
+      "rule": "outline-none",
+      "pattern": "outline-none",
+      "onlyWith": ["data-highlighted:bg-selection", "data-highlighted:before:bg-link"],
+      "reason": "Menu items (item, checkbox item, radio item, sub-trigger) show focus as the highlight: bg-selection plus a 2 px link bar on the start edge. Radix moves focus with the highlight, so an outline would draw a second indicator. Plan 3.12, Highlighted items; checked by the 9.4 focus script."
+    },
+    {
+      "file": "src/components/ui/context-menu.tsx",
+      "rule": "outline-none",
+      "pattern": "outline-none",
+      "onlyWith": ["data-highlighted:bg-selection", "data-highlighted:before:bg-link"],
+      "reason": "Context-menu items show focus as the highlight: bg-selection plus a 2 px link bar on the start edge, the same treatment as dropdown-menu items. Plan 3.12, Highlighted items."
+    },
+    {
+      "file": "src/components/ui/select.tsx",
+      "rule": "outline-none",
+      "pattern": "outline-none",
+      "onlyWith": ["data-highlighted:bg-selection", "data-highlighted:before:bg-link"],
+      "reason": "Select items show focus as the highlight: bg-selection plus a 2 px link bar on the start edge. Radix Select focuses the highlighted item. Plan 3.12, Highlighted items."
+    },
+    {
+      "file": "src/components/ui/command.tsx",
+      "rule": "outline-none",
+      "pattern": "outline-none",
+      "onlyWith": ["data-selected:bg-selection", "data-selected:before:bg-link"],
+      "reason": "Command (cmdk) items show the active item as bg-selection plus a 2 px link bar; cmdk marks it data-selected while focus stays in the search input. Plan 3.12, Highlighted items."
+    }
+  ]
+}
