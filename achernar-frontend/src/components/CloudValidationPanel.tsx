@@ -4,7 +4,6 @@ import { captureContextForFrame, cocApi, freshCocSample, validRoi, type CocCaptu
 import { getHardwareTransport } from "../lib/runtime";
 import CocCoverageSummary from "./CocCoverageSummary";
 import CocCaptureContextForm from "./CocCaptureContextForm";
-import "./cloudValidation.css";
 
 
 export default function CloudValidationPanel({ cameraConnectionId, streaming, currentFrame }: {
