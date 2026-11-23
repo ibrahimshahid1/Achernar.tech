@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::hardware::camera::FrameData;
 use crate::hardware::ols_ffi::{OlsBayerType, OlsStreamType};
 use crate::state::AppState;
-use super::coc_shadow_runner::{CocShadowOutput, CocShadowRunner, COC_IMAGE_SIZE};
+use super::coc_shadow_runner::{CocDiagnosticSummary, CocShadowOutput, CocShadowRunner, COC_IMAGE_SIZE};
 
 const FRESH_SECONDS: f64 = 5.0;
 const HISTORY: usize = 8;
@@ -53,6 +53,74 @@ pub struct FrameContext {
     pub height: u32,
 }
 
+/// Operator-declared optics are separate from the camera connection identity.
+/// A body name alone cannot distinguish a lens sky view from a telescope field.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewDomain { WideField, AllSky, Telescope, #[default] Unknown }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpticsKind { Lens, Telescope, #[default] Unknown }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CaptureOptics {
+    pub kind: OpticsKind,
+    pub lens_model: Option<String>,
+    pub focal_length_mm: Option<f64>,
+    pub telescope: Option<String>,
+    pub barlow: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CaptureContext {
+    pub camera_body: Option<String>,
+    pub view: ViewDomain,
+    pub optics: CaptureOptics,
+}
+
+impl CaptureContext {
+    pub fn validate(&self) -> Result<(), String> {
+        for value in [&self.camera_body, &self.optics.lens_model, &self.optics.telescope].into_iter().flatten() {
+            if value.trim().is_empty() || value.len() > 200 {
+                return Err("Camera and optics names must contain 1-200 bytes, or be null when unknown".into());
+            }
+        }
+        for value in [self.optics.focal_length_mm, self.optics.barlow].into_iter().flatten() {
+            if !value.is_finite() || value <= 0.0 {
+                return Err("Focal length and Barlow magnification must be finite positive numbers, or null when unknown".into());
+            }
+        }
+        let invalid = match self.optics.kind {
+            OpticsKind::Lens => self.optics.telescope.is_some() || self.optics.barlow.is_some(),
+            OpticsKind::Telescope => self.optics.lens_model.is_some(),
+            OpticsKind::Unknown => self.optics.lens_model.is_some() || self.optics.telescope.is_some() || self.optics.barlow.is_some(),
+        } || match self.view {
+            ViewDomain::WideField | ViewDomain::AllSky => self.optics.kind != OpticsKind::Lens,
+            ViewDomain::Telescope => self.optics.kind != OpticsKind::Telescope,
+            ViewDomain::Unknown => false,
+        };
+        if invalid { return Err("Declared camera view and optics disagree; select lens or telescope and clear incompatible fields".into()); }
+        Ok(())
+    }
+}
+
+fn gate_capture_domain(summary: &mut CocDiagnosticSummary, capture: &CaptureContext) {
+    let reason = match capture.view {
+        ViewDomain::Unknown => Some("capture_domain_required"),
+        ViewDomain::Telescope => Some("telescope_view_unsupported"),
+        ViewDomain::WideField | ViewDomain::AllSky => None,
+    };
+    if let Some(reason) = reason {
+        summary.status = "abstained".into();
+        summary.reason = Some(reason.into());
+        summary.cloud_fraction_of_classified_sky = None;
+        summary.mean_soft_cloud_share_of_sky = None;
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigureRequest {
@@ -60,6 +128,8 @@ pub struct ConfigureRequest {
     pub model: String,
     pub roi: Option<RoiRect>,
     pub context: Option<FrameContext>,
+    #[serde(default)]
+    pub capture_context: CaptureContext,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +160,8 @@ struct Inner {
     model: String,
     roi: Option<RoiRect>,
     roi_context: Option<FrameContext>,
+    capture_context: CaptureContext,
+    capture_frame_context: Option<FrameContext>,
     revision: u64,
     history: VecDeque<Arc<Sample>>,
     reason: Option<String>,
@@ -120,10 +192,16 @@ impl CocShadowService {
         let absolute_data = if data_dir.is_absolute() {data_dir.to_path_buf()} else {std::env::current_dir().unwrap_or_else(|_|PathBuf::from(".")).join(data_dir)};
         Self { models, root: absolute_data.join("coc-shadow"), session_id: uuid::Uuid::new_v4().to_string(),
             inner: Mutex::new(Inner { enabled: false, model: "teacher".into(), roi: None, roi_context: None,
+                capture_context: CaptureContext::default(), capture_frame_context: None,
                 revision: 0, history: VecDeque::new(), reason: None, frozen: None }) }
     }
 
     pub fn configure(&self, request: ConfigureRequest, current: Option<&FrameContext>) -> Result<(), String> {
+        request.capture_context.validate()?;
+        if request.capture_context != CaptureContext::default()
+            && (request.context.as_ref() != current || current.is_none()) {
+            return Err("Capture context belongs to an old camera or image geometry; apply it to a current frame".into());
+        }
         let model = self.models.iter().find(|m| m.id == request.model).ok_or("Unknown COC model")?;
         if request.enabled && model.runner.is_none() {
             return Err(model.error.clone().unwrap_or_else(|| "Model unavailable".into()));
@@ -135,10 +213,15 @@ impl CocShadowService {
             }
         }
         let mut inner = self.inner.lock().unwrap();
+        // Updating declared optics must not carry an old sky ROI to a new view.
+        let capture_changed = inner.capture_context != request.capture_context
+            || inner.capture_frame_context.as_ref() != request.context.as_ref().filter(|_| request.capture_context != CaptureContext::default());
         inner.enabled = request.enabled;
         inner.model = request.model;
-        inner.roi = request.roi;
-        inner.roi_context = request.context.filter(|_| inner.roi.is_some());
+        inner.roi = request.roi.filter(|_| !capture_changed);
+        inner.roi_context = request.context.clone().filter(|_| inner.roi.is_some());
+        inner.capture_frame_context = request.context.filter(|_| request.capture_context != CaptureContext::default());
+        inner.capture_context = request.capture_context;
         inner.revision += 1;
         inner.history.clear();
         inner.frozen = None;
@@ -161,6 +244,11 @@ impl CocShadowService {
             "models":self.models.iter().map(|m| json!({"id":m.id,"loaded":m.runner.is_some(),
                 "model_sha256":m.runner.as_ref().map(|r|r.model_sha256()),"error":m.error})).collect::<Vec<_>>(),
             "latest":latest.map(|sample| &sample.payload),"roi":inner.roi,
+            "capture_context":inner.capture_context,
+            "capture_frame_context":inner.capture_frame_context,
+            "capture_context_valid_for_current_camera":inner.capture_frame_context.as_ref()==current && current.is_some(),
+            "model_training_domain":"Lenghu processed all-sky fisheye images",
+            "local_camera_qualified":false,
             "roi_valid_for_current_camera":inner.roi.is_some() && inner.roi_context.as_ref()==current})
     }
 
@@ -203,6 +291,7 @@ impl CocShadowService {
         let manifest = json!({"schema_version":1,"task":"coc_local_preview_review","sample_id":sample.id,
             "session_id":self.session_id,"rig_id":rig_id,"saved_at":chrono::Utc::now().to_rfc3339(),
             "sample":sample.payload,"files":hashes,"operator_notes":request.notes,
+            "capture_context":sample.payload["capture_context"],"capture_context_source":"operator_declared",
             "label_type":"unadjudicated_review","training_approved":false,"runtime_eligible":false,
             "independent_night_id":Value::Null,"local_camera_qualified":false,
             "limitations":["Rendered preview diagnostic; not a linear RAW/science exposure or pixel-level human ground truth.",
@@ -314,8 +403,9 @@ fn rendered_rgb(frame: &FrameData) -> Result<(Vec<u8>,u32,u32),String> {
     }
 }
 
-fn build_sample(frame: &FrameData, context: FrameContext, output: CocShadowOutput, roi: Option<RoiRect>,
+fn build_sample(frame: &FrameData, context: FrameContext, mut output: CocShadowOutput, roi: Option<RoiRect>, capture: CaptureContext,
     source_rgb: &[u8], model: &str, model_sha: &str, manifest_sha: &str, elapsed: f64) -> Result<Sample,String> {
+    gate_capture_domain(&mut output.summary, &capture);
     let size = COC_IMAGE_SIZE as u32;
     let input = png(&output.input_rgb,size,size)?;
     let overlay = png(&output.overlay_rgb,size,size)?;
@@ -325,6 +415,9 @@ fn build_sample(frame: &FrameData, context: FrameContext, output: CocShadowOutpu
         "source_timestamp":frame.unix_timestamp,"received_at":chrono::Utc::now().to_rfc3339(),
         "source_format":format!("{:?}",frame.format),"inference_ms":elapsed,"model":model,"model_sha256":model_sha,
         "bundle_manifest_sha256":manifest_sha,
+        "capture_context":capture,"capture_context_source":"operator_declared",
+        "model_training_domain":"Lenghu processed all-sky fisheye images",
+        "local_camera_qualified":false,
         "summary":output.summary,"roi":roi,"image_size":size,
         "input_png_base64":STANDARD.encode(&input),"overlay_png_base64":STANDARD.encode(&overlay)});
     let mut logits = Vec::with_capacity(output.logits.len()*4);
@@ -354,13 +447,17 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
             let Some(context)=current_context(&state) else { last=None; continue; };
             let Some(frame)=state.latest_frame.lock().unwrap().clone() else { continue; };
             if frame.stream_generation!=context.generation || frame.width as u32!=context.width || frame.height as u32!=context.height { continue; }
-            let (revision,model_id,roi)={
+            let (revision,model_id,roi,capture)={
                 let mut inner=service.inner.lock().unwrap();
                 if !inner.enabled { continue; }
+                if inner.capture_frame_context.as_ref()!=Some(&context) && inner.capture_context!=CaptureContext::default() {
+                    inner.capture_context=CaptureContext::default(); inner.capture_frame_context=None;
+                    inner.roi=None; inner.roi_context=None; inner.revision+=1; inner.history.clear(); inner.frozen=None;
+                }
                 if inner.roi_context.as_ref()!=Some(&context) && inner.roi.is_some() {
                     inner.roi=None; inner.roi_context=None; inner.revision+=1; inner.history.clear(); inner.frozen=None;
                 }
-                (inner.revision,inner.model.clone(),inner.roi)
+                (inner.revision,inner.model.clone(),inner.roi,inner.capture_context.clone())
             };
             let identity=(context.generation,frame.frame_counter,revision);
             if last==Some(identity) { continue; }
@@ -377,7 +474,7 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
                 let mask=roi.map(|r|r.mask(width,height));
                 let start=Instant::now();
                 let output=runner.predict_rgb8(&rgb,width,height,mask.as_deref())?;
-                build_sample(&frame,worker_context,output,roi,&rgb,&model_id,&model_sha,&manifest_sha,start.elapsed().as_secs_f64()*1000.0)
+                build_sample(&frame,worker_context,output,roi,capture,&rgb,&model_id,&model_sha,&manifest_sha,start.elapsed().as_secs_f64()*1000.0)
             }).await.unwrap_or_else(|e|Err(format!("COC worker failed: {e}")));
             let _barrier=state.camera_observation_barrier.lock().unwrap();
             if current_context(&state).as_ref()!=Some(&context) { continue; }
@@ -395,6 +492,79 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lens_context() -> CaptureContext {
+        serde_json::from_value(json!({"camera_body":"Canon EOS R50","view":"wide_field",
+            "optics":{"kind":"lens","lens_model":"RF-S 18-45mm F4.5-6.3 IS STM","focal_length_mm":18}})).unwrap()
+    }
+
+    #[test]
+    fn capture_domain_is_declared_without_promoting_local_accuracy() {
+        let pixels=COC_IMAGE_SIZE*COC_IMAGE_SIZE;
+        let (summary,_,_)=super::super::coc_shadow_runner::summarize_logits(&vec![0.0;3*pixels],Some(&vec![true;pixels]),0.3).unwrap();
+        assert!(summary.cloud_fraction_of_classified_sky.is_some());
+        for (view,reason) in [(ViewDomain::Unknown,"capture_domain_required"),(ViewDomain::Telescope,"telescope_view_unsupported")] {
+            let mut value=summary.clone();
+            gate_capture_domain(&mut value,&CaptureContext{view,..CaptureContext::default()});
+            assert_eq!(value.status,"abstained");
+            assert_eq!(value.reason.as_deref(),Some(reason));
+            assert_eq!(value.cloud_fraction_of_classified_sky,None);
+            assert_eq!(value.mean_soft_cloud_share_of_sky,None);
+            assert_eq!(value.cloud_area_fraction_of_roi,summary.cloud_area_fraction_of_roi);
+        }
+        for view in [ViewDomain::WideField,ViewDomain::AllSky] {
+            let mut value=summary.clone();
+            gate_capture_domain(&mut value,&CaptureContext{view,..lens_context()});
+            assert_eq!(value.cloud_fraction_of_classified_sky,summary.cloud_fraction_of_classified_sky);
+            assert!(!value.runtime_eligible);
+            assert!(!value.probability_calibrated);
+            assert_eq!(value.promotion_status,"research");
+        }
+    }
+
+    #[test]
+    fn capture_context_rejects_contradictions_and_invalid_measurements() {
+        assert!(CaptureContext::default().validate().is_ok());
+        assert!(lens_context().validate().is_ok());
+        for value in [0.0,-1.0,f64::NAN,f64::INFINITY] {
+            let mut capture=lens_context();capture.optics.focal_length_mm=Some(value);
+            assert!(capture.validate().is_err());
+            capture.optics.focal_length_mm=None;capture.optics.barlow=Some(value);capture.optics.kind=OpticsKind::Telescope;capture.view=ViewDomain::Telescope;capture.optics.lens_model=None;
+            assert!(capture.validate().is_err());
+        }
+        let mut capture=lens_context();capture.view=ViewDomain::Telescope;
+        assert!(capture.validate().is_err());
+        capture=lens_context();capture.optics.telescope=Some("Z114".into());
+        assert!(capture.validate().is_err());
+        capture=lens_context();capture.camera_body=Some(" ".into());
+        assert!(capture.validate().is_err());
+        assert!(serde_json::from_value::<CaptureContext>(json!({"view":"guessed"})).is_err());
+    }
+
+    #[test]
+    fn changing_capture_context_clears_old_roi_and_frozen_review() {
+        let service=CocShadowService{models:vec![Model{id:"teacher".into(),runner:None,error:None}],
+            inner:Mutex::new(Inner{enabled:false,model:"teacher".into(),roi:None,roi_context:None,
+                capture_context:CaptureContext::default(),capture_frame_context:None,revision:0,
+                history:VecDeque::new(),reason:None,frozen:None}),root:PathBuf::new(),session_id:"test".into()};
+        let context=FrameContext{generation:1,connection_id:"r50".into(),width:1620,height:1080};
+        let roi=RoiRect{left:0.0,top:0.0,right:1.0,bottom:1.0};
+        let configure=|capture:CaptureContext,frame:FrameContext,region:Option<RoiRect>|ConfigureRequest{
+            enabled:false,model:"teacher".into(),roi:region,context:Some(frame),capture_context:capture};
+        service.configure(configure(lens_context(),context.clone(),None),Some(&context)).unwrap();
+        service.configure(configure(lens_context(),context.clone(),Some(roi)),Some(&context)).unwrap();
+        let sample=Arc::new(Sample{id:"old".into(),context:context.clone(),source_timestamp:0.0,payload:json!({}),files:vec![]});
+        {let mut inner=service.inner.lock().unwrap();inner.history.push_back(sample.clone());inner.frozen=Some((sample,Instant::now()));}
+        let mut zoom=lens_context();zoom.optics.focal_length_mm=Some(45.0);
+        service.configure(configure(zoom,context.clone(),Some(roi)),Some(&context)).unwrap();
+        let inner=service.inner.lock().unwrap();
+        assert!(inner.roi.is_none());assert!(inner.history.is_empty());assert!(inner.frozen.is_none());
+        drop(inner);
+        let replacement=FrameContext{generation:2,..context.clone()};
+        assert!(service.configure(configure(lens_context(),context.clone(),None),Some(&replacement)).is_err());
+        assert_eq!(service.snapshot(Some(&replacement),0.0)["capture_context_valid_for_current_camera"],false);
+        assert_eq!(service.snapshot(None,0.0)["capture_context_valid_for_current_camera"],false);
+    }
     #[test]
     fn jpeg_orientation_must_preserve_independent_roi_geometry() {
         // SOI, APP1 containing one primary TIFF orientation, EOI.

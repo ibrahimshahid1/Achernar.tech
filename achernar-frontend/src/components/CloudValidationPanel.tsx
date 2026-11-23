@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { cocApi, freshCocSample, validRoi, type CocRoi, type CocSample } from "../api/coc";
+import { captureContextForFrame, cocApi, freshCocSample, validRoi, type CocCaptureContext, type CocRoi, type CocSample } from "../api/coc";
 import { getHardwareTransport } from "../lib/runtime";
 import CocCoverageSummary from "./CocCoverageSummary";
+import CocCaptureContextForm from "./CocCaptureContextForm";
 import "./cloudValidation.css";
 
 
@@ -20,6 +21,7 @@ export default function CloudValidationPanel({ cameraConnectionId, streaming, cu
     const [selecting, setSelecting] = useState(false);
     const [start, setStart] = useState<{ x: number; y: number } | null>(null);
     const [roi, setRoi] = useState<CocRoi | null>(null);
+    const [captureDirty, setCaptureDirty] = useState(false);
     const query = useQuery({ queryKey: ["coc", "status", getHardwareTransport()], queryFn: cocApi.status,
         refetchInterval: 1000, refetchIntervalInBackground: true, retry: false, staleTime: 0 });
     useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 500); return () => window.clearInterval(timer); }, []);
@@ -32,10 +34,16 @@ export default function CloudValidationPanel({ cameraConnectionId, streaming, cu
     const generation = sample?.context.generation;
     const width = sample?.context.width;
     const height = sample?.context.height;
+    const frameContext = cameraConnectionId && streaming && currentFrame?.stream_generation !== undefined
+        && currentFrame.width !== undefined && currentFrame.height !== undefined
+        ? { connection_id: cameraConnectionId, generation: currentFrame.stream_generation, width: currentFrame.width, height: currentFrame.height }
+        : sample?.context ?? null;
+    const captureContext = captureContextForFrame(data, frameContext);
+    useEffect(() => { setCaptureDirty(false); }, [cameraConnectionId, currentFrame?.stream_generation, currentFrame?.width, currentFrame?.height]);
     useEffect(() => { setRoi(null); setStart(null); setSelecting(false); setFrozen(null); setNotes(""); }, [cameraConnectionId, generation, width, height]);
-    const change = async (enabled: boolean, model: string, region: CocRoi | null) => {
+    const change = async (enabled: boolean, model: string, region: CocRoi | null, capture: CocCaptureContext = captureContext, applyingCapture = false) => {
         setBusy(true); setError(""); setFrozen(null); setNotes("");
-        try { await cocApi.configure(enabled, model, region, region ? sample?.context ?? null : null); await query.refetch(); }
+        try { await cocApi.configure(enabled, model, region, frameContext, capture); await query.refetch(); if (applyingCapture) setCaptureDirty(false); }
         catch (failure) { setError(failure instanceof Error ? failure.message : "COC configuration failed."); }
         finally { setBusy(false); }
     };
@@ -75,8 +83,13 @@ export default function CloudValidationPanel({ cameraConnectionId, streaming, cu
         <p role="status">{query.isError ? "COC status unavailable; previous predictions hidden." : data?.reason ?? data?.status ?? "Checking COC model..."}</p>
         {data?.models.filter((model) => !model.loaded).map((model) => <p key={model.id}>{model.id}: {model.error}</p>)}
         {(error || query.error) && <p className="error-details">{error || (query.error instanceof Error ? query.error.message : "Status request failed.")}</p>}
+        <CocCaptureContextForm key={`${cameraConnectionId}:${currentFrame?.stream_generation}:${currentFrame?.width}:${currentFrame?.height}`}
+            captureContext={captureContext} busy={busy} canApply={!!frameContext && !!data}
+            onEdit={() => { setCaptureDirty(true); setShowPrediction(false); setFrozen(null); setNotes(""); setRoi(null); }}
+            onApply={(capture) => void change(data?.enabled ?? false, data?.model ?? "teacher", null, capture, true)} />
+        {captureDirty && <p role="status">Camera-view edits have not been applied. Apply the view before reviewing predictions or selecting a sky region.</p>}
         <div className="button-row">
-            <button className="btn" type="button" disabled={busy || !live} onClick={() => void freeze()}>Freeze a review frame</button>
+            <button className="btn" type="button" disabled={busy || !live || captureDirty} onClick={() => void freeze()}>Freeze a review frame</button>
             {frozen && <button className="btn" type="button" onClick={() => { setFrozen(null); setNotes(""); }}>Return to live</button>}
         </div>
         {frozen && !frozenValid && <p>Frozen review expired or camera status changed. Freeze a fresh frame.</p>}
@@ -93,17 +106,19 @@ export default function CloudValidationPanel({ cameraConnectionId, streaming, cu
                         {shownRoi && <div className="coc-roi-box" style={{ left: `${shownRoi.left * 100}%`, top: `${shownRoi.top * 100}%`, width: `${(shownRoi.right - shownRoi.left) * 100}%`, height: `${(shownRoi.bottom - shownRoi.top) * 100}%` }} />}
                     </div>
                 </figure>
-                {showPrediction && <figure><figcaption>Predicted overlay · blue sky, white cloud, orange contamination</figcaption><img alt="Uncalibrated COC segmentation overlay" src={`data:image/png;base64,${sample.overlay_png_base64}`} /></figure>}
+                {showPrediction && !captureDirty && <figure><figcaption>Predicted overlay · blue sky, white cloud, orange contamination</figcaption><img alt="Uncalibrated COC segmentation overlay" src={`data:image/png;base64,${sample.overlay_png_base64}`} /></figure>}
             </div>
             <div className="button-row">
-                <button className="btn" type="button" onClick={() => setShowPrediction(!showPrediction)}>{showPrediction ? "Hide prediction" : "Show prediction"}</button>
-                <button className="btn" type="button" disabled={busy || !!frozenValid} onClick={() => { setSelecting(true); setRoi(null); }}>Select sky region</button>
-                <button className="btn" type="button" disabled={busy || !!frozenValid || !roi || !validRoi(roi)} onClick={() => void change(true, data?.model ?? "teacher", roi)}>Apply selected region</button>
-                <button className="btn" type="button" disabled={busy || !data?.roi} onClick={() => { setRoi(null); void change(true, data?.model ?? "teacher", null); }}>Clear region</button>
+                <button className="btn" type="button" disabled={captureDirty} onClick={() => setShowPrediction(!showPrediction)}>{showPrediction ? "Hide prediction" : "Show prediction"}</button>
+                <button className="btn" type="button" disabled={busy || !!frozenValid || captureDirty} onClick={() => { setSelecting(true); setRoi(null); }}>Select sky region</button>
+                <button className="btn" type="button" disabled={busy || !!frozenValid || captureDirty || !roi || !validRoi(roi)} onClick={() => void change(true, data?.model ?? "teacher", roi)}>Apply selected region</button>
+                <button className="btn" type="button" disabled={busy || !data?.roi || captureDirty} onClick={() => { setRoi(null); void change(true, data?.model ?? "teacher", null); }}>Clear region</button>
             </div>
             <p>Select the region from the input image, independently of the prediction. Reselect after changing framing. Without a region, maps are available and coverage summaries abstain.</p>
-            {showPrediction && <div>
-                <p>Diagnostic: {sample.summary.status}{sample.summary.reason ? ` · ${sample.summary.reason.replace(/_/g, " ")}` : ""}</p>
+            {showPrediction && !captureDirty && <div>
+                <p>Diagnostic: {sample.summary.status}{sample.summary.reason ? ` · ${sample.summary.reason === "capture_domain_required"
+                    ? "Apply the camera view before reviewing cloud cover" : sample.summary.reason === "telescope_view_unsupported"
+                    ? "Cloud cover is unavailable for telescope fields" : sample.summary.reason.replace(/_/g, " ")}` : ""}</p>
                 <CocCoverageSummary summary={sample.summary} />
             </div>}
             <label className="coc-notes">Review notes <textarea disabled={!frozenValid} maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Visible clouds, uncertain regions, glow/foreground, camera settings or a framing change" /></label>

@@ -28,7 +28,7 @@ describe("COC image-area cloud coverage", () => {
         expect(rendered(summary({ cloud_area_fraction_of_roi: 0.8, cloud_fraction_of_classified_sky: 1 })))
             .toContain("Cloud cover: 100.0% of classified sky");
     });
-    it.each(["valid_region_required", "empty_valid_region", "no_classified_sky", "contamination_exceeds_diagnostic_threshold", "uninformative_rgb_input"])
+    it.each(["valid_region_required", "empty_valid_region", "no_classified_sky", "contamination_exceeds_diagnostic_threshold", "uninformative_rgb_input", "capture_domain_required", "telescope_view_unsupported"])
         ("shows unavailable on %s instead of turning an abstention into clear sky", (reason) => {
             const value = summary({ status: "abstained", reason, cloud_fraction_of_classified_sky: null });
             expect(rendered(value)).toContain("<strong>Cloud cover: Unavailable</strong>");

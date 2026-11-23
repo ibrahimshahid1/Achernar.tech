@@ -7,6 +7,38 @@ export interface CocContext {
     height: number;
 }
 export interface CocRoi { left: number; top: number; right: number; bottom: number }
+export interface CocCaptureContext {
+    camera_body: string | null;
+    view: "wide_field" | "all_sky" | "telescope" | "unknown";
+    optics: {
+        kind: "lens" | "telescope" | "unknown";
+        lens_model: string | null;
+        focal_length_mm: number | null;
+        telescope: string | null;
+        barlow: number | null;
+    };
+}
+export const emptyCaptureContext = (): CocCaptureContext => ({ camera_body: null, view: "unknown",
+    optics: { kind: "unknown", lens_model: null, focal_length_mm: null, telescope: null, barlow: null } });
+const captureContextDeclared = (capture: CocCaptureContext) => capture.view !== "unknown" || capture.camera_body !== null
+    || capture.optics.kind !== "unknown" || capture.optics.lens_model !== null || capture.optics.focal_length_mm !== null
+    || capture.optics.telescope !== null || capture.optics.barlow !== null;
+
+export function validCaptureContext(value: CocCaptureContext | undefined): boolean {
+    if (!value || !value.optics) return false;
+    const { optics } = value;
+    if (![value.camera_body, optics.lens_model, optics.telescope].every((name) => name === null
+        || typeof name === "string" && name.trim().length > 0 && new TextEncoder().encode(name).length <= 200)) return false;
+    if (![optics.focal_length_mm, optics.barlow].every((number) => number === null
+        || typeof number === "number" && Number.isFinite(number) && number > 0)) return false;
+    if (optics.kind === "lens" && (optics.telescope !== null || optics.barlow !== null)
+        || optics.kind === "telescope" && optics.lens_model !== null
+        || optics.kind === "unknown" && (optics.lens_model !== null || optics.telescope !== null || optics.barlow !== null)
+        || !["lens", "telescope", "unknown"].includes(optics.kind)) return false;
+    return (value.view === "wide_field" || value.view === "all_sky") && optics.kind === "lens"
+        || value.view === "telescope" && optics.kind === "telescope" || value.view === "unknown";
+}
+
 export interface CocSample {
     sample_id: string;
     context: CocContext;
@@ -21,6 +53,9 @@ export interface CocSample {
     input_png_base64: string;
     overlay_png_base64: string;
     roi: CocRoi | null;
+    capture_context: CocCaptureContext;
+    local_camera_qualified: false;
+    model_training_domain: string;
     summary: {
         status: string; reason: string | null;
         cloud_area_fraction_of_roi: number | null;
@@ -42,6 +77,19 @@ export interface CocStatus {
     latest: CocSample | null;
     roi: CocRoi | null;
     roi_valid_for_current_camera: boolean;
+    capture_context: CocCaptureContext;
+    capture_context_valid_for_current_camera: boolean;
+    capture_frame_context: CocContext | null;
+    local_camera_qualified: false;
+    model_training_domain: string;
+}
+
+/** A cached status response must never redeclare old optics on a new stream. */
+export function captureContextForFrame(status: CocStatus | undefined, frame: CocContext | null): CocCaptureContext {
+    const bound = status?.capture_frame_context;
+    return status?.capture_context_valid_for_current_camera && bound && frame
+        && bound.connection_id === frame.connection_id && bound.generation === frame.generation
+        && bound.width === frame.width && bound.height === frame.height ? status.capture_context : emptyCaptureContext();
 }
 
 export function validRoi(roi: CocRoi): boolean {
@@ -71,14 +119,19 @@ export const cocApi = {
     async status(): Promise<CocStatus> {
         const value = await request<CocStatus>("coc.status");
         if (value?.contract_version !== "coc-segmentation-v1" || value.shadow_only !== true
-            || value.runtime_eligible !== false || !Array.isArray(value.models)) {
+            || value.runtime_eligible !== false || !Array.isArray(value.models)
+            || !validCaptureContext(value.capture_context) || value.local_camera_qualified !== false) {
             throw new Error("The daemon does not expose the expected COC shadow contract.");
         }
         return value;
     },
-    configure(enabled: boolean, model: string, roi: CocRoi | null, context: CocContext | null): Promise<CocStatus> {
+    configure(enabled: boolean, model: string, roi: CocRoi | null, context: CocContext | null,
+        captureContext: CocCaptureContext = emptyCaptureContext()): Promise<CocStatus> {
         if (roi && (!validRoi(roi) || !context)) return Promise.reject(new Error("Select a valid sky region on a current frame."));
-        return request("coc.configure", { enabled, model, roi, context });
+        if (!validCaptureContext(captureContext)) return Promise.reject(new Error("Camera view and optics must agree; use positive measurements or leave unknown values blank."));
+        if (captureContextDeclared(captureContext) && !context)
+            return Promise.reject(new Error("Apply camera view details to a current frame."));
+        return request("coc.configure", { enabled, model, roi, context, capture_context: captureContext });
     },
     freeze(sampleId: string): Promise<CocSample> {
         return request("coc.freeze_sample", { sample_id: sampleId });

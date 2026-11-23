@@ -100,9 +100,11 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
         .iter()
         .any(|m| m["id"] == "teacher" && m["loaded"] == true));
     inject_preview(&state, &rgb, 1);
+    let initial_context=crate::vision::coc_shadow::current_context(&state).unwrap();
+    let capture_context=json!({"camera_body":"Injected R50 fixture","view":"wide_field","optics":{"kind":"lens","lens_model":"Fixture lens","focal_length_mm":18}});
     configure_value(
         &state,
-        serde_json::from_value(json!({"enabled":true,"model":"teacher","roi":null,"context":null}))
+        serde_json::from_value(json!({"enabled":true,"model":"teacher","roi":null,"context":initial_context,"capture_context":capture_context}))
             .unwrap(),
     )
     .unwrap();
@@ -123,7 +125,7 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
     assert!(configure_value(
         &state,
         serde_json::from_value(
-            json!({"enabled":true,"model":"teacher","roi":roi,"context":wrong_context})
+            json!({"enabled":true,"model":"teacher","roi":roi,"context":wrong_context,"capture_context":capture_context})
         )
         .unwrap()
     )
@@ -132,7 +134,7 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
     configure_value(
         &state,
         serde_json::from_value(
-            json!({"enabled":true,"model":"teacher","roi":roi,"context":context}),
+            json!({"enabled":true,"model":"teacher","roi":roi,"context":context,"capture_context":capture_context}),
         )
         .unwrap(),
     )
@@ -169,6 +171,10 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
     assert_eq!(manifest["sample_id"], sample_id);
     assert_eq!(manifest["training_approved"], false);
     assert_eq!(manifest["runtime_eligible"], false);
+    assert_eq!(manifest["capture_context"]["view"], "wide_field");
+    assert_eq!(manifest["capture_context"]["optics"]["focal_length_mm"].as_f64(), Some(18.0));
+    assert_eq!(manifest["capture_context_source"], "operator_declared");
+    assert_eq!(manifest["local_camera_qualified"], false);
     assert_eq!(manifest["sample"]["context"], status["latest"]["context"]);
     assert_eq!(manifest["sample"]["roi"], roi);
     assert!(manifest["files"]["independent_roi.png"].is_object());
@@ -203,6 +209,26 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
     )
     .await
     .is_err());
+    // The same body can be moved onto a telescope without changing preview
+    // geometry. Declared optics still invalidate the old region and review.
+    let telescope_context=json!({"camera_body":"Injected R50 fixture","view":"telescope",
+        "optics":{"kind":"telescope","telescope":"Z114","focal_length_mm":900,"barlow":2}});
+    for region in [Value::Null,roi.clone()] {
+        configure_value(&state,serde_json::from_value(json!({"enabled":true,"model":"teacher","roi":region,
+            "context":context,"capture_context":telescope_context})).unwrap()).unwrap();
+    }
+    inject_preview(&state,&rgb,4);
+    let telescope_status=wait_for_sample(&state,true,4).await;
+    assert_eq!(telescope_status["latest"]["summary"]["reason"],"telescope_view_unsupported");
+    assert_eq!(telescope_status["latest"]["summary"]["cloud_fraction_of_classified_sky"],Value::Null);
+    assert!(telescope_status["latest"]["summary"]["cloud_area_fraction_of_roi"].is_number());
+    let telescope_id=telescope_status["latest"]["sample_id"].as_str().unwrap();
+    freeze_value(&state,serde_json::from_value(json!({"sample_id":telescope_id})).unwrap()).unwrap();
+    configure_value(&state,serde_json::from_value(json!({"enabled":true,"model":"teacher","roi":null,
+        "context":context,"capture_context":capture_context})).unwrap()).unwrap();
+    assert!(save_value(state.clone(),serde_json::from_value(json!({"sample_id":telescope_id,"notes":"obsolete optics"})).unwrap()).await.is_err());
+    let unchanged_manifest:Value=serde_json::from_slice(&std::fs::read(saved_path.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(unchanged_manifest["capture_context"],manifest["capture_context"]);
     assert!(state.camera.lock().unwrap().is_none());
     assert!(state.mount.lock().unwrap().is_none());
     assert!(state.focuser.lock().unwrap().is_none());
@@ -227,12 +253,18 @@ async fn real_worker_api_roi_durable_save_and_disconnect() {
     let disconnected = status_value(&state);
     assert_eq!(disconnected["latest"], Value::Null);
     assert_eq!(disconnected["roi_valid_for_current_camera"], false);
+    assert_eq!(disconnected["capture_context_valid_for_current_camera"], false);
     assert!(save_value(
         state.clone(),
         serde_json::from_value(json!({"sample_id":sample_id,"notes":"disconnected"})).unwrap()
     )
     .await
     .is_err());
+    inject_preview(&state,&rgb,5);
+    let replacement=wait_for_sample(&state,false,5).await;
+    assert_eq!(replacement["latest"]["capture_context"]["view"],"unknown");
+    assert_eq!(replacement["latest"]["summary"]["reason"],"capture_domain_required");
+    assert_eq!(replacement["latest"]["summary"]["cloud_fraction_of_classified_sky"],Value::Null);
     worker.abort();
     let _ = worker.await;
     let pool = state.local_store.pool().clone();
