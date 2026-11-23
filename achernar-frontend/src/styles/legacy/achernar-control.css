@@ -1,46 +1,57 @@
 :root {
-    --bg: #030712;
-    --bg-elevated: #050b1a;
-    --text: #e5e7eb;
-    --text-soft: #cbd5e1;
-    --text-mute: #94a3b8;
+    --lg-bg: #030712;
+    --lg-bg-elevated: #050b1a;
+    --lg-text: #e5e7eb;
+    --lg-text-soft: #cbd5e1;
+    --lg-text-mute: #94a3b8;
 
-    --accent: #2563eb;
-    --accent-soft: rgba(37, 99, 235, 0.18);
+    --lg-accent: #2563eb;
+    --lg-accent-soft: rgba(37, 99, 235, 0.18);
 
-    --border-subtle: rgba(75, 85, 99, 0.55);
+    --lg-border-subtle: rgba(75, 85, 99, 0.55);
 
-    --radius-xl: 26px;
-    --radius-lg: 18px;
-    --radius-md: 12px;
+    --lg-radius-xl: 26px;
+    --lg-radius-lg: 18px;
+    --lg-radius-md: 12px;
 
-    --shadow-subtle: 0 18px 60px rgba(0, 0, 0, 0.55);
-    --transition-fast: 160ms;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --lg-shadow-subtle: 0 18px 60px rgba(0, 0, 0, 0.55);
+    --lg-transition-fast: 160ms;
+    --lg-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-* {
+/* Was "* { box-sizing: border-box }". legacy/reset.css reverts Preflight's
+   version inside the console, so it is restored here at zero specificity. */
+:where(.legacy-root, .legacy-root *) {
     box-sizing: border-box
 }
 
-html,
-body {
-    height: 100%
-}
-
-body {
-    margin: 0;
-    font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
-    background:
-        radial-gradient(circle at 15% 10%, rgba(37, 99, 235, 0.22), transparent 45%),
-        radial-gradient(circle at 90% 80%, rgba(56, 189, 248, 0.12), transparent 55%),
-        radial-gradient(circle at 45% 60%, rgba(14, 165, 233, 0.08), transparent 55%),
-        #020617;
-    color: var(--text);
+/*
+ * The console used to style <body>. Since M1 it styles .legacy-root, a wrapper
+ * that only the legacy console renders (redesign plan 8.4). The old margin
+ * and height rules are gone: body margins come from Preflight, and the
+ * wrapper sets its own min-height.
+ */
+.legacy-root {
+    /* The old typography, re-declared so the new 13 px / tabular-figure body
+       base never reaches unsized legacy elements. */
+    font: 400 16px/normal system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial;
+    font-variant-numeric: normal;
+    /* :root is color-scheme: dark now; the console's native controls stay light. */
+    color-scheme: normal;
+    color: var(--lg-text);
     padding: 16px;
+    min-height: 100vh;
+    /* On <body> this background painted the canvas as one viewport-sized tile,
+       repeated down the page. Size each gradient to that tile so long pages
+       look the same. */
+    background:
+        radial-gradient(circle at 15% 10%, rgba(37, 99, 235, 0.22), transparent 45%) 0 0 / 100% 100vh,
+        radial-gradient(circle at 90% 80%, rgba(56, 189, 248, 0.12), transparent 55%) 0 0 / 100% 100vh,
+        radial-gradient(circle at 45% 60%, rgba(14, 165, 233, 0.08), transparent 55%) 0 0 / 100% 100vh,
+        #020617;
 }
 
-.app-root {
+.legacy-root .app-root {
     max-width: 1300px;
     margin: 0 auto
 }
@@ -99,7 +110,7 @@ body {
 }
 
 .brand-title {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     letter-spacing: 0.12em;
     text-transform: uppercase;
     font-size: 0.92rem;
@@ -114,7 +125,7 @@ body {
 }
 
 .nav-link {
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     text-decoration: none;
     font-size: 0.78rem;
     padding: 8px 10px;
@@ -123,7 +134,7 @@ body {
     display: inline-flex;
     gap: 8px;
     align-items: center;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .nav-link .dot {
@@ -140,7 +151,7 @@ body {
 }
 
 .nav-link.active {
-    background: var(--accent-soft);
+    background: var(--lg-accent-soft);
     border-color: rgba(37, 99, 235, 0.55);
     color: #dbeafe;
 }
@@ -168,7 +179,7 @@ body {
     border: none;
     outline: none;
     background: transparent;
-    color: var(--text);
+    color: var(--lg-text);
     font-size: 0.78rem;
     width: 260px;
 }
@@ -211,7 +222,7 @@ body {
     place-items: center;
     border: 1px solid rgba(37, 99, 235, 0.45);
     background: rgba(37, 99, 235, 0.12);
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
 }
 
 /* MAIN LAYOUT */
@@ -228,11 +239,11 @@ body {
     background:
         radial-gradient(circle at top left, rgba(37, 99, 235, 0.10), transparent 55%),
         radial-gradient(circle at bottom right, rgba(8, 47, 73, 0.20), transparent 55%),
-        var(--bg-elevated);
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--border-subtle);
+        var(--lg-bg-elevated);
+    border-radius: var(--lg-radius-xl);
+    border: 1px solid var(--lg-border-subtle);
     padding: 14px 14px 10px;
-    box-shadow: var(--shadow-subtle);
+    box-shadow: var(--lg-shadow-subtle);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -258,7 +269,7 @@ body {
 
 .panel-subtitle {
     font-size: 0.82rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     max-width: 520px;
 }
 
@@ -274,24 +285,24 @@ body {
     border-radius: 999px;
     font-size: 0.70rem;
     border: 1px solid rgba(75, 85, 99, 0.78);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     display: inline-flex;
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
     background: rgba(2, 6, 23, 0.92);
 }
 
 .pill:hover {
-    border-color: var(--accent);
+    border-color: var(--lg-accent);
     color: #bfdbfe;
     box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
     transform: translateY(-1px);
 }
 
 .pill.active {
-    background: var(--accent-soft);
+    background: var(--lg-accent-soft);
     border-color: rgba(37, 99, 235, 0.85);
     color: #dbeafe;
 }
@@ -323,7 +334,7 @@ body {
 
 .filter-label {
     font-size: 0.64rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     margin-top: 3px;
 }
 
@@ -332,18 +343,18 @@ body {
     margin-top: 4px;
     padding: 7px 9px;
     width: 100%;
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     border: 1px solid rgba(75, 85, 99, 0.9);
     background: rgba(2, 6, 23, 0.98);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     font-size: 0.78rem;
     outline: none;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .filter-select:focus,
 .filter-input:focus {
-    border-color: var(--accent);
+    border-color: var(--lg-accent);
     box-shadow: 0 0 14px rgba(37, 99, 235, 0.35);
     color: #e5e7eb;
 }
@@ -351,7 +362,7 @@ body {
 .relay-status {
     min-width: 180px;
     max-width: 260px;
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     font-size: 0.78rem;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -380,10 +391,10 @@ body {
 .card {
     min-width: 0;
     padding: 12px;
-    border-radius: var(--radius-lg);
+    border-radius: var(--lg-radius-lg);
     border: 1px solid rgba(148, 163, 184, 0.16);
     background: rgba(2, 6, 23, 0.75);
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -419,7 +430,7 @@ body {
     border: 1px solid rgba(59, 130, 246, 0.35);
     background: rgba(37, 99, 235, 0.12);
     color: #bfdbfe;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.64rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -435,13 +446,13 @@ body {
 
 .card-subtitle {
     font-size: 0.75rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     margin-top: 2px
 }
 
 .badge {
     font-size: 0.62rem;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     letter-spacing: 0.10em;
     padding: 6px 8px;
     border-radius: 999px;
@@ -487,7 +498,7 @@ body {
     border-radius: 999px;
     border: 1px solid rgba(148, 163, 184, 0.14);
     background: rgba(15, 23, 42, 0.65);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
 }
 
 .mini-metrics {
@@ -505,12 +516,12 @@ body {
     border: 1px solid rgba(148, 163, 184, 0.10);
     background: rgba(15, 23, 42, 0.52);
     font-size: 0.72rem;
-    color: var(--text-mute)
+    color: var(--lg-text-mute)
 }
 
 .mini-metric strong {
     min-width: 0;
-    color: var(--text);
+    color: var(--lg-text);
     font-size: 0.82rem;
     line-height: 1.2;
     overflow: hidden;
@@ -539,7 +550,7 @@ body {
     gap: 8px;
     color: rgba(148, 163, 184, 0.72);
     font-size: 0.66rem;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
 }
 
 .card-source span {
@@ -560,11 +571,11 @@ body {
     border-radius: 12px;
     padding: 8px 10px;
     font-size: 0.74rem;
-    color: var(--text);
+    color: var(--lg-text);
     background: rgba(148, 163, 184, 0.10);
     border: 1px solid rgba(148, 163, 184, 0.14);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .btn:hover {
@@ -583,10 +594,10 @@ body {
     background:
         radial-gradient(circle at 80% 10%, rgba(37, 99, 235, 0.10), transparent 50%),
         rgba(2, 6, 23, 0.78);
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--border-subtle);
+    border-radius: var(--lg-radius-xl);
+    border: 1px solid var(--lg-border-subtle);
     padding: 14px 14px 12px;
-    box-shadow: var(--shadow-subtle);
+    box-shadow: var(--lg-shadow-subtle);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -608,7 +619,7 @@ body {
 }
 
 .side-tag {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.64rem;
     color: rgba(148, 163, 184, 0.9);
     border: 1px solid rgba(148, 163, 184, 0.14);
@@ -622,11 +633,11 @@ body {
     justify-content: space-between;
     gap: 10px;
     font-size: 0.78rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .metric-row strong {
-    color: var(--text)
+    color: var(--lg-text)
 }
 
 .side-actions {
@@ -652,7 +663,7 @@ body {
 }
 
 .liveview-title {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.68rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -739,7 +750,7 @@ body {
     border: 1px solid rgba(148, 163, 184, 0.14);
     background: rgba(2, 6, 23, 0.65);
     padding: 18px;
-    box-shadow: var(--shadow-subtle);
+    box-shadow: var(--lg-shadow-subtle);
 }
 
 .page-title {
@@ -756,7 +767,7 @@ body {
 
 /* Responsiveness */
 @media (max-width: 900px) {
-    body {
+    .legacy-root {
         padding: 10px;
     }
 
@@ -874,7 +885,7 @@ body {
 }
 
 .cam-title {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.68rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -894,12 +905,12 @@ body {
 .cam-mode-btn {
     border: none;
     background: transparent;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     font-size: 0.68rem;
     padding: 5px 12px;
     border-radius: 999px;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .cam-mode-btn:hover {
@@ -907,7 +918,7 @@ body {
 }
 
 .cam-mode-btn.active {
-    background: var(--accent-soft);
+    background: var(--lg-accent-soft);
     color: #dbeafe;
     box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.55);
 }
@@ -1020,10 +1031,10 @@ body {
     border-radius: 10px;
     border: 1px solid rgba(75, 85, 99, 0.9);
     background: rgba(2, 6, 23, 0.98);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     font-size: 0.76rem;
     outline: none;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .cam-select {
@@ -1041,7 +1052,7 @@ body {
 
 .cam-select:focus,
 .cam-num:focus {
-    border-color: var(--accent);
+    border-color: var(--lg-accent);
     box-shadow: 0 0 12px rgba(37, 99, 235, 0.3);
     color: #e5e7eb;
 }
@@ -1055,13 +1066,13 @@ body {
 .cam-btn {
     border: 1px solid rgba(148, 163, 184, 0.18);
     background: rgba(148, 163, 184, 0.10);
-    color: var(--text);
+    color: var(--lg-text);
     border-radius: 10px;
     padding: 7px 12px;
     font-size: 0.74rem;
     cursor: pointer;
     white-space: nowrap;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .cam-btn:hover:not(:disabled) {
@@ -1089,7 +1100,7 @@ body {
     align-items: center;
     gap: 7px;
     font-size: 0.74rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .cam-saved {
@@ -1099,7 +1110,7 @@ body {
 }
 
 .cam-saved code {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     color: rgba(167, 243, 208, 0.95);
 }
 
@@ -1178,12 +1189,12 @@ div.cam-warnings {
 
 .cam-param-label {
     font-size: 0.74rem;
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     text-transform: capitalize;
 }
 
 .cam-param-val {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.72rem;
     color: #bfdbfe;
 }
@@ -1242,7 +1253,7 @@ div.cam-warnings {
     background: rgba(75, 85, 99, 0.7);
     border: 1px solid rgba(75, 85, 99, 0.9);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: all var(--lg-transition-fast);
 }
 
 .cam-switch::after {
@@ -1254,7 +1265,7 @@ div.cam-warnings {
     height: 16px;
     border-radius: 999px;
     background: #e5e7eb;
-    transition: transform var(--transition-fast);
+    transition: transform var(--lg-transition-fast);
 }
 
 .cam-switch:checked {
@@ -1279,7 +1290,7 @@ div.cam-warnings {
 }
 
 .cam-transport {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.66rem;
     color: rgba(191, 219, 254, 0.9);
     border: 1px solid rgba(37, 99, 235, 0.35);
@@ -1295,7 +1306,7 @@ div.cam-warnings {
 
 .brand-subtitle {
     font-size: 0.70rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     margin-top: 2px;
 }
 
@@ -1308,7 +1319,7 @@ div.cam-warnings {
 }
 
 .status-pill.neutral {
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     border-color: rgba(148, 163, 184, 0.18);
     background: rgba(148, 163, 184, 0.07);
 }
@@ -1356,7 +1367,7 @@ div.cam-warnings {
     gap: 2px;
     border: 1px solid rgba(37, 99, 235, 0.34);
     background: rgba(37, 99, 235, 0.11);
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     padding: 10px 12px;
 }
 
@@ -1375,7 +1386,7 @@ div.cam-warnings {
 .selected-equipment small,
 .run-equipment-chip small,
 .mini-window p {
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .night-summary span,
@@ -1414,7 +1425,7 @@ div.cam-warnings {
     flex: 0 0 auto;
     border: 1px solid rgba(148, 163, 184, 0.15);
     background: rgba(15, 23, 42, 0.62);
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     border-radius: 999px;
     padding: 6px 9px;
     font-size: 0.68rem;
@@ -1456,7 +1467,7 @@ div.cam-warnings {
 
 .band-panel {
     min-width: 0;
-    border-radius: var(--radius-lg);
+    border-radius: var(--lg-radius-lg);
     border: 1px solid rgba(148, 163, 184, 0.14);
     background: rgba(2, 6, 23, 0.58);
     padding: 12px;
@@ -1494,13 +1505,13 @@ div.cam-warnings {
 .log-stream p,
 .condition-row span,
 .control-readout span {
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .queue-list strong,
 .condition-row strong,
 .control-readout strong {
-    color: var(--text);
+    color: var(--lg-text);
     text-align: right;
     font-size: 0.76rem;
 }
@@ -1512,7 +1523,7 @@ div.cam-warnings {
 
 .log-stream p {
     justify-content: flex-start;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.72rem;
     margin: 0;
 }
@@ -1532,11 +1543,11 @@ div.cam-warnings {
     min-width: 0;
     display: grid;
     gap: 12px;
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--border-subtle);
+    border-radius: var(--lg-radius-xl);
+    border: 1px solid var(--lg-border-subtle);
     background: rgba(2, 6, 23, 0.78);
     padding: 14px;
-    box-shadow: var(--shadow-subtle);
+    box-shadow: var(--lg-shadow-subtle);
 }
 
 .run-context-header {
@@ -1557,7 +1568,7 @@ div.cam-warnings {
     align-content: start;
     gap: 8px;
     border: 1px dashed rgba(148, 163, 184, 0.24);
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     background: rgba(15, 23, 42, 0.48);
     padding: 10px;
 }
@@ -1572,7 +1583,7 @@ div.cam-warnings {
     display: grid;
     place-items: center;
     text-align: center;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     border: 1px dashed rgba(148, 163, 184, 0.16);
     border-radius: 10px;
     padding: 10px;
@@ -1608,7 +1619,7 @@ div.cam-warnings {
     border-radius: 8px;
     border: 1px solid rgba(148, 163, 184, 0.16);
     background: rgba(148, 163, 184, 0.08);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     cursor: pointer;
 }
 
@@ -1620,7 +1631,7 @@ div.cam-warnings {
 .run-fields label {
     display: grid;
     gap: 5px;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     font-size: 0.72rem;
 }
 
@@ -1632,7 +1643,7 @@ div.cam-warnings {
     border-radius: 10px;
     border: 1px solid rgba(75, 85, 99, 0.9);
     background: rgba(2, 6, 23, 0.98);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     font-size: 0.78rem;
 }
 
@@ -1663,11 +1674,11 @@ div.cam-warnings {
 .run-room-shell {
     display: grid;
     gap: 12px;
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
+    border-radius: var(--lg-radius-xl);
+    border: 1px solid var(--lg-border-subtle);
+    background: var(--lg-bg-elevated);
     padding: 14px;
-    box-shadow: var(--shadow-subtle);
+    box-shadow: var(--lg-shadow-subtle);
 }
 
 .run-room-header {
@@ -1683,13 +1694,13 @@ div.cam-warnings {
     border: 1px solid rgba(34, 197, 94, 0.22);
     background: rgba(34, 197, 94, 0.06);
     color: #bbf7d0;
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     padding: 8px 10px;
     font-size: 0.72rem;
 }
 
 .run-clock span {
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .selected-run-strip {
@@ -1699,7 +1710,7 @@ div.cam-warnings {
     overflow-x: auto;
     border: 1px solid rgba(148, 163, 184, 0.14);
     background: rgba(15, 23, 42, 0.48);
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     padding: 8px;
 }
 
@@ -1718,7 +1729,7 @@ div.cam-warnings {
 .run-equipment-chip.empty {
     display: grid;
     place-items: center;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .equipment-tabbar {
@@ -1731,7 +1742,7 @@ div.cam-warnings {
     flex: 0 0 auto;
     border: 1px solid rgba(148, 163, 184, 0.15);
     background: rgba(148, 163, 184, 0.08);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     border-radius: 10px;
     padding: 8px 12px;
     font-size: 0.76rem;
@@ -1757,7 +1768,7 @@ div.cam-warnings {
 .bottom-dock {
     border: 1px solid rgba(148, 163, 184, 0.14);
     background: rgba(2, 6, 23, 0.62);
-    border-radius: var(--radius-lg);
+    border-radius: var(--lg-radius-lg);
 }
 
 .run-side-rail {
@@ -1773,7 +1784,7 @@ div.cam-warnings {
     text-align: left;
     border: 1px solid rgba(148, 163, 184, 0.12);
     background: rgba(15, 23, 42, 0.52);
-    color: var(--text);
+    color: var(--lg-text);
     border-radius: 10px;
     padding: 10px;
     cursor: pointer;
@@ -1869,7 +1880,7 @@ div.cam-warnings {
 
 .dock-card strong {
     min-width: 0;
-    color: var(--text);
+    color: var(--lg-text);
     font-size: 0.78rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1934,10 +1945,10 @@ div.cam-warnings {
     gap: 8px;
     text-align: center;
     padding: 28px 16px;
-    border-radius: var(--radius-lg);
+    border-radius: var(--lg-radius-lg);
     border: 1px dashed rgba(148, 163, 184, 0.20);
     background: rgba(15, 23, 42, 0.40);
-    color: var(--text-soft);
+    color: var(--lg-text-soft);
     font-size: 0.86rem;
 }
 
@@ -1945,7 +1956,7 @@ div.cam-warnings {
 .error-details,
 .error-hint {
     font-size: 0.74rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
     max-width: 440px;
     line-height: 1.45;
 }
@@ -1956,7 +1967,7 @@ div.cam-warnings {
 
 .error-details {
     color: rgba(252, 165, 165, 0.9);
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
 }
 
 .spinner {
@@ -1964,7 +1975,7 @@ div.cam-warnings {
     height: 22px;
     border-radius: 999px;
     border: 2px solid rgba(148, 163, 184, 0.25);
-    border-top-color: var(--accent);
+    border-top-color: var(--lg-accent);
     animation: spin 0.8s linear infinite;
 }
 
@@ -1981,7 +1992,7 @@ div.cam-warnings {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 6px 14px;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.7rem;
 }
 
@@ -1990,22 +2001,22 @@ div.cam-warnings {
     letter-spacing: 0.1em;
     padding: 2px 8px;
     border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-soft);
+    border: 1px solid var(--lg-border-subtle);
+    color: var(--lg-text-soft);
 }
 
 .focus-state.state-running { border-color: rgba(37, 99, 235, 0.7); color: #93c5fd; }
 .focus-state.state-converged { border-color: rgba(34, 197, 94, 0.7); color: #86efac; }
 .focus-state.state-failed { border-color: rgba(239, 68, 68, 0.7); color: #fca5a5; }
 
-.focus-status-meta { color: var(--text-mute); }
+.focus-status-meta { color: var(--lg-text-mute); }
 .focus-error { color: #fca5a5; }
 
 .focus-chart {
     width: 100%;
     height: auto;
     display: block;
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     background: rgba(2, 6, 23, 0.75);
     border: 1px solid rgba(148, 163, 184, 0.12);
 }
@@ -2013,10 +2024,10 @@ div.cam-warnings {
 .focus-chart-empty {
     padding: 28px 12px;
     text-align: center;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.7rem;
-    color: var(--text-mute);
-    border-radius: var(--radius-md);
+    color: var(--lg-text-mute);
+    border-radius: var(--lg-radius-md);
     background: rgba(2, 6, 23, 0.75);
     border: 1px dashed rgba(148, 163, 184, 0.18);
 }
@@ -2024,8 +2035,8 @@ div.cam-warnings {
 .focus-axis { stroke: rgba(148, 163, 184, 0.35); stroke-width: 1; }
 .focus-tick,
 .focus-axis-label {
-    fill: var(--text-mute);
-    font-family: var(--mono);
+    fill: var(--lg-text-mute);
+    font-family: var(--lg-mono);
     font-size: 10px;
 }
 .focus-axis-label { fill: rgba(148, 163, 184, 0.6); }
@@ -2061,7 +2072,7 @@ div.cam-warnings {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 10px;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.66rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
@@ -2088,7 +2099,7 @@ div.cam-warnings {
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 2px 10px;
     padding: 6px 8px;
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     background: rgba(2, 6, 23, 0.55);
     font-size: 0.74rem;
 }
@@ -2096,27 +2107,27 @@ div.cam-warnings {
 .focus-criterion-mark {
     grid-row: span 2;
     align-self: center;
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.62rem;
     letter-spacing: 0.06em;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .focus-criterion.state-pass .focus-criterion-mark { color: #4ade80; }
 .focus-criterion.state-fail .focus-criterion-mark { color: #f87171; }
 /* Pending is not a soft failure — it reads as neutral, never as a warning. */
-.focus-criterion.state-pending .focus-criterion-mark { color: var(--text-mute); }
+.focus-criterion.state-pending .focus-criterion-mark { color: var(--lg-text-mute); }
 
-.focus-criterion-label { color: var(--text-soft); }
+.focus-criterion-label { color: var(--lg-text-soft); }
 .focus-criterion-detail {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.66rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
 .focus-abort-warning {
     padding: 8px 10px;
-    border-radius: var(--radius-md);
+    border-radius: var(--lg-radius-md);
     border: 1px solid rgba(239, 68, 68, 0.45);
     background: rgba(239, 68, 68, 0.10);
     color: #fca5a5;
@@ -2132,9 +2143,9 @@ div.cam-warnings {
 }
 
 .focus-action-message {
-    font-family: var(--mono);
+    font-family: var(--lg-mono);
     font-size: 0.68rem;
-    color: var(--text-mute);
+    color: var(--lg-text-mute);
 }
 
-.focus-run-card { font-family: var(--mono); font-size: 0.68rem; color: var(--text-mute); }
+.focus-run-card { font-family: var(--lg-mono); font-size: 0.68rem; color: var(--lg-text-mute); }

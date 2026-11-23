@@ -10,7 +10,6 @@ import {
     safetyView,
 } from "../../lib/equipmentView";
 import type { BusySet, ResumeBlock, SafetyMonitorBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 /**
  * Emergency stop (§2.9): every device's abort path in parallel, degraded and

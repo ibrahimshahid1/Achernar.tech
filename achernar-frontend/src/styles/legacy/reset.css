@@ -1,0 +1,17 @@
+/*
+ * Shields the legacy console from Preflight and the new base rules until it is
+ * retired in M7. Everything inside .legacy-root falls back to the browser's
+ * defaults, as it did before Tailwind, and the legacy stylesheets (a higher
+ * layer) apply on top. Without this, Preflight's heading, margin, form-control
+ * and color-scheme resets shift the dashboard well past the M1 gate (plan 9.1).
+ * Imported into @layer legacy-reset, which sits between base and legacy.
+ */
+.legacy-root,
+.legacy-root *,
+.legacy-root ::before,
+.legacy-root ::after,
+.legacy-root ::placeholder,
+.legacy-root ::backdrop,
+.legacy-root ::file-selector-button {
+    all: revert;
+}

@@ -14,7 +14,6 @@ import {
     type RunCommand,
 } from "../../lib/equipmentView";
 import type { DeviceHealthEntry, GuidingBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 function Row({ label, value, tone }: { label: string; value: string; tone?: string }) {
     return <div className="eq-row"><dt>{label}</dt><dd className={tone ? `tone-${tone}` : undefined}>{value}</dd></div>;

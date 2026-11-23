@@ -1,5 +1,4 @@
 import type { EquipmentEvent } from "../types/achernar";
-import "./equipmentPanels.css";
 
 function payloadText(payload: unknown): string {
     if (payload == null) return "";

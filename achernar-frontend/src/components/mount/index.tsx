@@ -20,7 +20,6 @@ import {
     type TargetFrame,
 } from "../../lib/equipmentView";
 import type { DeviceHealthEntry, DriveRate, MountBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 /** The guiding status panel lives with the guider; kept here under its old name. */
 export { default as GuidingPanel } from "../guider";

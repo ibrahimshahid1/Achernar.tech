@@ -20,7 +20,6 @@ import { MountControls, MountStatus } from "./mount";
 import { BusyFlags, EmergencyStopButton, ResumeBlockBanner, SafetyPanel } from "./safety";
 import WeatherPanel from "./weather";
 import { DEVICE_KINDS, deviceBlock, driversFor, hardwareConnectionKey, plannedKinds } from "./hardwareDeviceSelection";
-import "./equipmentPanels.css";
 
 const TABS = [
     { id: "camera", label: "Camera" },

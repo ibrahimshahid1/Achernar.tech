@@ -19,14 +19,14 @@
 .hardware-device-selector.link-lost { border-left: 3px solid #ef4444; }
 
 .hardware-device-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.hardware-device-heading strong { font-size: 0.76rem; color: var(--text-soft, #cbd5e1); }
+.hardware-device-heading strong { font-size: 0.76rem; color: var(--lg-text-soft, #cbd5e1); }
 .hardware-device-choice { width: 100%; min-width: 0; }
-.hardware-device-static { font-size: 0.8rem; color: var(--text-soft, #cbd5e1); }
+.hardware-device-static { font-size: 0.8rem; color: var(--lg-text-soft, #cbd5e1); }
 .hardware-device-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .hardware-device-endpoint, .hardware-device-detail, .hardware-device-discovery, .hardware-manual-connect { grid-column: 2 / -1; min-width: 0; }
 .hardware-device-endpoint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.8rem; }
 .hardware-device-endpoint input { width: min(100%, 260px); }
-.hardware-device-detail, .hardware-device-endpoint span, .hardware-device-discovery { font-size: 0.76rem; color: var(--text-soft, #cbd5e1); overflow-wrap: anywhere; }
+.hardware-device-detail, .hardware-device-endpoint span, .hardware-device-discovery { font-size: 0.76rem; color: var(--lg-text-soft, #cbd5e1); overflow-wrap: anywhere; }
 .hardware-device-discovery summary, .hardware-manual-connect summary { cursor: pointer; }
 .hardware-device-discovery p { margin: 5px 0; }
 
@@ -34,13 +34,13 @@
 .hardware-manual-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; }
 .hardware-manual-row label { display: flex; align-items: center; gap: 6px; }
 .hardware-manual-row input.wide { width: min(100%, 280px); }
-.hardware-manual-hint { margin: 4px 0; font-size: 0.74rem; color: var(--text-mute, #94a3b8); overflow-wrap: anywhere; }
+.hardware-manual-hint { margin: 4px 0; font-size: 0.74rem; color: var(--lg-text-mute, #94a3b8); overflow-wrap: anywhere; }
 
 /* Tones shared by the selector and the equipment panels. */
 .tone-good { color: #4ade80; }
 .tone-warn { color: #fbbf24; }
 .tone-bad { color: #f87171; }
-.tone-muted { color: var(--text-mute, #94a3b8); }
+.tone-muted { color: var(--lg-text-mute, #94a3b8); }
 
 .qual-badge {
     display: inline-block;

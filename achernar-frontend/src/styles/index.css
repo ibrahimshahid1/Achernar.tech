@@ -1,0 +1,31 @@
+/*
+ * Entry stylesheet (redesign plan 3.12). The layer order comes first, so the
+ * legacy console's CSS sits below components and utilities: a utility always
+ * wins over a legacy rule. legacy-reset returns the console to browser
+ * defaults underneath its own rules, so Preflight does not restyle it.
+ */
+@layer theme, base, legacy-reset, legacy, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "./legacy/reset.css" layer(legacy-reset);             /* deleted in M7 */
+/* Legacy files keep their pre-M1 cascade order: the component sheets loaded
+   before achernar-control.css, and they share .btn, .tone-* and .wide with it. */
+@import "./legacy/equipmentPanels.css" layer(legacy);         /* deleted in M7 */
+@import "./legacy/hardwareDeviceSelector.css" layer(legacy);  /* deleted in M7 */
+@import "./legacy/achernar-control.css" layer(legacy);        /* deleted in M7 */
+/* components/cloudValidation.css is still imported by CloudValidationPanel.tsx
+   and declares @layer legacy itself; it moves here with that component. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+/*
+ * Utilities are generated only from the redesign's own directories. The legacy
+ * console is never scanned: its class names (grid, hidden, container, ...)
+ * would otherwise produce utilities that outrank its own rules, and legacy
+ * files may not use utilities anyway (plan 8.4, rule 5). Add new UI
+ * directories here.
+ */
+@source "../app";
+@source "../shell";
+@source "../features";
+@source "../components/ui";
+@source "../components/instrument";

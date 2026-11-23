@@ -1,7 +1,6 @@
 import { achernarApi } from "../../api/achernar";
 import { ageText, qualificationLabel, qualificationTone, UNKNOWN, type RunCommand } from "../../lib/equipmentView";
 import type { DeviceHealthEntry, FilterWheelBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 /**
  * Filter wheel position and control (§2.12, §3.4).

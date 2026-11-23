@@ -1,6 +1,5 @@
 import { ageText, qualificationLabel, qualificationTone, weatherRows } from "../../lib/equipmentView";
 import type { WeatherBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 /**
  * ObservingConditions readings with each field's state and age (§2.13,

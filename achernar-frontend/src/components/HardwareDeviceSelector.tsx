@@ -16,7 +16,6 @@ import {
     type DeviceKindSpec,
     type TransportFields,
 } from "./hardwareDeviceSelection";
-import "./hardwareDeviceSelector.css";
 
 type Props = {
     spec: DeviceKindSpec;

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { achernarApi } from "../../api/achernar";
 import { ageText, num, qualificationLabel, qualificationTone, UNKNOWN, yesNo, type RunCommand } from "../../lib/equipmentView";
 import type { DeviceHealthEntry, FocuserBlock } from "../../types/achernar";
-import "../equipmentPanels.css";
 
 const UNRELIABLE_ORIGIN = new Set(["emulated_origin_unknown", "unknown_after_reconnect"]);
 
