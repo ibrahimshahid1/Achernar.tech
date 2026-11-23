@@ -14,11 +14,18 @@
  * the syntax tree. CSS files are checked for the same bans written as
  * properties, and @apply lines go through the class rules.
  *
+ * Plan 8.4 rule 5 is checked in both directions: new code may not use a
+ * class the legacy stylesheets define (legacy-class), and legacy files, which
+ * are otherwise exempt, may not use Tailwind utilities (legacy-utility).
+ * Whether a token is a utility is decided by Tailwind's own design system,
+ * loaded from src/styles/index.css, so theme tokens and custom variants count.
+ *
  * Exceptions live in scripts/style-bans.allowlist.json. Each names the file,
  * the rule, the exact pattern and the reason; an entry that no longer matches
  * anything fails the run, so the list cannot rot. Exits 1 on any violation.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -28,9 +35,12 @@ const SCAN_ROOT = "src";
 const ALLOWLIST_FILE = "scripts/style-bans.allowlist.json";
 const CODE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const CSS_EXT = /\.css$/;
+const LEGACY_CSS_DIR = "src/styles/legacy";
+const STYLES_ENTRY = "src/styles/index.css";
 
 /*
- * Not scanned until M7. The legacy console stays reachable at /legacy and is
+ * Not scanned for the visual bans until M7, only for Tailwind utilities
+ * (legacy-utility). The legacy console stays reachable at /legacy and is
  * deleted with its CSS in M7 (plan 8.4 rule 7, 8.5); before that it is not
  * restyled (plan 8.1 rule 5, 8.6), and /legacy is excluded from every UI gate.
  * Remove entries as files are deleted; a path that no longer exists is
@@ -91,6 +101,10 @@ const RULES = {
   "popover-attribute": "The popover attribute renders in the top layer, above the Night guard. Use the Radix Popover.",
   fullscreen: "requestFullscreen() on an element lifts it above the Night guard. Call it only on document.documentElement.",
   skeleton: "Skeleton and spinner primitives are banned (plan 1.3, 7.1). Show a static state instead.",
+  "legacy-class":
+    "Class defined by the legacy stylesheets (src/styles/legacy/), used in new code (plan 8.4 rule 5). Build with tokens and utilities; the legacy classes are deleted in M7.",
+  "legacy-utility":
+    "Tailwind utility in a legacy file (plan 8.4 rule 5). Legacy files are not utility sources, so the class does nothing there or changes when other code generates it. Restyle in the redesigned component instead.",
 };
 
 // ── class tokens ────────────────────────────────────────────────────────────
@@ -240,7 +254,12 @@ const FULLSCREEN_METHODS = new Set(["requestFullscreen", "webkitRequestFullscree
 const ROOT_RECEIVERS = new Set(["document.documentElement", "window.document.documentElement", "globalThis.document.documentElement"]);
 const POPOVER_ATTRIBUTES = new Set(["popover", "popoverTarget", "popovertarget", "popoverTargetAction", "popovertargetaction"]);
 
-function scanCode(rel, text) {
+/**
+ * ctx.legacy: a legacy file, checked only for Tailwind utilities.
+ * ctx.legacyClasses: class names the legacy stylesheets define.
+ * ctx.isUtility(token): whether Tailwind generates CSS for the token.
+ */
+function scanCode(rel, text, ctx) {
   const kind = /\.[cm]?tsx$|\.jsx$/.test(rel) ? ts.ScriptKind.TSX : /\.[cm]?ts$/.test(rel) ? ts.ScriptKind.TS : ts.ScriptKind.JS;
   const isJsx = kind === ts.ScriptKind.TSX || rel.endsWith(".jsx");
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, kind);
@@ -302,9 +321,18 @@ function scanCode(rel, text) {
     const tokens = [...body.matchAll(/\S+/g)];
     const siblings = tokens.map((m) => m[0]);
     const classContext = inClassContext(node);
+    if (ctx.legacy) {
+      // A legacy class that is also a utility name (grow) is legacy usage.
+      if (!classContext) return;
+      for (const m of tokens) {
+        if (!ctx.legacyClasses.has(m[0]) && ctx.isUtility(m[0])) report(start + open + m.index, "legacy-utility", m[0], siblings);
+      }
+      return;
+    }
     for (const m of tokens) {
       if (!classContext && /^[a-z]+$/.test(m[0])) continue;
       for (const { rule } of checkClassToken(m[0])) report(start + open + m.index, rule, m[0], siblings);
+      if (classContext && ctx.legacyClasses.has(m[0]) && !ctx.isUtility(m[0])) report(start + open + m.index, "legacy-class", m[0], siblings);
     }
     if (isJsx) {
       for (const m of body.matchAll(HEX_COLOUR)) report(start + open + m.index, "hard-coded-colour", m[0], siblings);
@@ -326,6 +354,11 @@ function scanCode(rel, text) {
   const visit = (node) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       if (!isSkippedLiteral(node)) scanLiteral(node);
+    }
+
+    if (ctx.legacy) {
+      node.forEachChild(visit);
+      return;
     }
 
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && /(?:^|\/)(?:skeleton|spinner)$/.test(node.moduleSpecifier.text)) {
@@ -436,6 +469,54 @@ function walk(dir, out) {
   return out;
 }
 
+/** Every class name a selector in the legacy stylesheets mentions. */
+function loadLegacyClasses() {
+  const dir = path.join(FRONTEND, LEGACY_CSS_DIR);
+  const names = new Set();
+  if (!existsSync(dir)) return names;
+  for (const name of readdirSync(dir)) {
+    if (!CSS_EXT.test(name)) continue;
+    const css = readFileSync(path.join(dir, name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const block of css.matchAll(/([^{}]+)\{/g)) {
+      for (const m of block[1].matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) names.add(m[1]);
+    }
+  }
+  return names;
+}
+
+/** Tailwind's design system for the app's stylesheet, so theme tokens and custom variants resolve. */
+async function loadUtilityCheck() {
+  const require = createRequire(path.join(FRONTEND, "package.json"));
+  const { __unstable__loadDesignSystem } = require("tailwindcss");
+  // Resolve "pkg" and "pkg/sub.css" through the package's style export, as Vite does.
+  const packageCss = (id) => {
+    const m = /^(@[^/]+\/[^/]+|[^/]+)(\/.*)?$/.exec(id);
+    // Not require.resolve("pkg/package.json"): packages with an exports map may not export it.
+    const dir = require.resolve.paths(m[1]).map((p) => path.join(p, m[1])).find((d) => existsSync(path.join(d, "package.json")));
+    if (!dir) throw new Error(`cannot find the package for stylesheet "${id}"`);
+    const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    const sub = m[2] ? `.${m[2]}` : ".";
+    const target = pkg.exports?.[sub];
+    const file = typeof target === "string" ? target : (target?.style ?? target?.default ?? (sub === "." ? (pkg.style ?? "index.css") : sub));
+    return path.resolve(dir, file);
+  };
+  const loadStylesheet = async (id, base) => {
+    const file = id.startsWith(".") || id.startsWith("/") ? path.resolve(base, id) : packageCss(id);
+    return { path: file, base: path.dirname(file), content: readFileSync(file, "utf8") };
+  };
+  const entry = path.join(FRONTEND, STYLES_ENTRY);
+  const design = await __unstable__loadDesignSystem(readFileSync(entry, "utf8"), { base: path.dirname(entry), loadStylesheet });
+  const cache = new Map();
+  return (token) => {
+    let known = cache.get(token);
+    if (known === undefined) {
+      known = Boolean(design.candidatesToCss([token])[0]);
+      cache.set(token, known);
+    }
+    return known;
+  };
+}
+
 function loadAllowlist() {
   const file = path.join(FRONTEND, ALLOWLIST_FILE);
   const data = JSON.parse(readFileSync(file, "utf8"));
@@ -451,7 +532,7 @@ function loadAllowlist() {
   return { entries, problems };
 }
 
-function main(argv) {
+async function main(argv) {
   if (argv.includes("--rules")) {
     for (const [id, text] of Object.entries(RULES)) console.log(`${id.padEnd(18)} ${text}`);
     return 0;
@@ -460,23 +541,29 @@ function main(argv) {
   const candidates = explicit.length > 0 ? explicit.map((f) => path.resolve(process.cwd(), f)) : walk(path.join(FRONTEND, SCAN_ROOT), []);
 
   const { entries, problems } = loadAllowlist();
+  const legacyClasses = loadLegacyClasses();
+  const isUtility = await loadUtilityCheck();
   let scanned = 0;
   let legacy = 0;
   let tests = 0;
   const violations = [];
   for (const absolute of candidates) {
     const rel = toRel(absolute);
-    if (legacyEntry(rel)) {
-      legacy++;
-      continue;
-    }
     if (TEST_EXEMPT.pattern.test(rel)) {
       tests++;
       continue;
     }
+    const isLegacy = Boolean(legacyEntry(rel));
+    if (isLegacy) {
+      legacy++;
+      // Legacy stylesheets define the legacy classes; only legacy code is checked.
+      if (CSS_EXT.test(rel)) continue;
+    } else {
+      scanned++;
+    }
     const text = readFileSync(absolute, "utf8");
-    scanned++;
-    violations.push(...(CSS_EXT.test(rel) ? scanCss(rel, text) : scanCode(rel, text)));
+    const ctx = { legacy: isLegacy, legacyClasses, isUtility };
+    violations.push(...(CSS_EXT.test(rel) ? scanCss(rel, text) : scanCode(rel, text, ctx)));
   }
 
   const remaining = violations.filter((v) => {
@@ -509,14 +596,14 @@ function main(argv) {
   console.log(
     `\ncheck-style-bans: ${remaining.length} violation${remaining.length === 1 ? "" : "s"}` +
       (remaining.length ? ` in ${files} file${files === 1 ? "" : "s"}` : "") +
-      `; ${scanned} files scanned, ${legacy} legacy files exempt until M7, ${tests} test files skipped; ` +
+      `; ${scanned} files scanned, ${legacy} legacy files checked for utilities only until M7, ${tests} test files skipped; ` +
       `${applied} allowlisted match${applied === 1 ? "" : "es"} from ${entries.length} exception${entries.length === 1 ? "" : "s"}.`,
   );
   return remaining.length > 0 || problems.length > 0 || stale.length > 0 ? 1 : 0;
 }
 
 try {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
   console.error(`check-style-bans: ${error instanceof Error ? error.stack : error}`);
   process.exitCode = 2;
