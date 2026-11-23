@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ml.coc.inference import preprocess_image, summarize_logits
+from ml.coc.local_data import inventory_optics
 from ml.coc.predict import verify_bundle
 from ml.data_pipeline.public_common import sha256_file
 
@@ -116,7 +117,8 @@ def compare(inventory, review_path, bundle_paths, output, batch_size=16, threads
                     "review_sha256": hashlib.sha256(review_bytes).hexdigest()}
     source_root = Path(__file__).resolve().parents[2]
     source_paths = [Path(__file__).resolve(), source_root / "ml/coc/inference.py",
-                    source_root / "ml/coc/predict.py", source_root / "ml/data_pipeline/public_common.py"]
+                    source_root / "ml/coc/predict.py", source_root / "ml/coc/local_data.py",
+                    source_root / "ml/data_pipeline/public_common.py"]
     sources = {str(p.relative_to(source_root)): p.read_bytes() for p in source_paths}
     source_hashes = {name: hashlib.sha256(data).hexdigest() for name, data in sources.items()}
     snapshots = output / "source_snapshot"
@@ -184,6 +186,10 @@ def compare(inventory, review_path, bundle_paths, output, batch_size=16, threads
                           "prior_cloud_class_code_not_used_as_truth": row["prior_cloud_class_code"],
                           "exposure_seconds": row["exposure_seconds"], "iso": row["iso"],
                           "focal_length_mm": row["focal_length_mm"],
+                          "camera_body": row.get("camera_model") or None,
+                          "lens_model": row.get("lens_model") or None,
+                          "optics": inventory_optics(row),
+                          "render_contract": row.get("render_contract") or None,
                           "pixel_agreement_full_frame": float((maps[0] == maps[1]).mean()),
                           "pixel_agreement_roi": float((maps[0][region] == maps[1][region]).mean()) if region is not None and region.any() else None,
                           "review": reviews.get(row["filename"]),

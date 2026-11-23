@@ -22,6 +22,8 @@ def export(checkpoint, output, parity_image, human_root=None):
     import onnx
     import onnxruntime as ort
     model, state = load_checkpoint(checkpoint)
+    if state.get("input_geometry") not in {None, "coc-view-geometry-v1/square"}:
+        raise ValueError("Local tile adaptation requires a separate geometry-aware export and parity contract")
     training_dir = Path(checkpoint).parent
     run_path, quality_path = training_dir / "run.json", training_dir / "quality.json"
     run = json.loads(run_path.read_text())

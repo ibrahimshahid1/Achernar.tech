@@ -1,5 +1,63 @@
 # COC segmentation research runbook
 
+## Camera-domain transfer (20 October 2026)
+
+The accepted models learned from processed Lenghu fisheye imagery. R50 kit-lens
+views differ in projection, field of view, rendering and scene content; telescope
+views are unsupported. The live validation panel now requires an operator-declared
+camera view before reporting cloud cover, records structured optics, and clears
+the region/frozen review when that context changes. Local accuracy is unmeasured.
+
+Existing bundles retain their hash-bound square preprocessing. Explicit offline
+geometry experiments compare `square`, `letterbox` and overlapping square `tiles`,
+with native-coordinate outputs. Padding is removed and overlapping logits are
+averaged before argmax/coverage; a pixel contributes only once. This does not
+rectify a fisheye projection, add model detail or establish better accuracy.
+
+An input-only [80-image R50 review packet](../../docs/coc-domain-transfer-2026-10-20/review-packet/index.html)
+is prepared with native images, empty independent regions and all-ignore masks.
+Follow its `HOW_TO_REVIEW.md`; a named person must draw/approve the masks. Inspect
+that packet before looking at experimental predictions. It has zero approved
+labels; provisional five-class labels and assistant ROIs are not training truth.
+
+After human adjudication, compare the frozen geometries on the same development
+images, using a fresh output path:
+
+```sh
+"$COC_PYTHON" -m ml.coc.transfer \
+  --bundle ml/artifacts/coc/human-teacher-tiny-v1 \
+  --dataset docs/coc-domain-transfer-2026-10-20/review-packet \
+  --modes square letterbox tiles --output /absolute/path/to/new-transfer-report
+```
+
+Repeat with the human-only bundle for a matched comparison. Partial masks yield
+annotated-pixel metrics; precise ROI coverage error requires complete ROI labels.
+The command refuses an unapproved packet and never opens final-test/calibration
+roles. Single-image diagnostics use `--image PATH --roi MASK --view-domain wide_field`
+instead of `--dataset`; they report no accuracy.
+
+To adapt weights, explicitly freeze the complete conservative group as `role=train`
+with `role_frozen_before_adaptation=true` and `training_approved=true` on each approved
+training record. Keep genuinely independent nights/groups separate. Existing R50
+images may be development or training, never an independent holdout; they cannot
+be split into train/validation using adjacent images or crops.
+
+```sh
+"$COC_PYTHON" -m ml.train.adapt_cloud_segmentation \
+  --checkpoint ml/checkpoints/coc/human-tiny-v1/best.pt \
+  --local-root /absolute/path/to/adjudicated-local-dataset \
+  --epochs 3 --output /absolute/path/to/new-adaptation-run
+```
+
+The trainer uses native square tiles and approved train-role masks only. It saves
+a fixed-epoch research `last.pt`, no validation-selected checkpoint or live bundle.
+Use `ml.coc.transfer --checkpoint .../last.pt --modes tiles` to evaluate that candidate
+on separately frozen local groups; legacy square prediction/export/evaluation reject
+its geometry. Adaptation loss is not validation, and local-only fine-tuning may
+forget source behavior. Independent local evaluation, calibration and a new
+geometry-aware export/runtime parity contract remain necessary before deployment.
+See the [execution report](../../docs/coc-domain-transfer-2026-10-20/README.md).
+
 This implementation makes the optional segmentation auxiliary task in the v6
 COC plan executable. Its versioned contract is `coc-segmentation-v1`: rendered
 RGB images produce three pixel logits, ordered **sky=0, cloud=1,

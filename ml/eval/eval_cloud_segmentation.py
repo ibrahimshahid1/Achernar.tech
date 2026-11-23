@@ -28,6 +28,8 @@ def main():
     if output.exists():
         p.error("Use a fresh evaluation output path")
     model, state = load_checkpoint(a.checkpoint)
+    if state.get("input_geometry") not in {None, "coc-view-geometry-v1/square"}:
+        raise ValueError("Local adapted checkpoints require ml.coc.transfer with their recorded geometry")
     run_path = Path(a.checkpoint).parent / "run.json"
     if sha256_file(run_path) != state["run_sha256"]:
         raise ValueError("Checkpoint training provenance changed")

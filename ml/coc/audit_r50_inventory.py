@@ -188,7 +188,12 @@ def main() -> None:
             "corrected_capture_time": "",
             "actual_observing_night": "",
             "camera_model": meta.get("Model", ""),
+            "camera_body": meta.get("Model", ""),
+            # User-confirmed kit-lens corpus, separate from the R50/Z114 rig.
+            "optics_kind": "lens",
             "lens_model": meta.get("LensModel", ""),
+            "telescope": "",
+            "barlow": "",
             "exposure_seconds": previous["exposure_seconds"],
             "iso": previous["iso"],
             "f_number": previous["f_number"],

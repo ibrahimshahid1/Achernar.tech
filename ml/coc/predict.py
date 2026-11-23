@@ -65,6 +65,8 @@ def predict(image_path, output, checkpoint=None, bundle=None, roi=None):
         artifact = {"onnx_sha256": sha256_file(Path(bundle) / "model.onnx"), "backend": "onnxruntime_cpu"}
     else:
         model, state = load_checkpoint(checkpoint)
+        if state.get("input_geometry") not in {None, "coc-view-geometry-v1/square"}:
+            raise ValueError("Adapted checkpoint requires explicit geometry; use ml.coc.transfer with --modes tiles")
         size = state["size"]
         def forward(x):
             with torch.inference_mode():
