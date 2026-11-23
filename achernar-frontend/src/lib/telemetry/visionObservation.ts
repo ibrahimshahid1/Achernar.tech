@@ -1,5 +1,6 @@
 /**
- * Pure mapping of the daemon's `SharedObservation` (VISION_UPDATE payload).
+ * The daemon's `SharedObservation` (VISION_UPDATE payload): a null-safe parser
+ * and the app's one vision feed (redesign plan 4.6, 7.3).
  *
  * Absence stays absent: a measurement the daemon did not make is `null` and
  * renders as "—" with its reason, never as 0. A 0 sky or 0 noise would read
@@ -12,21 +13,50 @@
  *   from before the contract). A stored 0 there cannot be told apart from an
  *   unmeasured frame, so those numbers are shown as unverified;
  * - `absent`: no background information.
+ *
+ * Placeholder zeros are not measurements (plan 4.6, section 0 row 22). The
+ * daemon still sends `star_count`, `star_count_used` and the rejection tallies
+ * as plain 0 when nothing was counted, and older daemons did the same for the
+ * background, cloud and saturation numbers. A field is kept only when the
+ * observation's status proves the stage that produces it ran
+ * (`measurementScope`); a missing tally is `null`, not 0.
  */
 
-/** Per-reason counts of stars rejected by the daemon's source-validity gates. */
+import { useEffect, useMemo } from "react";
+import { create } from "zustand";
+import { daemonSocket, type DaemonSocket } from "./daemonSocket";
+import { useNow } from "./statusStore";
+
+const TALLY_KEYS = [
+    "saturated",
+    "edge_truncated",
+    "low_snr",
+    "too_few_pixels",
+    "elongated",
+    "blended",
+    "invalid_hfr",
+    "masked_support",
+    "deblended",
+    "invalid_noise_support",
+] as const;
+
+/**
+ * Per-reason counts of stars rejected by the daemon's source-validity gates.
+ * `null` when the payload has no such tally (older daemons) or when it is not
+ * evidence: `saturated` is null unless the saturation gate ran.
+ */
 export interface StarRejectionTallies {
-    saturated: number;
-    edge_truncated: number;
-    low_snr: number;
-    too_few_pixels: number;
-    elongated: number;
-    blended: number;
-    invalid_hfr: number;
-    masked_support: number;
-    deblended: number;
+    saturated: number | null;
+    edge_truncated: number | null;
+    low_snr: number | null;
+    too_few_pixels: number | null;
+    elongated: number | null;
+    blended: number | null;
+    invalid_hfr: number | null;
+    masked_support: number | null;
+    deblended: number | null;
     /** masked_local_v2: the star's crop touched locally invalid RMS pixels. */
-    invalid_noise_support: number;
+    invalid_noise_support: number | null;
 }
 
 /** Accepted stars that needed a v2 gate rule (diagnostics, not rejections). */
@@ -37,20 +67,24 @@ export interface GateDiagnostics {
     regrouped_accepted: number;
 }
 
-const EMPTY_TALLIES: StarRejectionTallies = {
-    saturated: 0,
-    edge_truncated: 0,
-    low_snr: 0,
-    too_few_pixels: 0,
-    elongated: 0,
-    blended: 0,
-    invalid_hfr: 0,
-    masked_support: 0,
-    deblended: 0,
-    invalid_noise_support: 0,
-};
-
 export type BackgroundProvenance = "current" | "legacy_unverified" | "absent";
+
+/**
+ * Whether the star-saturation gate could run (daemon `SaturationGate`).
+ * Without it a 0 saturated tally reads "clean" whether or not anything was
+ * checked.
+ */
+export type SaturationGateState = "applied" | "native_mask_applied" | "not_performed";
+
+/** The daemon's `QualityStatus` values (vision/quality.rs). */
+export type ObservationStatus =
+    | "Valid"
+    | "EmptyFrame"
+    | "AnalysisUnavailable"
+    | "NoSources"
+    | "NoUsableStars"
+    | "BackgroundUnavailable"
+    | "DetectionUnavailable";
 
 /** The parts of the daemon's `BackgroundResult` the UI needs. */
 export interface BackgroundSummary {
@@ -86,25 +120,33 @@ export interface BackgroundSummary {
 
 export interface SharedObservation {
     timestamp: string;
-    /** "Valid" | "EmptyFrame" | "AnalysisUnavailable" | "NoSources" |
-     *  "NoUsableStars" | "BackgroundUnavailable" | "DetectionUnavailable". */
-    status: string;
+    /** `timestamp` in epoch ms; `null` when missing or unparseable (never fresh). */
+    timestampMs: number | null;
+    /** An `ObservationStatus`, or another string from a newer daemon; `null`
+     *  when missing. Anything not in `measurementScope` keeps no measurement. */
+    status: string | null;
     rejectionReasons: string[];
+    /** Why the frame was not analysed (`AnalysisUnavailable`), verbatim. */
+    analysisUnavailableReason: string | null;
+    fqeUnavailableReason: string | null;
     hfrPx: number | null;
     hfdPx: number | null;
     fwhmPx: number | null;
     imageFwhmArcsec: number | null;
     qualityUncertainty: number | null;
     hfrLogSigma: number | null;
-    /** `null` when the daemon reports that detection did not run (a current
-     *  payload whose `detection` is null); legacy payloads keep their number. */
+    /** `null` when detection did not run (a current payload whose `detection`
+     *  is null, or a status without detection); legacy payloads keep their number. */
     starCount: number | null;
-    starCountUsed: number;
+    starCountUsed: number | null;
     /** Why detected stars were not used ("14 detected / 5 used" explained). */
-    starRejections: StarRejectionTallies;
+    starRejections: StarRejectionTallies | null;
     /** `null` on payloads from before the v2 star gates. */
     gateDiagnostics: GateDiagnostics | null;
     starGatesConfigSha256: string | null;
+    /** `null` when the payload does not say (older daemons). */
+    saturationGate: SaturationGateState | null;
+    saturationThresholdAdu: number | null;
     /** FQE shadow prediction (px) — informational; classical hfrPx is authority. */
     fqeHfrPx: number | null;
     /** FQE frame log-HFR sigma, comparable to hfrLogSigma. */
@@ -121,7 +163,8 @@ export interface SharedObservation {
      *  `false` when the daemon omits the key (every non-prototype payload). */
     fqePrototype: boolean;
     cloudProbability: number | null;
-    cloudEvent: string;
+    /** `None` | `CloudDetected` | `ClearedUp`; `null` when not evaluated. */
+    cloudEvent: string | null;
     /** Why a measured frame gave no cloud evidence (`partial_detection_area`). */
     cloudUnavailableReason: string | null;
     /** Not a measurement when `trailingUnavailableReason` is set. */
@@ -141,6 +184,7 @@ export interface SharedObservation {
     brightPixelSignificance: number | null;
     saturationFraction: number | null;
     detectionMethod: string | null;
+    /** From the newest plate solve (its own timestamp), not from this frame. */
     pointingErrorArcmin: number | null;
     wcsResidualArcsec: number | null;
     observationValid: boolean;
@@ -194,7 +238,118 @@ function mapGateDiagnostics(raw: unknown): GateDiagnostics | null {
     };
 }
 
-/** Map a raw VISION_UPDATE `observation` object. */
+/** serde's external tagging: `"NotPerformed"`, `"NativeMaskApplied"`, `{"Applied": {"threshold_adu": n}}`. */
+function mapSaturationGate(raw: unknown): { gate: SaturationGateState | null; thresholdAdu: number | null } {
+    if (raw === "NotPerformed") return { gate: "not_performed", thresholdAdu: null };
+    if (raw === "NativeMaskApplied") return { gate: "native_mask_applied", thresholdAdu: null };
+    const applied = record(record(raw)?.Applied);
+    if (applied) return { gate: "applied", thresholdAdu: num(applied.threshold_adu) };
+    return { gate: null, thresholdAdu: null };
+}
+
+function mapTallies(raw: unknown, saturationGateRan: boolean): StarRejectionTallies | null {
+    const tallies = record(raw);
+    if (!tallies) return null;
+    const out = {} as StarRejectionTallies;
+    for (const key of TALLY_KEYS) out[key] = num(tallies[key]);
+    // "No star was saturated" is evidence only if the gate could look.
+    if (!saturationGateRan) out.saturated = null;
+    return out;
+}
+
+/** Which measured groups an observation status vouches for (plan 4.6). */
+export interface MeasurementScope {
+    /** Background mirrors, pixel significance, saturation, trailing, cloud heuristic. */
+    frameStats: boolean;
+    /** Star counts, rejection tallies, gate diagnostics, FQE star count. */
+    counts: boolean;
+    /** HFR, HFD, FWHM, image FWHM, their dispersion, and the FQE widths. */
+    widths: boolean;
+}
+
+const KEEP_ALL: MeasurementScope = { frameStats: true, counts: true, widths: true };
+const NO_WIDTHS: MeasurementScope = { frameStats: true, counts: true, widths: false };
+const NO_DETECTION: MeasurementScope = { frameStats: true, counts: false, widths: false };
+const NOTHING: MeasurementScope = { frameStats: false, counts: false, widths: false };
+
+/**
+ * The plan 4.6 table, plus the two statuses it does not list:
+ *
+ * | Status                                          | Frame stats | Counts | Widths |
+ * |-------------------------------------------------|-------------|--------|--------|
+ * | Valid                                           | kept        | kept   | kept   |
+ * | NoUsableStars, NoSources (a real 0 is possible) | kept        | kept   | null   |
+ * | DetectionUnavailable, BackgroundUnavailable     | as sent     | null   | null   |
+ * | EmptyFrame, AnalysisUnavailable, other, none    | null        | null   | null   |
+ *
+ * Detection did not run under the third row, so its 0 counts are not counts.
+ * Its frame stats are the background stage's own output, which the daemon
+ * nulls when unmeasured (shared_observation.rs `set_background`).
+ */
+export function measurementScope(status: string | null): MeasurementScope {
+    switch (status) {
+        case "Valid":
+            return KEEP_ALL;
+        case "NoUsableStars":
+        case "NoSources":
+            return NO_WIDTHS;
+        case "DetectionUnavailable":
+        case "BackgroundUnavailable":
+            return NO_DETECTION;
+        default:
+            return NOTHING;
+    }
+}
+
+function applyScope(obs: SharedObservation): SharedObservation {
+    const scope = measurementScope(obs.status);
+    const out = { ...obs };
+    if (!scope.widths) {
+        out.hfrPx = null;
+        out.hfdPx = null;
+        out.fwhmPx = null;
+        out.imageFwhmArcsec = null;
+        out.qualityUncertainty = null;
+        out.hfrLogSigma = null;
+        out.fqeHfrPx = null;
+        out.fqeSigmaLogHfr = null;
+    }
+    if (!scope.counts) {
+        out.starCount = null;
+        out.starCountUsed = null;
+        out.starRejections = null;
+        out.gateDiagnostics = null;
+        out.fqeStarCount = null;
+    }
+    if (!scope.frameStats) {
+        out.backgroundAdu = null;
+        out.skyBackgroundAdu = null;
+        out.backgroundSigma = null;
+        out.brightPixelSignificance = null;
+        out.saturationFraction = null;
+        out.trailingSeverity = null;
+        out.trailingAxis = null;
+        out.trailingDirectionPa = null;
+        out.cloudProbability = null;
+        out.cloudEvent = null;
+        // Legacy mirrors were the only background evidence, and they are gone.
+        if (!out.background) out.backgroundProvenance = "absent";
+        // Keep the summary for its reasons; drop the numbers it carries.
+        if (out.background) {
+            out.background = {
+                ...out.background,
+                level: null,
+                rms: null,
+                gradientXPerPx: null,
+                gradientYPerPx: null,
+                planeResidualRms: null,
+            };
+        }
+    }
+    return out;
+}
+
+/** Parse a raw VISION_UPDATE `observation` object, with status-aware nulls. */
 export function mapSharedObservation(raw: unknown): SharedObservation | null {
     const obs = record(raw);
     if (!obs) return null;
@@ -206,21 +361,34 @@ export function mapSharedObservation(raw: unknown): SharedObservation | null {
           ? "legacy_unverified"
           : "absent";
     const detection = record(obs.detection);
-    return {
-        timestamp: str(obs.timestamp) ?? "",
-        status: str(obs.status) ?? "NoSources",
+    // A current payload (it has a background result, or says `detection:
+    // null` outright) without detection provenance counted nothing. Legacy
+    // payloads have neither key and keep their numbers.
+    const detectionSkipped = !detection && (background !== null || "detection" in obs);
+    const { gate: saturationGate, thresholdAdu: saturationThresholdAdu } = mapSaturationGate(obs.saturation_gate);
+    const saturationGateRan = saturationGate === "applied" || saturationGate === "native_mask_applied";
+    const timestamp = str(obs.timestamp) ?? "";
+    const parsedTime = timestamp ? Date.parse(timestamp) : NaN;
+    return applyScope({
+        timestamp,
+        timestampMs: Number.isFinite(parsedTime) ? parsedTime : null,
+        status: str(obs.status),
         rejectionReasons: strings(obs.rejection_reasons),
+        analysisUnavailableReason: str(obs.analysis_unavailable_reason),
+        fqeUnavailableReason: str(obs.fqe_unavailable_reason),
         hfrPx: num(obs.hfr_px),
         hfdPx: num(obs.hfd_px),
         fwhmPx: num(obs.fwhm_px),
         imageFwhmArcsec: num(obs.image_fwhm_arcsec),
         qualityUncertainty: num(obs.quality_uncertainty),
         hfrLogSigma: num(obs.hfr_log_sigma),
-        starCount: background && !detection ? null : (num(obs.star_count) ?? 0),
-        starCountUsed: num(obs.star_count_used) ?? 0,
-        starRejections: { ...EMPTY_TALLIES, ...(record(obs.star_rejections) ?? {}) },
+        starCount: detectionSkipped ? null : num(obs.star_count),
+        starCountUsed: detectionSkipped ? null : num(obs.star_count_used),
+        starRejections: detectionSkipped ? null : mapTallies(obs.star_rejections, saturationGateRan),
         gateDiagnostics: mapGateDiagnostics(obs.gate_diagnostics),
         starGatesConfigSha256: str(obs.star_gates_config_sha256),
+        saturationGate,
+        saturationThresholdAdu,
         fqeHfrPx: num(obs.fqe_hfr_px),
         fqeSigmaLogHfr: num(obs.fqe_sigma_log_hfr),
         fqeStarCount: num(obs.fqe_star_count),
@@ -228,7 +396,7 @@ export function mapSharedObservation(raw: unknown): SharedObservation | null {
         fqeCalibrated: typeof obs.fqe_calibrated === "boolean" ? obs.fqe_calibrated : null,
         fqePrototype: obs.fqe_prototype === true,
         cloudProbability: num(obs.cloud_probability),
-        cloudEvent: str(obs.cloud_event) ?? "None",
+        cloudEvent: str(obs.cloud_event),
         cloudUnavailableReason: str(obs.cloud_unavailable_reason),
         trailingSeverity: str(obs.trailing_unavailable_reason) ? null : num(obs.trailing_severity),
         trailingUnavailableReason: str(obs.trailing_unavailable_reason),
@@ -246,7 +414,7 @@ export function mapSharedObservation(raw: unknown): SharedObservation | null {
         pointingErrorArcmin: num(obs.pointing_error_arcmin),
         wcsResidualArcsec: num(obs.wcs_residual_arcsec),
         observationValid: obs.observation_valid === true,
-    };
+    });
 }
 
 export interface MeasurementDisplay {
@@ -285,4 +453,86 @@ export function displayBackgroundNoise(obs: SharedObservation): MeasurementDispl
         return { text: "—", note: [why, ...bg.reasons].join(", ") };
     }
     return { text: fmt(bg.rms, bg.units), note: null };
+}
+
+// ── Freshness ────────────────────────────────────────────────────────────
+
+/** An observation is fresh at most this old (plan 4.6; the loop runs at 1 Hz). */
+export const VISION_FRESH_MS = 3000;
+/** A timestamp this far ahead of the reference is skew, not freshness (as for preview frames). */
+export const VISION_FUTURE_TOLERANCE_MS = 1000;
+
+/** Age of the observation by its own timestamp; `null` without one. */
+export function observationAgeMs(obs: SharedObservation | null, now: number): number | null {
+    return obs && obs.timestampMs !== null ? now - obs.timestampMs : null;
+}
+
+export function visionObservationFresh(obs: SharedObservation | null, now: number): boolean {
+    const age = observationAgeMs(obs, now);
+    return age !== null && age <= VISION_FRESH_MS && age >= -VISION_FUTURE_TOLERANCE_MS;
+}
+
+// ── The feed ─────────────────────────────────────────────────────────────
+
+interface VisionFeedState {
+    /** The latest parsed observation, however old. */
+    latest: SharedObservation | null;
+    /** Wall time it arrived. */
+    receivedAt: number | null;
+}
+
+export const useVisionFeedStore = create<VisionFeedState>(() => ({ latest: null, receivedAt: null }));
+
+let feedRefs = 0;
+let feedUnsubscribe: (() => void) | null = null;
+
+/** Hold the app's one VISION_UPDATE subscription (and so the socket). Returns the release. */
+export function acquireVisionFeed(socket: DaemonSocket = daemonSocket): () => void {
+    feedRefs += 1;
+    if (!feedUnsubscribe) {
+        feedUnsubscribe = socket.subscribe("VISION_UPDATE", (message) => {
+            const observation = mapSharedObservation(message.observation);
+            if (observation) useVisionFeedStore.setState({ latest: observation, receivedAt: Date.now() });
+        });
+    }
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        feedRefs -= 1;
+        if (feedRefs === 0 && feedUnsubscribe) {
+            feedUnsubscribe();
+            feedUnsubscribe = null;
+        }
+    };
+}
+
+export interface VisionFeed {
+    /** The latest observation while fresh, else `null`: the only thing a value slot may read. */
+    observation: SharedObservation | null;
+    /** The latest observation however old: meta text only ("last 2.1 px · 6 s ago"). */
+    last: SharedObservation | null;
+    /** Age of `last` by its own timestamp; `null` without one. */
+    ageMs: number | null;
+}
+
+/** The vision feed with freshness, on the shared clock. */
+export function useVisionFeed(): VisionFeed {
+    useEffect(() => acquireVisionFeed(), []);
+    const { latest, receivedAt } = useVisionFeedStore();
+    const now = useNow();
+    return useMemo(() => {
+        // The clock ticks once a second; a just-received observation is judged at its arrival.
+        const reference = Math.max(now, receivedAt ?? 0);
+        return {
+            observation: visionObservationFresh(latest, reference) ? latest : null,
+            last: latest,
+            ageMs: observationAgeMs(latest, reference),
+        };
+    }, [latest, receivedAt, now]);
+}
+
+/** The latest fresh observation, or `null` (replaces hooks/useSharedObs). */
+export function useVisionObservation(): SharedObservation | null {
+    return useVisionFeed().observation;
 }

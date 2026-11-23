@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { achernarApi } from "../../api/achernar";
 import { useFocusRun, type FocusRunState, type FocusSample } from "../../hooks/useFocusRun";
-import { useSharedObs } from "../../hooks/useSharedObs";
+import { useVisionObservation as useSharedObs } from "../../lib/telemetry/visionObservation";
 import type { SharedObservation } from "../../lib/telemetry/visionObservation";
 import {
     evaluateRb2,
