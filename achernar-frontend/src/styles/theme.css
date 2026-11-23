@@ -75,6 +75,8 @@
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* Plan 3.11: fades of 120 ms or less. Tailwind's default is 150 ms. */
+  --default-transition-duration: 100ms;
 }
 
 @theme inline {
@@ -123,6 +125,10 @@
 
 /* Base, density and Night rules. */
 @layer base {
+  /* Preflight leaves border-color at currentColor; a bare `border` must draw a
+     decorative hairline, not text colour. Inside .legacy-root, legacy-reset
+     reverts this to the browser default, as before. */
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--ac-border); }
   html { background: var(--ac-bg); color: var(--ac-fg); }
   body { font-family: var(--font-sans); font-size: 13px; line-height: 20px;
          font-variant-numeric: tabular-nums; font-optical-sizing: auto; }

@@ -15,10 +15,13 @@
 @import "./legacy/hardwareDeviceSelector.css" layer(legacy);  /* deleted in M7 */
 @import "./legacy/achernar-control.css" layer(legacy);        /* deleted in M7 */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@import "tw-animate-css";          /* used by the ejected primitives; fades only after the M2 edits */
 @import "./shadcn-variants.css";   /* Radix state variants and @utility blocks for the primitives */
 @import "./tokens.css";   /* --ac-* per theme (Appendix A) */
 @import "./theme.css";
+/* After theme.css: its "--animate-*: initial" reset would otherwise wipe the
+   --animate-in / --animate-out keys this package declares, and every fade
+   would compile to nothing. The primitives use only its fades (100 ms). */
+@import "tw-animate-css";
 
 /*
  * Utilities are generated only from the redesign's own directories. The legacy

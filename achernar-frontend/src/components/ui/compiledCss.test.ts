@@ -126,19 +126,6 @@ function classTokens(file: string): string[] {
   return tokens;
 }
 
-/*
- * The ≤100 ms fades on overlays (plan 3.11: fades of 120 ms or less may
- * stay) use tw-animate-css's animate-in / animate-out. That package declares
- * --animate-in and --animate-out inside @theme, and theme.css's
- * `--animate-*: initial` runs after it (index.css imports tw-animate-css
- * first), so both utilities currently compile to nothing and overlays open
- * and close without a fade. The fix belongs in src/styles (import
- * tw-animate-css after theme.css, or re-declare the two keys after the
- * reset). The "still dead" test below fails as soon as that lands; then
- * delete AWAITING_THEME and that test.
- */
-const AWAITING_THEME = new Set(["animate-in", "animate-out"]);
-const baseUtility = (token: string) => token.slice(token.lastIndexOf(":") + 1);
 
 describe("components/ui classes", () => {
   const files = readdirSync(here)
@@ -153,14 +140,14 @@ describe("components/ui classes", () => {
     // Group and peer markers name a parent for group-*/peer-* variants and
     // produce no CSS of their own.
     const tokens = [...new Set(classTokens(file))]
-      .filter((t) => !/^(group|peer)(\/[\w-]+)?$/.test(t))
-      .filter((t) => !AWAITING_THEME.has(baseUtility(t)));
+      .filter((t) => !/^(group|peer)(\/[\w-]+)?$/.test(t));
     const css = candidatesToCss(tokens);
     const dead = tokens.filter((_, i) => css[i] === null);
     expect(dead).toEqual([]);
   });
 
-  it("still has animate-in / animate-out dead (see AWAITING_THEME)", () => {
-    expect(candidatesToCss([...AWAITING_THEME])).toEqual([null, null]);
+  it("compiles the overlay fades (tw-animate-css is imported after the theme reset)", () => {
+    const css = candidatesToCss(["animate-in", "animate-out", "fade-in-0", "duration-100"]);
+    expect(css.every((rule) => rule !== null)).toBe(true);
   });
 });
