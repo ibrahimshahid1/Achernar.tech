@@ -361,3 +361,48 @@ examples, a matched frame-level heuristic comparison, independent local
 validation, calibration and runtime/input parity. Temporal hysteresis and
 weather safety remain outside this network. Training and exporting a bundle
 do not promote it or change any existing observing policy.
+
+## Labelling page
+
+The web app's `/label/coc` page replaces hand-painting the review packet's
+grayscale PNGs in an image editor. A small local API reads and writes the
+packet; start it from the repository root:
+
+```sh
+"$COC_PYTHON" -m ml.coc.review_server \
+  --root docs/coc-domain-transfer-2026-10-20/review-packet --port 8766
+```
+
+Then open `http://127.0.0.1:5173/label/coc` on the Vite dev server. The page
+calls `http://127.0.0.1:8766` unless `VITE_COC_REVIEW_URL` names another
+address. The server binds 127.0.0.1 only and accepts browser requests only from
+the Vite dev origins `127.0.0.1:5173` and `localhost:5173`. Its endpoints list
+the records with their review state, serve a sample's native preview, read and
+write its mask and region as single-channel 8-bit PNGs, and seal or reject it.
+
+For each sample, draw the usable-sky region first, then partial labels with the
+brush, polygon or lasso: sky, cloud, contamination, or the unknown eraser (255).
+Class labels are painted only inside the region. Labels left outside it by a
+later region edit are shown in red and block saving until they are set back to
+unknown. Undo and redo cover every stroke and fill.
+
+Every write is checked for native geometry, the integer ontology and labels
+inside the region. It is written atomically and re-checked with `local_data`'s
+own loader, and the previous files are restored if any check fails. The server
+never writes to `images/`. Sealing calls `local_data.seal_review` with the
+reviewer's name and two separate attestations. Rejecting writes an all-255
+mask and an empty region, then seals with the written reason. `local_data`
+requires the name and both attestations for a rejection as well. Errors from
+the server or `local_data` are shown verbatim. A sealed record is read-only on
+the page; to change it, reopen it as `HOW_TO_REVIEW.md` describes. The page's
+"Run local_data verify" button runs the same check as the `verify` command.
+
+The page is input-first and blinded. It loads only the native preview and the
+reviewer's own mask and region, never model predictions, overlays or earlier
+ordinal labels, and it never paints, fills or guesses a label. Neither the page
+nor the server assigns a dataset role, approves training or starts training.
+
+```sh
+"$COC_PYTHON" -m pytest -q ml/tests/test_coc_review_server.py
+cd achernar-frontend && npx vitest run src/features/coc-labeling
+```
