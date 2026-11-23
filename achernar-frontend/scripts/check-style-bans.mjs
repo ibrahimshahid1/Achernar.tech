@@ -293,7 +293,9 @@ function scanCode(rel, text, ctx) {
   };
 
   // A literal is certainly a class list under className, inside cn()/cva()/
-  // clsx(), or assigned to a name like "fooClasses" or "buttonVariants".
+  // clsx(), or assigned to a name ending in class/classes/className or
+  // variant(s), such as "fooClasses" or "buttonVariants". Anchored at the end
+  // so "classify", "classification" or "CLASS_TEXT" are not class lists.
   // Elsewhere a bare word such as "shadow" or "blur" is prose or an event
   // name, so only tokens shaped like utilities (with "-", ":" or "[") count.
   const inClassContext = (node) => {
@@ -303,7 +305,7 @@ function scanCode(rel, text, ctx) {
         const callee = n.expression.getText(sf);
         if (/^(?:cn|cva|cx|clsx|classNames|twMerge|twJoin)$/.test(callee)) return true;
       }
-      if ((ts.isVariableDeclaration(n) || ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) && n.name && /class|variants?$/i.test(n.name.getText(sf))) {
+      if ((ts.isVariableDeclaration(n) || ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) && n.name && /(?:class(?:es|names?)?|variants?)$/i.test(n.name.getText(sf))) {
         return true;
       }
       if (ts.isBlock(n) || ts.isSourceFile(n)) return false;
