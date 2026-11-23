@@ -5,12 +5,18 @@ import Dashboard from "./pages/Dashboard";
 import RunRoom from "./pages/RunRoom";
 
 const CocLabelingPage = lazy(() => import("./features/coc-labeling/CocLabelingPage"));
+const LabPage = lazy(() => import("./app/lab/LabPage"));
+
+// The component lab is dev-only; a build includes it with VITE_ENABLE_LAB=true
+// (used by the M2 acceptance checks).
+const labEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_LAB === "true";
 
 export default function App() {
   return (
     <Routes>
       {/* Redesigned pages render outside the legacy console (redesign plan 8.4). */}
       <Route path="/label/coc" element={<Suspense fallback={null}><CocLabelingPage /></Suspense>} />
+      {labEnabled && <Route path="/__lab" element={<Suspense fallback={null}><LabPage /></Suspense>} />}
 
       <Route element={<LegacyConsole />}>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />

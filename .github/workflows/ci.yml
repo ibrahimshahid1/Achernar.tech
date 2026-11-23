@@ -73,6 +73,16 @@ jobs:
       - name: Production build (web)
         run: pnpm -C achernar-frontend run build
 
+      # GATING: component lab acceptance (redesign plan 9.1, M2). Builds the app
+      # with the dev-only /__lab page, every daemon and relay URL pointed at a
+      # closed port, and checks that every theme renders without errors and that
+      # every keyboard-focused primitive shows the 2 px ring outline.
+      - name: Install Playwright browser
+        run: pnpm -C achernar-frontend exec playwright install --with-deps --only-shell chromium
+
+      - name: Component lab acceptance (web)
+        run: pnpm -C achernar-frontend run test:e2e
+
   # ── Backend: Django system check (GATING) ───────────────────
   backend:
     name: Django — system check
