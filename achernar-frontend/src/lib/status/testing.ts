@@ -7,7 +7,7 @@
 import { statusText, type StatusView } from "./statusView";
 
 export function plainText(view: StatusView, now?: number): string {
-  return statusText(view, now).replace(/[  ]/g, " ");
+  return statusText(view, now).replace(/[\u00A0\u202F]/g, " ");
 }
 
 /** The level and plain text of a view, for one-line table assertions. */
