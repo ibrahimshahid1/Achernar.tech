@@ -30,22 +30,16 @@
       "reason": "Command (cmdk) items show the active item as bg-selection plus a 2 px link bar; cmdk marks it data-selected while focus stays in the search input. Plan 3.12, Highlighted items."
     },
     {
-      "file": "src/App.tsx",
+      "file": "src/shell/LegacyRoute.tsx",
       "rule": "legacy-class",
       "pattern": "legacy-root",
-      "reason": "LegacyConsole layout route: the wrapper that renders the pre-redesign console inside its own scope (plan 8.4 rule 3). Removed with /legacy and the legacy stylesheets in M7."
+      "reason": "The /legacy route: the wrapper that renders the pre-redesign console inside its own scope, in the shell's content area (plan 5.2, 8.4 rule 3). Removed with /legacy and the legacy stylesheets in M7."
     },
     {
-      "file": "src/App.tsx",
+      "file": "src/shell/LegacyRoute.tsx",
       "rule": "legacy-class",
       "pattern": "app-root",
-      "reason": "LegacyConsole layout route: the wrapper that renders the pre-redesign console inside its own scope (plan 8.4 rule 3). Removed with /legacy and the legacy stylesheets in M7."
-    },
-    {
-      "file": "src/App.tsx",
-      "rule": "legacy-class",
-      "pattern": "top-nav-wrapper",
-      "reason": "LegacyConsole layout route: the wrapper that renders the pre-redesign console inside its own scope (plan 8.4 rule 3). Removed with /legacy and the legacy stylesheets in M7."
+      "reason": "The /legacy route: the wrapper that renders the pre-redesign console inside its own scope, in the shell's content area (plan 5.2, 8.4 rule 3). Removed with /legacy and the legacy stylesheets in M7."
     }
   ]
 }

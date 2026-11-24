@@ -51,9 +51,6 @@ const LEGACY_EXEMPT = {
     "Legacy console (plan 8.4): reachable at /legacy until M7, deleted then, and not restyled before. Excluded from the style bans like every other UI gate.",
   paths: [
     { path: "src/styles/legacy/", until: "M7" },
-    { path: "src/pages/Dashboard.tsx", until: "M7" },
-    { path: "src/pages/RunRoom.tsx", until: "M7" },
-    { path: "src/components/TopNav.tsx", until: "M4" },
     { path: "src/components/HardwareConsole.tsx", until: "M7" },
     { path: "src/components/HardwareDeviceSelector.tsx", until: "M7" },
     { path: "src/components/EquipmentCard.tsx", until: "M7" },

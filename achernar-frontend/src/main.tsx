@@ -8,6 +8,8 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/index.css";
 import App from "./App";
+import { TooltipProvider } from "./components/ui/tooltip";
+import { StatusPump } from "./shell/StatusPump";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,9 +27,13 @@ if (document.documentElement.dataset.engine !== "unsupported") {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
+        <TooltipProvider delayDuration={300}>
+          <BrowserRouter>
+            {/* The app's one 1 Hz status poll and clock (lib/telemetry/statusStore). */}
+            <StatusPump />
+            <App />
+          </BrowserRouter>
+        </TooltipProvider>
       </QueryClientProvider>
     </React.StrictMode>
   );
