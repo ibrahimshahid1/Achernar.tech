@@ -3,7 +3,7 @@
  */
 
 import type { CamFormat, CamParam, DriverCapabilityReport } from "@/api/achernar";
-import { REASONS, type Capability, type CapabilityContext } from "@/lib/capabilities";
+import { linkReason, REASONS, type Capability, type CapabilityContext } from "@/lib/capabilities";
 import { formatAgo, formatNumber, MIDDOT, TIMES, withUnit } from "@/lib/format";
 
 /** Plan 6.1.12, "No daemon link". */
@@ -105,7 +105,7 @@ export function driverLabel(drivers: DriverCapabilityReport | null | undefined, 
  */
 export function canReconnect(ctx: CapabilityContext, driverId: string | null | undefined, busy: boolean): Capability {
   if (ctx.transport === null) return { ok: false, reason: REASONS.noTransport };
-  if (!ctx.linkLive) return { ok: false, reason: REASONS.noLink };
+  if (!ctx.linkLive) return { ok: false, reason: linkReason(ctx) };
   if (!ctx.preferences.controlEnabled) return { ok: false, reason: REASONS.viewOnly };
   if (!driverId) return { ok: false, reason: DRIVER_UNKNOWN };
   if (busy) return { ok: false, reason: REASONS.duplicate };

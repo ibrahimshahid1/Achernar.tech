@@ -67,7 +67,8 @@ function PaletteButton({ className }: { className?: string }) {
       type="button"
       variant="ghost"
       data-slot="palette-button"
-      aria-label="Command palette"
+      // The name carries the visible shortcut (WCAG 2.5.3, label in name).
+      aria-label={`Command palette ${formatShortcut("Mod+K")}`}
       aria-keyshortcuts={ariaKeyShortcuts("Mod+K")}
       onClick={() => useShellUi.getState().open("palette")}
       className={cn("h-(--control-h) gap-1 px-1.5", className)}

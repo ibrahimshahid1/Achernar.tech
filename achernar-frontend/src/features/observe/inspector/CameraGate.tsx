@@ -13,7 +13,7 @@ import { CommandStatusChip } from "@/components/instrument/CommandStatusChip";
 import { StatusChip } from "@/components/instrument/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
-import type { CapabilityContext } from "@/lib/capabilities";
+import { REASONS, type CapabilityContext } from "@/lib/capabilities";
 import { NO_CAMERA, NO_LINK, OPEN_EQUIPMENT } from "./cameraTabModel";
 import { useLatestCommand } from "./useLatestCommand";
 
@@ -31,7 +31,9 @@ export function CameraGate({ ctx, since, children }: CameraGateProps) {
   if (!ctx.linkLive) {
     return (
       <div data-slot="camera-state" className="px-3 py-4">
-        <StatusChip level="unknown" label={NO_LINK} />
+        {ctx.linkStale
+          ? <StatusChip level="caution" label={REASONS.statusStale} detail="hardware state unknown" />
+          : <StatusChip level="unknown" label={NO_LINK} />}
       </div>
     );
   }

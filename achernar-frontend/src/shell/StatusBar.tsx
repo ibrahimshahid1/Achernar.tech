@@ -35,7 +35,11 @@ import { useLinkView, useRigTransport } from "./useShellStatus";
 
 const ITEM = "inline-flex h-full shrink-0 items-center gap-1 px-1.5 text-sm whitespace-nowrap";
 
-function StatusItem({ label, children, details }: { label: string; children: ReactNode; details: ReactNode }) {
+/**
+ * One item. Its visible text is its accessible name (WCAG 2.5.3, label in
+ * name): "Link live · 0.4 s · Direct" is what a speech user says to press it.
+ */
+function StatusItem({ children, details }: { children: ReactNode; details: ReactNode }) {
   const coarse = useCoarsePointer();
   if (coarse) {
     return <span data-slot="status-item" className={ITEM}>{children}</span>;
@@ -43,7 +47,7 @@ function StatusItem({ label, children, details }: { label: string; children: Rea
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-slot="status-item" aria-label={label} className={cn(ITEM, "rounded-sm hover:bg-surface-2", FOCUS_RING)}>
+        <button type="button" data-slot="status-item" className={cn(ITEM, "rounded-sm hover:bg-surface-2", FOCUS_RING)}>
           {children}
         </button>
       </PopoverTrigger>
@@ -67,7 +71,7 @@ function LinkItem() {
   const view = useLinkView();
   const transport = useRigTransport();
   return (
-    <StatusItem label={`Link: ${view.label}`} details={<LinkDetails />}>
+    <StatusItem details={<LinkDetails />}>
       <Chip view={view} />
       <span className="text-fg-tertiary">{`· ${transport}`}</span>
     </StatusItem>
@@ -86,7 +90,6 @@ function DeviceItems() {
         return (
           <StatusItem
             key={kind}
-            label={`${noun}: ${view.label}`}
             details={
               <div className="flex flex-col gap-2">
                 <StatusChip {...view} now={now} size="md" />
@@ -116,7 +119,6 @@ function MeasurementItem() {
   const view = measurementView({ url, socketFresh: socketFresh(snapshot, now), latest, receivedAt, now });
   return (
     <StatusItem
-      label={`Measurements: ${view.detail ?? view.label}`}
       details={
         <KeyValueList
           dense

@@ -1,0 +1,948 @@
+{
+  "recordedAt": "2026-11-24T05:00:05.632Z",
+  "base": "http://127.0.0.1:3030",
+  "responses": {
+    "status": {
+      "status": 200,
+      "body": {
+        "busy": {
+          "autofocus": false,
+          "calibrator_changing": false,
+          "centering": false,
+          "cover_moving": false,
+          "dithering": false,
+          "exposing": false,
+          "filter_changing": false,
+          "flipping": false,
+          "guider_settling": false,
+          "parking": false,
+          "settling": false,
+          "slewing": false
+        },
+        "camera": null,
+        "connected": false,
+        "cover_calibrator": null,
+        "device_health": {
+          "camera": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "cover_calibrator": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "dome": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "filter_wheel": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "focuser": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "guider": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "mount": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "rotator": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "safety_monitor": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "switch": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          },
+          "weather": {
+            "connected": false,
+            "connection_id": null,
+            "failure_class": null,
+            "last_checked_at": null,
+            "last_error": null,
+            "probe_supported": null,
+            "reason": null,
+            "state": null,
+            "status": "disconnected"
+          }
+        },
+        "dome": null,
+        "filter_wheel": null,
+        "focuser": null,
+        "guider": null,
+        "guiding": null,
+        "mount": null,
+        "resume_blocks": [],
+        "rotator": null,
+        "safety": {
+          "changed_at": null,
+          "state": "none"
+        },
+        "safety_monitor": null,
+        "switch": null,
+        "weather": null
+      }
+    },
+    "camera": {
+      "status": 200,
+      "body": {
+        "connected": false,
+        "connection_id": null,
+        "name": null,
+        "driver_id": null,
+        "device_index": null,
+        "hardware_id": null,
+        "activity": "disconnected",
+        "streaming": false,
+        "active_format_index": null,
+        "operation_id": null,
+        "exposure_progress": null,
+        "temperature_c": null,
+        "cooler_on": null,
+        "last_error": null,
+        "capabilities": {
+          "supports_stream": false,
+          "supports_dedicated_still": false,
+          "supports_exposure_abort": false,
+          "supports_cooling": false,
+          "supports_temperature": false,
+          "supports_hardware_binning": false,
+          "supports_roi": false
+        },
+        "formats": [],
+        "controls": [],
+        "latest_frame": null
+      }
+    },
+    "cameraFormats": {
+      "status": 412,
+      "body": {
+        "error": {
+          "code": "camera_not_connected",
+          "message": "No camera is connected"
+        }
+      }
+    },
+    "cameraParameters": {
+      "status": 412,
+      "body": {
+        "error": {
+          "code": "camera_not_connected",
+          "message": "No camera is connected"
+        }
+      }
+    },
+    "drivers": {
+      "status": 200,
+      "body": {
+        "bridge_version": "0.3.0",
+        "camera": [
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Built into the daemon for smoke tests and development.",
+            "option_hint": "sim data directory",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Built into the OLS bridge; requires a reachable Alpaca server/device.",
+            "option_hint": "Alpaca base URL",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "asi",
+            "label": "ZWO ASI",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Compiled into this daemon build; real hardware may still be absent.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "svb",
+            "label": "SVBony",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Compiled into this daemon build; real hardware may still be absent.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "toup",
+            "label": "ToupTek",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Compiled into this daemon build; real hardware may still be absent.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "uvc",
+            "label": "UVC / Webcam",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Compiled into this daemon build; real hardware may still be absent.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "gphoto2",
+            "label": "DSLR (gphoto2)",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Compiled into this daemon build; real hardware may still be absent.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "libindi support was not compiled into this daemon build.",
+            "option_hint": "INDI server/device name",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indigo",
+            "label": "INDIGO",
+            "compiled": false,
+            "enabled": false,
+            "reason": "INDIGO support was not compiled into this daemon build.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "wdir",
+            "label": "Watch Folder",
+            "compiled": false,
+            "enabled": false,
+            "reason": "Watch-folder camera support is only compiled on Linux.",
+            "option_hint": "directory path",
+            "qualification": "implemented_unqualified"
+          }
+        ],
+        "mount": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Native Alpaca client; needs a reachable Alpaca server and device. An empty or \"auto\" option is refused unless [equipment] allow_broadcast_discovery = true.",
+            "option_hint": "http(s)://host:port#device=N",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "In-process kinematic mount simulator (ESP32-like profile).",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "libindi support was not compiled into this daemon build, and the native INDI client is planned for Tier 2.",
+            "option_hint": "indiserver host:port (default localhost:7624)",
+            "qualification": "planned"
+          }
+        ],
+        "focuser": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Native Alpaca client; needs a reachable Alpaca server and device. An empty or \"auto\" option is refused unless [equipment] allow_broadcast_discovery = true.",
+            "option_hint": "http(s)://host:port#device=N",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "In-process focuser simulator; the option is the initial position.",
+            "option_hint": "initial position",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "The native INDI client is planned for Tier 2.",
+            "qualification": "planned"
+          },
+          {
+            "id": "moonlite",
+            "label": "MoonLite",
+            "compiled": false,
+            "enabled": false,
+            "reason": "Reached through indi_moonlite (native INDI client, Tier 2) or an ASCOM driver behind ASCOM Remote (O4); there is no native serial driver.",
+            "qualification": "planned"
+          },
+          {
+            "id": "usb",
+            "label": "USB Serial",
+            "compiled": false,
+            "enabled": false,
+            "reason": "Serial focusers are reached through their INDI driver (Tier 2) or ASCOM Remote (O4); there is no native serial driver.",
+            "qualification": "planned"
+          }
+        ],
+        "filter_wheel": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Native Alpaca client; needs a reachable Alpaca server and device. An empty or \"auto\" option is refused unless [equipment] allow_broadcast_discovery = true.",
+            "option_hint": "http(s)://host:port#device=N",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "In-process filter-wheel simulator.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "The native INDI client is planned for Tier 2.",
+            "qualification": "planned"
+          }
+        ],
+        "guider": [
+          {
+            "id": "phd2",
+            "label": "PHD2",
+            "compiled": true,
+            "enabled": true,
+            "reason": "PHD2's event server; PHD2 owns the guide camera and the guide loop (O6).",
+            "option_hint": "host:port (instance n listens on 4400 + n - 1)",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "direct",
+            "label": "Direct guider",
+            "compiled": false,
+            "enabled": false,
+            "reason": "Mount pulse guiding without PHD2 is planned for Tier 2 (O8).",
+            "qualification": "planned"
+          }
+        ],
+        "rotator": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          }
+        ],
+        "cover_calibrator": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          }
+        ],
+        "switch": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          }
+        ],
+        "weather": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Native Alpaca client; needs a reachable Alpaca server and device. An empty or \"auto\" option is refused unless [equipment] allow_broadcast_discovery = true.",
+            "option_hint": "http(s)://host:port#device=N",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "In-process weather simulator.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "The native INDI client is planned for Tier 2.",
+            "qualification": "planned"
+          }
+        ],
+        "safety_monitor": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": true,
+            "enabled": true,
+            "reason": "Native Alpaca client; needs a reachable Alpaca server and device. An empty or \"auto\" option is refused unless [equipment] allow_broadcast_discovery = true.",
+            "option_hint": "http(s)://host:port#device=N",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": true,
+            "enabled": true,
+            "reason": "In-process safety-monitor simulator.",
+            "qualification": "implemented_unqualified"
+          },
+          {
+            "id": "indi",
+            "label": "INDI",
+            "compiled": false,
+            "enabled": false,
+            "reason": "The native INDI client is planned for Tier 2.",
+            "qualification": "planned"
+          }
+        ],
+        "dome": [
+          {
+            "id": "alpaca",
+            "label": "Alpaca",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          },
+          {
+            "id": "sim",
+            "label": "Simulator",
+            "compiled": false,
+            "enabled": false,
+            "reason": "This device class is planned for Tier 2 (Alpaca and simulator).",
+            "qualification": "planned"
+          }
+        ]
+      }
+    },
+    "commands": {
+      "status": 200,
+      "body": [
+        {
+          "name": "equipment.discover",
+          "method": "POST",
+          "path": "discover",
+          "description": "Scan local cameras or query an explicitly addressed Alpaca server for mount/focuser devices.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.connect",
+          "method": "POST",
+          "path": "connect",
+          "description": "Connect a camera, mount, focuser, filter wheel, guider, weather station or safety monitor by driver id and option. `driver` is required.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.disconnect",
+          "method": "POST",
+          "path": "disconnect",
+          "description": "Disconnect a device and release its driver.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.status",
+          "method": "GET",
+          "path": "status",
+          "description": "Connection state and current readings for every attached device. Unmeasured values are null, never a plausible zero.",
+          "relay_allowed": true
+        },
+        {
+          "name": "coc.status",
+          "method": "GET",
+          "path": "coc/status",
+          "description": "Research COC preview maps and freshness; never a control signal.",
+          "relay_allowed": true
+        },
+        {
+          "name": "coc.configure",
+          "method": "POST",
+          "path": "coc/configure",
+          "description": "Enable or disable shadow inference and set an independent sky region.",
+          "relay_allowed": true
+        },
+        {
+          "name": "coc.freeze_sample",
+          "method": "POST",
+          "path": "coc/freeze-sample",
+          "description": "Freeze one current rendered preview for a bounded operator review.",
+          "relay_allowed": true
+        },
+        {
+          "name": "coc.save_sample",
+          "method": "POST",
+          "path": "coc/save-sample",
+          "description": "Save the displayed preview and model outputs with unadjudicated review notes.",
+          "relay_allowed": true
+        },
+        {
+          "name": "drivers.capabilities",
+          "method": "GET",
+          "path": "drivers",
+          "description": "Which drivers this build actually contains, and which are usable.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.descriptor",
+          "method": "GET",
+          "path": "camera",
+          "description": "Sensor geometry, pixel size and bit depth for the connected camera.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.parameters",
+          "method": "GET",
+          "path": "camera/parameters",
+          "description": "Every controllable camera parameter with its range and current value.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.formats",
+          "method": "GET",
+          "path": "camera/formats",
+          "description": "Stream formats the connected camera offers.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.set_parameter",
+          "method": "POST",
+          "path": "camera/parameters",
+          "description": "Set one camera parameter. Requires `name` and `value`.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.start_stream",
+          "method": "POST",
+          "path": "camera/stream/start",
+          "description": "Start the live view. Optional `format_index` selects a stream format.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.stop_stream",
+          "method": "POST",
+          "path": "camera/stream/stop",
+          "description": "Stop the live view. Errors when no camera is connected.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.abort",
+          "method": "POST",
+          "path": "camera/abort",
+          "description": "Stop the live view and abort any exposure. Idempotent: succeeds even when no camera is connected.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.capture",
+          "method": "POST",
+          "path": "camera/capture",
+          "description": "Take one exposure and write a FITS frame.",
+          "relay_allowed": true
+        },
+        {
+          "name": "camera.snapshot",
+          "method": "POST",
+          "path": "camera/snapshot",
+          "description": "Latest preview frame as a JPEG payload, for the browser path.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.descriptor",
+          "method": "GET",
+          "path": "mount",
+          "description": "Mount identity, capabilities, native frame, site, can_flip and qualification.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.slew",
+          "method": "POST",
+          "path": "mount/slew",
+          "description": "Slew to equatorial coordinates through the gate. Requires `ra` and `dec`; optional `frame` (mount, j2000 or jnow).",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.sync",
+          "method": "POST",
+          "path": "mount/sync",
+          "description": "Tell the mount its current position. Requires `ra` and `dec`; a wrong value here corrupts the pointing model for the rest of the session.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.set_tracking",
+          "method": "POST",
+          "path": "mount/tracking",
+          "description": "Start or stop sidereal tracking. Requires `enabled`.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.abort",
+          "method": "POST",
+          "path": "mount/abort",
+          "description": "Stop any slew or jog immediately: AbortSlew out of band, also on a degraded or lost mount.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.park",
+          "method": "POST",
+          "path": "mount/park",
+          "description": "Park the mount, verified through AtPark.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.unpark",
+          "method": "POST",
+          "path": "mount/unpark",
+          "description": "Unpark the mount, verified through AtPark.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.find_home",
+          "method": "POST",
+          "path": "mount/home",
+          "description": "Find the mount's home position, verified through AtHome.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.center",
+          "method": "POST",
+          "path": "mount/center",
+          "description": "Center a target by slew, solve and sync or offset, then re-slew, until within tolerance. Requires `ra` and `dec`; optional `frame`.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.move_axis",
+          "method": "POST",
+          "path": "mount/move-axis",
+          "description": "Jog one axis at `rate_deg_s`; renew within jog_deadman_ms. Direct API only: a dead-man is not safe at relay latency.",
+          "relay_allowed": false
+        },
+        {
+          "name": "mount.pulse_guide",
+          "method": "POST",
+          "path": "mount/pulse-guide",
+          "description": "One guide pulse `{direction, duration_ms}`; refused while PHD2 guides. Direct API only.",
+          "relay_allowed": false
+        },
+        {
+          "name": "mount.set_tracking_rate",
+          "method": "POST",
+          "path": "mount/tracking-rate",
+          "description": "Set the drive rate: sidereal, lunar, solar or king.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.set_guide_rates",
+          "method": "POST",
+          "path": "mount/guide-rates",
+          "description": "Set the RA and Dec guide rates in arcsec/s.",
+          "relay_allowed": true
+        },
+        {
+          "name": "mount.site_sync",
+          "method": "POST",
+          "path": "mount/site-sync",
+          "description": "Write [site] to the mount (to_mount) or adopt the mount's site (from_mount).",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.descriptor",
+          "method": "GET",
+          "path": "focuser",
+          "description": "Focuser capabilities, backlash model and owner, and position source.",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.move_relative",
+          "method": "POST",
+          "path": "focuser/move",
+          "description": "Move the focuser by `steps`, signed, within the travel bounds.",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.move_absolute",
+          "method": "POST",
+          "path": "focuser/moveto",
+          "description": "Move the focuser to absolute `position`. Step 0 is a real position, so a missing argument must not default to it.",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.position",
+          "method": "GET",
+          "path": "focuser/position",
+          "description": "Current logical focuser position; an error when it has not been read.",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.abort",
+          "method": "POST",
+          "path": "focuser/abort",
+          "description": "Stop focuser motion immediately (Halt out of band).",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.set_tempcomp",
+          "method": "POST",
+          "path": "focuser/tempcomp",
+          "description": "Turn the focuser's temperature compensation on or off. Requires `enabled`.",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.sync",
+          "method": "POST",
+          "path": "focuser/sync",
+          "description": "Sync the focuser position where the device supports it (INDI FOCUS_SYNC).",
+          "relay_allowed": true
+        },
+        {
+          "name": "focuser.set_position",
+          "method": "POST",
+          "path": "focuser/set-position",
+          "description": "Declare the origin of an emulated relative focuser; profile only, audited.",
+          "relay_allowed": true
+        },
+        {
+          "name": "filter_wheel.descriptor",
+          "method": "GET",
+          "path": "filter-wheel",
+          "description": "Filter-wheel identity, reconciled slots, position and verification.",
+          "relay_allowed": true
+        },
+        {
+          "name": "filter_wheel.change",
+          "method": "POST",
+          "path": "filter-wheel/change",
+          "description": "Change filter by `slot` (0-based) or `name` through the v6 handshake.",
+          "relay_allowed": true
+        },
+        {
+          "name": "filter_wheel.abort",
+          "method": "POST",
+          "path": "filter-wheel/abort",
+          "description": "Cancel the running filter handshake; the wheel itself has no halt.",
+          "relay_allowed": true
+        },
+        {
+          "name": "filter_wheel.import_seed",
+          "method": "POST",
+          "path": "filter-wheel/import-seed",
+          "description": "Copy the [filter_wheel] TOML seeds into the connected wheel's profile, audited.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.descriptor",
+          "method": "GET",
+          "path": "guider",
+          "description": "Guider state, RMS, settle, calibration and algorithm parameters.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.start",
+          "method": "POST",
+          "path": "guider/start",
+          "description": "Start guiding with optional `settle` and `recalibrate`.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.stop",
+          "method": "POST",
+          "path": "guider/stop",
+          "description": "Stop guiding (stop_capture); never refused while the guider is reachable.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.pause",
+          "method": "POST",
+          "path": "guider/pause",
+          "description": "Pause guiding; `full` also pauses looping exposures.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.resume",
+          "method": "POST",
+          "path": "guider/resume",
+          "description": "Resume guiding after a pause.",
+          "relay_allowed": true
+        },
+        {
+          "name": "guider.dither",
+          "method": "POST",
+          "path": "guider/dither",
+          "description": "Dither by `amount_px` guide pixels between exposures, with settle verification.",
+          "relay_allowed": true
+        },
+        {
+          "name": "weather.status",
+          "method": "GET",
+          "path": "weather",
+          "description": "Weather reading with every field's state and age; null when unknown.",
+          "relay_allowed": true
+        },
+        {
+          "name": "safety.status",
+          "method": "GET",
+          "path": "safety",
+          "description": "Combined safety state of every monitor (none without one) and safety blocks.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.estop",
+          "method": "POST",
+          "path": "equipment/estop",
+          "description": "Emergency stop: every device's abort within 2 s, including lost ones; `abort_exposure` optional. Never waits for a relay slot.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.resume_blocks",
+          "method": "GET",
+          "path": "equipment/resume-blocks",
+          "description": "Active resume blocks that refuse automatic captures and sequencing.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.clear_resume_block",
+          "method": "POST",
+          "path": "equipment/resume-blocks/clear",
+          "description": "Clear one resume block by `id`, audited; safety blocks clear only when safe.",
+          "relay_allowed": true
+        },
+        {
+          "name": "equipment.events",
+          "method": "GET",
+          "path": "equipment/events",
+          "description": "Equipment event journal tail after `since_seq`, at most 500, optionally by `kinds`.",
+          "relay_allowed": true
+        }
+      ]
+    }
+  }
+}

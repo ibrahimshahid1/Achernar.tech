@@ -34,6 +34,7 @@ export function useDaemonCommandRegistry(enabled: boolean) {
 
 export function useCapabilityContext(extras: CapabilityExtras = {}): CapabilityContext {
   const status = useStatusStore((s) => s.data);
+  const linkStale = useStatusStore((s) => s.data === undefined && s.lastGood !== undefined && !s.failed);
   const transport = currentCommandTransport();
   const commands = useDaemonCommandRegistry(transport === "direct");
   const records = useCommandStore((s) => s.records);
@@ -55,6 +56,7 @@ export function useCapabilityContext(extras: CapabilityExtras = {}): CapabilityC
   return useMemo(
     () => buildCapabilityContext({
       status,
+      linkStale,
       camera: extras.camera ?? null,
       drivers: extras.drivers ?? null,
       transport,
@@ -62,6 +64,6 @@ export function useCapabilityContext(extras: CapabilityExtras = {}): CapabilityC
       inFlight,
       reconnectRequiredFor,
     }),
-    [status, extras.camera, extras.drivers, transport, commands, inFlight, reconnectRequiredFor],
+    [status, linkStale, extras.camera, extras.drivers, transport, commands, inFlight, reconnectRequiredFor],
   );
 }

@@ -38,7 +38,7 @@ import {
   useSelectedFormat,
   type CameraSession,
 } from "@/lib/camera/cameraSession";
-import { canSetParameter, canStartLiveView, canStopLiveView, REASONS, type CapabilityContext } from "@/lib/capabilities";
+import { canSetParameter, canStartLiveView, canStopLiveView, linkReason, REASONS, type CapabilityContext } from "@/lib/capabilities";
 import { isTerminal, useCommandStore } from "@/lib/commands/lifecycle";
 import { useReconnectStore } from "@/lib/commands/reconnect";
 import { MIDDOT } from "@/lib/format";
@@ -292,7 +292,7 @@ function ControlsSection({ ctx, session, shownAt }: { ctx: CapabilityContext; se
   const controls = useCameraControls(session);
   const now = useNow();
   const anyWrite = useInFlightCommand("camera.set_parameter");
-  const rereadReason = !ctx.linkLive ? REASONS.noLink : controls.rereadBlocked;
+  const rereadReason = !ctx.linkLive ? linkReason(ctx) : controls.rereadBlocked;
   const pending = controls.pendingResend;
   const blocking = useCommandStore((s) => (pending ? s.records[pending.blockingId] ?? null : null));
 

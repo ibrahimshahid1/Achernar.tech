@@ -61,6 +61,12 @@ export const DEFAULT_CAPABILITY_PREFERENCES: Readonly<CapabilityPreferences> = {
 export interface CapabilityInputs {
   /** The status `freshEquipmentStatus` returned: `undefined` whenever it is not fresh. */
   status: EquipmentState | undefined;
+  /**
+   * The status is not fresh, but the link answered earlier and has not
+   * failed since: Stale, not lost (mapDaemonLink's rule). Only the disabled
+   * reason changes; nothing is allowed on stale status.
+   */
+  linkStale?: boolean;
   /** The latest `GET /camera` descriptor, whichever connection it described. */
   camera?: CameraDescriptor | null;
   drivers?: DriverCapabilityReport | null;
@@ -106,6 +112,8 @@ export interface CapabilityContext {
   readonly status: EquipmentState | undefined;
   /** The link is Live: a fresh status exists. */
   readonly linkLive: boolean;
+  /** Not Live, but Stale rather than lost (see CapabilityInputs.linkStale). */
+  readonly linkStale: boolean;
   /** Null while the status is not fresh: the camera's state is unknown. */
   readonly camera: CameraFacts | null;
   /**
@@ -123,6 +131,8 @@ export interface CapabilityContext {
 export const REASONS = {
   noTransport: "No hardware transport configured",
   noLink: "No daemon link",
+  /** The link answered earlier and has not failed, but its status is no longer fresh (S6). */
+  statusStale: "Status stale",
   viewOnly: "View only: turn on “Enable control for this session” to send commands",
   relayRefused: "Not available over the relay: needs a direct connection",
   notPublished: (action: string) => `This daemon build does not publish ${action}`,
@@ -227,6 +237,7 @@ export function buildCapabilityContext(inputs: CapabilityInputs): CapabilityCont
     daemonHttpReachable: inputs.daemonHttpReachable ?? inputs.transport === "direct",
     status: inputs.status,
     linkLive: inputs.status !== undefined,
+    linkStale: inputs.status === undefined && inputs.linkStale === true,
     camera: cameraFacts(inputs.status, descriptor, inputs.reconnectRequiredFor),
     descriptor,
     drivers: inputs.drivers ?? null,
@@ -253,10 +264,15 @@ function isCameraCommand(command: InFlightCommand): boolean {
     || command.action === "focus.run";
 }
 
+/** Why nothing can be sent while the link is not Live: "Status stale" or "No daemon link" (S2, S6). */
+export function linkReason(ctx: Pick<CapabilityContext, "linkStale">): string {
+  return ctx.linkStale ? REASONS.statusStale : REASONS.noLink;
+}
+
 /** Transport, link, interlock and registry: everything before the device's own state. */
 function commandGate(ctx: CapabilityContext, action: string): Capability {
   if (ctx.transport === null) return no(REASONS.noTransport);
-  if (!ctx.linkLive) return no(REASONS.noLink);
+  if (!ctx.linkLive) return no(linkReason(ctx));
   if (!ctx.preferences.controlEnabled) return no(REASONS.viewOnly);
   if (ctx.commands) {
     const spec = ctx.commands.get(action);
@@ -382,7 +398,7 @@ function captureCapability(descriptor: CameraDescriptor | null, format: CamForma
  * interlock and the registry do not enter into it; `canCapture` gates the button.
  */
 export function readyToCapture(ctx: CapabilityContext): Capability {
-  if (!ctx.linkLive) return no(REASONS.noLink);
+  if (!ctx.linkLive) return no(linkReason(ctx));
   const camera = connectedCamera(ctx);
   if (!camera) return no(REASONS.noCamera);
   const error = cameraErrorReason(camera);

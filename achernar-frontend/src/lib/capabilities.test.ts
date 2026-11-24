@@ -151,6 +151,7 @@ describe.each(COMMANDS)("%s shared gates (plan 4.5, 6.1.12, 6.6)", (_name, actio
   it.each([
     ["no transport configured", { transport: null }, no(REASONS.noTransport)],
     ["no fresh status", { status: undefined }, no(REASONS.noLink)],
+    ["stale status (answered earlier, no failure since)", { status: undefined, linkStale: true }, no(REASONS.statusStale)],
     ["view only (interlock off)", { preferences: { controlEnabled: false } }, no(REASONS.viewOnly)],
     ["the daemon does not publish the action", { commands: registry({ "other.action": true }) }, no(REASONS.notPublished(action))],
     ["relay refuses a direct-only action", { transport: "relay", commands: registry({ [action]: false }) }, no(REASONS.relayRefused)],
