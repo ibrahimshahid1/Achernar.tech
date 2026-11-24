@@ -23,6 +23,7 @@
 import { usesDjangoRelay } from "../api/achernar";
 import type { CameraDescriptor, CamFormat, CommandSpec, DriverCapabilityReport } from "../api/achernar";
 import type { EquipmentState } from "../types/achernar";
+import { actionRegistry } from "./commands/registry";
 import { formatDuration } from "./format/time";
 
 export type Capability = { ok: true } | { ok: false; reason: string };
@@ -432,6 +433,11 @@ export function canScanDevices(ctx: CapabilityContext): Capability {
  * One generated camera control (plan 6.1.4). Never during an exposure: the
  * daemon would answer `409 camera_busy`.
  */
+/** The lifecycle target of a write to `name`, as the action registry builds it. */
+function parameterTarget(name: string): string {
+  return actionRegistry.hardware("camera.set_parameter")?.target({ name }) ?? `camera:${name}`;
+}
+
 export function canSetParameter(ctx: CapabilityContext, name: string): Capability {
   const gate = commandGate(ctx, "camera.set_parameter");
   if (!gate.ok) return gate;
@@ -443,7 +449,8 @@ export function canSetParameter(ctx: CapabilityContext, name: string): Capabilit
   const control = ctx.descriptor.controls.find((entry) => entry.name === name);
   if (!control) return no(REASONS.unsupported);
   if (control.read_only) return no(REASONS.controlReadOnly);
-  if (isInFlight(ctx, "camera.set_parameter", name)) return no(REASONS.duplicate);
+  // Records carry the registry's target ("camera:iso"), not the bare name.
+  if (isInFlight(ctx, "camera.set_parameter", parameterTarget(name))) return no(REASONS.duplicate);
   return OK;
 }
 

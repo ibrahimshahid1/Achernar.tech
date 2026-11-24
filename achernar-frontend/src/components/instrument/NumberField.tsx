@@ -2,7 +2,9 @@
  * NumberField (redesign plan 7.2, 3.9, 4.5 rule 1, 4.8 "Disabled with a reason").
  *
  * A draft that commits on Enter, on blur (focus leaving the whole field) or
- * on Apply. Escape reverts. Arrow keys step. Range errors show inline while
+ * on Apply. Hardware fields pass `commitOnBlur={false}`: tabbing out of a
+ * camera control must not send a command (plan 6.1.4: explicit Apply, Enter
+ * also applies), so the draft stays until Apply, Enter or Escape. Escape reverts. Arrow keys step. Range errors show inline while
  * typing; a draft that cannot be parsed is reported when a commit is tried.
  * While clean, the field shows `value` (the readback for hardware), so a
  * request is never shown as applied; pass "Requested 45 s…" as `hint`.
@@ -42,6 +44,8 @@ export interface NumberFieldProps {
   hint?: ReactNode;
   showApply?: boolean;
   applyLabel?: string;
+  /** Commit when focus leaves the field (default). False keeps the draft until Apply or Enter. */
+  commitOnBlur?: boolean;
   id?: string;
   className?: string;
   inputClassName?: string;
@@ -65,6 +69,7 @@ export function NumberField(props: NumberFieldProps) {
     hint,
     showApply = true,
     applyLabel = "Apply",
+    commitOnBlur = true,
     id,
     className,
     inputClassName,
@@ -101,7 +106,7 @@ export function NumberField(props: NumberFieldProps) {
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget as Node | null;
     if (next && event.currentTarget.contains(next)) return;
-    if (draft.text !== null) dispatch({ type: "commit" });
+    if (commitOnBlur && draft.text !== null) dispatch({ type: "commit" });
   };
 
   const shown = draft.text ?? draftText(value, precision);

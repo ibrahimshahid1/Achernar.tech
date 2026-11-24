@@ -1,5 +1,5 @@
-import type { CameraDescriptor, CamFormat, CaptureResult } from "../api/achernar";
-import type { CaptureParams } from "../types/achernar";
+import type { CameraDescriptor, CamFormat, CaptureResult } from "../../../api/achernar";
+import type { CaptureParams } from "../../../types/achernar";
 
 interface CaptureApi {
     capture: (params: CaptureParams) => Promise<CaptureResult>;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CameraDescriptor, CamFormat } from "../api/achernar";
+import type { CameraDescriptor, CamFormat } from "../../../api/achernar";
 import { canStartCameraPreview, captureCameraBundle } from "./captureCameraBundle";
 
 const sensorFormat: CamFormat = {

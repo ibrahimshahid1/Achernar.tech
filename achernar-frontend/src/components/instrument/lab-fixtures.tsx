@@ -13,10 +13,17 @@ import type { ReactNode } from "react";
 import { Camera, Crosshair, Focus, OctagonX, Play, Square } from "lucide-react";
 import { asMeasurement, fixed, formatDec, formatEstimatedProgress, formatRA, formatTimestamp } from "@/lib/format";
 import { LEVEL_LABEL, QUALIFIERS, SEVERITIES, type StatusLevel } from "@/lib/status/vocabulary";
+import type { CamParam } from "@/api/achernar";
+import { Button } from "@/components/ui/button";
+import { REASONS } from "@/lib/capabilities";
+import { createRecord, reduce, type CommandRecord, type LifecycleEvent, type NewRecord } from "@/lib/commands/lifecycle";
 import { PaneBoundary, WorkspaceBoundary } from "./Boundary";
+import { CapabilityGate } from "./CapabilityGate";
+import { CommandStatusChip } from "./CommandStatusChip";
+import { ControlField } from "./ControlField";
 import { KeyValueList } from "./KeyValueList";
 import { hfrFixture, manySeriesFixture, T0 } from "./lab-data";
-import { ExposureFieldDemo, GainFieldDemo, LiveChart, NeverLoads, RecoveringBoundary, Thrower } from "./lab-demos";
+import { ExposureFieldDemo, GainFieldDemo, LabCommandButton, LiveChart, NeverLoads, RecoveringBoundary, Thrower } from "./lab-demos";
 import { NumberField } from "./NumberField";
 import { Pane } from "./Pane";
 import { PlannedNotice } from "./PlannedNotice";
@@ -92,6 +99,109 @@ const CAMERA_ROWS = [
 ];
 
 const HFR = fixed(2);
+
+/* Lifecycle records for the CommandStatusChip and ControlField fixtures (plan 4.5). */
+const AT = T0 * 1000;
+type LabEvent = DistributiveOmit<LifecycleEvent, "at"> & { after?: number };
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+function labRecord(input: Omit<NewRecord, "id" | "at">, events: readonly LabEvent[] = []): CommandRecord {
+  let record = reduce(createRecord({ id: `lab-${input.action}`, at: AT, ...input }), { type: "request", at: AT });
+  for (const { after = 1000, ...event } of events) record = reduce(record, { ...event, at: AT + after } as LifecycleEvent);
+  return record;
+}
+
+const accepted: LabEvent = { type: "outcome", classification: { state: "accepted", payload: {} } };
+const ISO_WRITE = { action: "camera.set_parameter", target: "camera:iso", subject: "ISO 800" };
+const CAPTURE = { action: "camera.capture", target: "camera" };
+
+const CHIP_RECORDS: ReadonlyArray<{ state: string; note: string; record: CommandRecord }> = [
+  { state: "requested", note: "Requested, with the static Working… timer.", record: labRecord(ISO_WRITE) },
+  {
+    state: "in progress (estimate)",
+    note: "A capture still waiting for its bundle: the honest status estimate.",
+    record: labRecord(CAPTURE, [{ type: "progress", progress: { label: "Exposing · est. 42 of 120 s", fraction: 0.35, estimate: true } }]),
+  },
+  {
+    state: "verified",
+    note: "Positive evidence: the readback matched.",
+    record: labRecord(ISO_WRITE, [accepted, { type: "verdict", verdict: { kind: "verified", label: "Applied 800" } }]),
+  },
+  {
+    state: "applied differently",
+    note: "Caution: the camera applied something else.",
+    record: labRecord(CAPTURE, [accepted, { type: "verdict", verdict: { kind: "applied-differently", label: "Applied 30 s (asked 45 s)" } }]),
+  },
+  {
+    state: "not verifiable",
+    note: "Standby: accepted, and nothing can confirm it.",
+    record: labRecord({ action: "mount.slew", target: "mount" }, [accepted, { type: "verdict", verdict: { kind: "not-verifiable", label: "Accepted · no readback" } }]),
+  },
+  {
+    state: "verify timeout",
+    note: "Caution: no evidence within the verifier's window.",
+    record: labRecord({ action: "camera.stop_stream", target: "camera" }, [accepted, { type: "verdict", verdict: { kind: "timeout", label: "Accepted, not confirmed after 5 s" } }]),
+  },
+  {
+    state: "rejected",
+    note: "The code verbatim, the plain-language line, then the daemon's text.",
+    record: labRecord(ISO_WRITE, [{
+      type: "outcome",
+      classification: {
+        state: "rejected",
+        error: { code: "camera_busy", message: "camera is busy with a capture (fixture)", plain: "Camera busy with another operation", status: 409, transport: "direct" },
+      },
+    }]),
+  },
+  {
+    state: "not sent",
+    note: "Nothing reached a daemon.",
+    record: labRecord(CAPTURE, [{
+      type: "outcome",
+      classification: {
+        state: "not-sent",
+        reason: "no-daemon",
+        error: { code: null, message: "No connected daemon is available for relay commands.", plain: null, status: 503, transport: "relay" },
+      },
+    }]),
+  },
+  {
+    state: "indeterminate",
+    note: "May have run: the relay's wait ended first.",
+    record: labRecord({ action: "equipment.connect", target: "camera", lateVerifiable: true }, [{
+      type: "outcome",
+      after: 15_000,
+      classification: {
+        state: "indeterminate",
+        reason: "relay-pending",
+        error: { code: null, message: "The relay's wait ended before the daemon reported a result.", plain: null, status: 202, transport: "relay" },
+      },
+    }]),
+  },
+  {
+    state: "verified · late",
+    note: "The effect appeared in /status after an Indeterminate outcome.",
+    record: labRecord({ action: "equipment.connect", target: "camera", lateVerifiable: true }, [
+      {
+        type: "outcome",
+        classification: {
+          state: "indeterminate",
+          reason: "relay-lost-reply",
+          error: { code: null, message: "Local daemon is not reachable from Django.", plain: null, status: 503, transport: "relay" },
+        },
+      },
+      { type: "late-verified", after: 9000, label: "Verified · late · Connected" },
+    ]),
+  },
+  { state: "aborted", note: "The operator's Stop ended it.", record: labRecord({ action: "focuser.move_relative", target: "focuser" }, [{ type: "abort" }]) },
+];
+
+function labControl(overrides: Partial<CamParam> & Pick<CamParam, "name">): CamParam {
+  return { kind: "number", read_only: false, min: 0, max: 1000, step: 1, default: 0, current: 0, choices: [], ...overrides };
+}
+
+const ISO_CONTROL = labControl({ name: "iso", label: "ISO", kind: "selection", choices: ["Auto", "100", "200", "400", "800", "1600", "Unknown value 0x0042"], current: 4, group: "acquisition" });
+const GAIN_CONTROL = labControl({ name: "gain", label: "Gain", current: 248, max: 500, group: "acquisition" });
 
 export const labFixtures: readonly LabFixture[] = [
   // StatusGlyph: every level, always next to its label.
@@ -466,6 +576,145 @@ export const labFixtures: readonly LabFixture[] = [
       <WorkspaceBoundary name="Observe">
         <Thrower />
       </WorkspaceBoundary>
+    ),
+  },
+
+  // CapabilityGate (M4)
+  {
+    id: "capability-gate/enabled",
+    component: "CapabilityGate",
+    state: "enabled",
+    note: "The capability holds: the control as it is.",
+    width: 280,
+    render: () => <CapabilityGate requires={{ ok: true }}><Button>Start live view</Button></CapabilityGate>,
+  },
+  {
+    id: "capability-gate/disabled",
+    component: "CapabilityGate",
+    state: "disabled with a reason",
+    note: "fg-disabled, the reason as visible text under it (never a tooltip).",
+    width: 280,
+    render: () => (
+      <CapabilityGate requires={{ ok: false, reason: REASONS.reconnectRequired }}>
+        <Button>Start live view</Button>
+      </CapabilityGate>
+    ),
+  },
+  {
+    id: "capability-gate/abort-exposure",
+    component: "CapabilityGate",
+    state: "disabled, with an estimate",
+    note: "Abort exposure stays visible until a driver supports it (plan 6.1.5).",
+    width: 280,
+    render: () => (
+      <CapabilityGate requires={{ ok: false, reason: "Not supported by this camera driver. The exposure ends in about 1 min 18 s." }}>
+        <Button variant="outline">Abort exposure</Button>
+      </CapabilityGate>
+    ),
+  },
+
+  // CommandStatusChip (M4): every lifecycle state, at a fixed clock.
+  ...CHIP_RECORDS.map(({ state, note, record }): LabFixture => ({
+    id: `command-status-chip/${state.replace(/[^a-z]+/g, "-")}`,
+    component: "CommandStatusChip",
+    state,
+    note,
+    width: 320,
+    render: () => <CommandStatusChip record={record} now={AT + 12_000} />,
+  })),
+
+  // CommandButton (M4): fixture sends only; nothing leaves the page.
+  {
+    id: "command-button/disabled",
+    component: "CommandButton",
+    state: "disabled with a reason",
+    note: "Availability from a capability predicate.",
+    width: 280,
+    render: () => <CapabilityGate requires={{ ok: false, reason: REASONS.noLink }}><Button>Capture</Button></CapabilityGate>,
+  },
+  {
+    id: "command-button/answers",
+    component: "CommandButton",
+    state: "runs, then verified",
+    note: "Working… 00:01 while the fixture answers after 1.5 s; then the verdict. The theme columns share one record, as two controls for one action do.",
+    width: 280,
+    render: () => <LabCommandButton behaviour="answers" label="Run (answers)" />,
+  },
+  {
+    id: "command-button/refuses",
+    component: "CommandButton",
+    state: "rejected",
+    note: "A 409 camera_busy: code, plain line, the daemon's text.",
+    width: 280,
+    render: () => <LabCommandButton behaviour="refuses" label="Run (refused)" />,
+  },
+  {
+    id: "command-button/no-reply",
+    component: "CommandButton",
+    state: "indeterminate, then confirm",
+    note: "No reply: Indeterminate. Pressing again within 120 s asks first.",
+    width: 280,
+    render: () => <LabCommandButton behaviour="no-reply" label="Run (no reply)" />,
+  },
+
+  // ControlField (M4): one per editor, with lifecycle chips.
+  {
+    id: "control-field/selection",
+    component: "ControlField",
+    state: "selection",
+    note: "Radix Select (in-page in Night); index submitted, label shown; unknown values not choosable.",
+    width: 320,
+    render: () => <ControlField param={ISO_CONTROL} onCommit={noop} />,
+  },
+  {
+    id: "control-field/selection-requested",
+    component: "ControlField",
+    state: "selection, requested",
+    note: "The field keeps the readback; the chip says what was asked.",
+    width: 320,
+    render: () => <ControlField param={ISO_CONTROL} onCommit={noop} record={labRecord(ISO_WRITE)} disabledReason={REASONS.duplicate} />,
+  },
+  {
+    id: "control-field/number-applied-differently",
+    component: "ControlField",
+    state: "number, applied differently",
+    note: "NumberField with explicit Apply; readback 248 against a request of 250.",
+    width: 320,
+    render: () => (
+      <ControlField
+        param={GAIN_CONTROL}
+        onCommit={noop}
+        record={labRecord({ action: "camera.set_parameter", target: "camera:gain", subject: "Gain 250" }, [
+          accepted,
+          { type: "verdict", verdict: { kind: "applied-differently", label: "Applied 248 (asked 250)" } },
+        ])}
+      />
+    ),
+  },
+  {
+    id: "control-field/bool",
+    component: "ControlField",
+    state: "bool",
+    note: "Switch with its state in words.",
+    width: 320,
+    render: () => <ControlField param={labControl({ name: "cooler_on", label: "Cooler", kind: "bool", max: 1, current: 1 })} onCommit={noop} />,
+  },
+  {
+    id: "control-field/disabled",
+    component: "ControlField",
+    state: "disabled with a reason",
+    note: "Never during an exposure (409 camera_busy).",
+    width: 320,
+    render: () => <ControlField param={GAIN_CONTROL} onCommit={noop} disabledReason={REASONS.exposing} />,
+  },
+  {
+    id: "control-field/read-only",
+    component: "ControlField",
+    state: "read-only",
+    note: "The value and a read-only tag; no editor.",
+    width: 320,
+    render: () => (
+      <ControlField param={labControl({ name: "temperature", label: "Sensor temperature", kind: "celsius", unit: "°C", read_only: true, step: 0.1, current: -9.8 })} onCommit={noop} />
     ),
   },
 ];

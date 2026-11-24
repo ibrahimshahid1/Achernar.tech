@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CaptureRetentionDecision } from "../types/achernar";
+import type { CaptureRetentionDecision } from "../../../types/achernar";
 import { captureRetentionSummary } from "./captureRetention";
 
 const retainedPolicy: CaptureRetentionDecision = {

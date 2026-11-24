@@ -58,6 +58,16 @@ describe("NumberField draft and commit (plan 7.2)", () => {
     expect(onCommit).toHaveBeenCalledWith(12);
   });
 
+  it("keeps the draft on blur when commitOnBlur is false (hardware fields)", () => {
+    const { input, onCommit } = setup({ commitOnBlur: false });
+    fireEvent.change(input, { target: { value: "12" } });
+    fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: "elsewhere" }) });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe("12");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledWith(12);
+  });
+
   it("does not commit on blur when focus moves to Apply; Apply commits", () => {
     const { input, onCommit } = setup();
     fireEvent.change(input, { target: { value: "12" } });

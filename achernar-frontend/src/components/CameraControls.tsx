@@ -9,8 +9,8 @@ import {
 } from "../api/achernar";
 import { getHardwareTransport } from "../lib/runtime";
 import { useDaemonStatus } from "../hooks/useDaemonStatus";
-import { captureRetentionSummary } from "./captureRetention";
-import { canStartCameraPreview, captureCameraBundle } from "./captureCameraBundle";
+import { captureRetentionSummary } from "../features/observe/capture/captureRetention";
+import { canStartCameraPreview, captureCameraBundle } from "../features/observe/capture/captureCameraBundle";
 
 /**
  * Manual camera control panel.

@@ -4,8 +4,13 @@
  */
 
 import { lazy, useEffect, useRef, useState, type ReactNode } from "react";
+import { commandStore } from "@/lib/commands/lifecycle";
+import { actionRegistry } from "@/lib/commands/registry";
+import { createRunner } from "@/lib/commands/runner";
 import { formatExposure } from "@/lib/format";
+import type { RelayCommandResult } from "@/types/achernar";
 import { PaneBoundary } from "./Boundary";
+import { CommandButton } from "./CommandButton";
 import { liveFixtureSource } from "./lab-data";
 import { NumberField } from "./NumberField";
 import { TimeSeries } from "./TimeSeries";
@@ -64,3 +69,57 @@ export function RecoveringBoundary() {
 }
 
 export const NeverLoads = lazy(() => new Promise<never>(() => {}));
+
+/*
+ * CommandButton demos. A Lab-only runner on the app's command store (so the
+ * button sees its records) with a fixed direct transport, no status and a
+ * fake send per demo: nothing leaves the page.
+ */
+const labRunner = createRunner({
+  store: commandStore,
+  registry: actionRegistry,
+  transport: () => "direct",
+  send: () => Promise.reject(new Error("Lab: every demo supplies its own send.")),
+  sendDirect: () => Promise.reject(new Error("Lab: no direct route.")),
+  status: () => null,
+  subscribeStatus: () => () => {},
+  refetch: () => {},
+  now: () => Date.now(),
+});
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+type LabBehaviour = "answers" | "refuses" | "no-reply";
+
+const LAB_SEND: Readonly<Record<LabBehaviour, () => Promise<RelayCommandResult>>> = {
+  answers: async () => {
+    await wait(1500);
+    return { ok: true, payload: { cameras: [] } };
+  },
+  refuses: async () => {
+    await wait(800);
+    throw Object.assign(new Error("HTTP 409"), {
+      status: 409,
+      bodyText: JSON.stringify({ error: { code: "camera_busy", message: "camera is busy with a capture (fixture)" } }),
+    });
+  },
+  "no-reply": async () => {
+    await wait(800);
+    throw new TypeError("Failed to fetch (fixture)");
+  },
+};
+
+/* Distinct targets, so the demos do not block one another. */
+const LAB_TARGET: Readonly<Record<LabBehaviour, string>> = { answers: "camera", refuses: "mount", "no-reply": "focuser" };
+
+export function LabCommandButton({ behaviour, label }: { behaviour: LabBehaviour; label: string }) {
+  const payload = { equipment_type: LAB_TARGET[behaviour] };
+  return (
+    <CommandButton
+      action="equipment.discover"
+      label={label}
+      payload={payload}
+      run={(confirmed) => labRunner.run("equipment.discover", { payload, confirmed, subject: "fixture command", send: LAB_SEND[behaviour] })}
+    />
+  );
+}

@@ -16,3 +16,25 @@ export { PlannedNotice, type PlannedNoticeProps } from "./PlannedNotice";
 export { TimeSeries, type TimeSeriesProps } from "./TimeSeries";
 export { staticSource, type SeriesSpec, type TimeSeriesData, type TimeSeriesSource, type VizSlot } from "./timeSeriesModel";
 export { WorkspaceBoundary, PaneBoundary, type BoundaryProps } from "./Boundary";
+export { CapabilityGate, type CapabilityGateProps, type CapabilityPredicate, type GateState } from "./CapabilityGate";
+export { CommandStatusChip, type CommandStatusChipProps } from "./CommandStatusChip";
+export {
+  CommandButton,
+  ConfirmResendDialog,
+  type CommandButtonProps,
+  type CommandRunOptions,
+  type ConfirmResendDialogProps,
+} from "./CommandButton";
+export { ControlField, type ControlFieldProps } from "./ControlField";
+export { inFlightRecord, latestRecord } from "./commandRecordModel";
+export {
+  controlFieldKind,
+  controlLabel,
+  controlPrecision,
+  controlStep,
+  controlUnit,
+  controlValueText,
+  humanize,
+  isNumericKind,
+  type ControlFieldKind,
+} from "./controlFieldModel";

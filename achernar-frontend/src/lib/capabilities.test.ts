@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CameraDescriptor, CamFormat, CommandSpec, DriverCapabilityReport } from "../api/achernar";
-import { canStartCameraPreview } from "../components/captureCameraBundle";
+import { canStartCameraPreview } from "../features/observe/capture/captureCameraBundle";
 import type { EquipmentState } from "../types/achernar";
 import {
   buildCapabilityContext,
@@ -162,7 +162,9 @@ describe.each(COMMANDS)("%s shared gates (plan 4.5, 6.1.12, 6.6)", (_name, actio
   });
 
   it("blocks a duplicate of the same action", () => {
-    expect(predicate(ctx({ status: base, inFlight: [{ action, target: "iso" }] }))).toEqual(no(REASONS.duplicate));
+    // The registry's target shape: "camera" for stream and capture, "camera:iso" for a control write.
+    const target = action === "camera.set_parameter" ? "camera:iso" : "camera";
+    expect(predicate(ctx({ status: base, inFlight: [{ action, target }] }))).toEqual(no(REASONS.duplicate));
   });
 
   it("does not block on an unrelated command in flight", () => {
@@ -276,7 +278,7 @@ describe("readyToCapture (plan 4.1: all four conditions)", () => {
     ["camera connecting", { status: status({ status: "connecting", connected: true }) }, no(REASONS.cameraConnecting)],
     ["camera reported disconnected activity", { status: status({ status: "disconnected" }) }, no(REASONS.noCamera)],
     ["reconnect required", { status: status({ status: "error" }) }, no(REASONS.reconnectRequired)],
-    ["a camera command in flight", { inFlight: [{ action: "camera.set_parameter", target: "iso" }] }, no(REASONS.cameraCommandInFlight)],
+    ["a camera command in flight", { inFlight: [{ action: "camera.set_parameter", target: "camera:iso" }] }, no(REASONS.cameraCommandInFlight)],
     ["an autofocus run in flight", { inFlight: [{ action: "focus/run" }] }, no(REASONS.cameraCommandInFlight)],
     ["a camera connect in flight", { inFlight: [{ action: "equipment.connect", target: "camera" }] }, no(REASONS.cameraCommandInFlight)],
     ["a focuser move in flight does not count", { inFlight: [{ action: "focuser.move_relative", target: "focuser" }] }, ok],
@@ -338,8 +340,8 @@ describe("canSetParameter", () => {
     ["during an exposure (409 camera_busy)", { status: status({ status: "exposing", exposing: true }) }, "iso", no(REASONS.exposing)],
     ["no descriptor yet", { camera: null }, "iso", no(REASONS.descriptorMissing)],
     ["no camera", { status: status(null) }, "iso", no(REASONS.noCamera)],
-    ["the same control in flight", { inFlight: [{ action: "camera.set_parameter", target: "iso" }] }, "iso", no(REASONS.duplicate)],
-    ["another control in flight", { inFlight: [{ action: "camera.set_parameter", target: "shutter" }] }, "iso", ok],
+    ["the same control in flight", { inFlight: [{ action: "camera.set_parameter", target: "camera:iso" }] }, "iso", no(REASONS.duplicate)],
+    ["another control in flight", { inFlight: [{ action: "camera.set_parameter", target: "camera:shutter" }] }, "iso", ok],
   ] satisfies Array<[string, Partial<CapabilityInputs>, string, Capability]>)("%s", (_name, inputs, name, expected) => {
     expect(canSetParameter(ctx(inputs), name)).toEqual(expected);
   });

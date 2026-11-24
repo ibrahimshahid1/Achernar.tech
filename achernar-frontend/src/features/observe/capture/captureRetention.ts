@@ -1,4 +1,4 @@
-import type { CaptureRetentionDecision } from "../types/achernar";
+import type { CaptureRetentionDecision } from "../../../types/achernar";
 
 /** Keep the policy decision distinct from evidence of a persistent camera copy. */
 export function captureRetentionSummary(retention?: CaptureRetentionDecision): string {
