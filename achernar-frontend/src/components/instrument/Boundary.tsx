@@ -4,8 +4,9 @@
  * An error boundary plus Suspense, so a crashed or loading pane never takes
  * the header, Stop or the status bar with it. Never wrap the shell header in
  * one (D22). Both fallbacks are static: "Loading <name>…" while suspended (no
- * spinner, no skeleton), and on an error a Serious chip, the error text and
- * a reload action that remounts the children with fresh state.
+ * spinner, no skeleton), and on an error a Serious chip, "Hardware state is
+ * unchanged.", the error text and a reload action that remounts the children
+ * with fresh state.
  *
  * `onError` receives the error and component stack; the Activity log hooks in
  * there once it exists (M3/M6). Nothing here takes focus or uses role="alert":
@@ -29,6 +30,9 @@ export interface BoundaryProps {
   className?: string;
 }
 
+/** Plan 6.0 (D22): a crashed pane never means the rig changed. */
+export const HARDWARE_UNCHANGED = "Hardware state is unchanged.";
+
 const RELOAD_LABEL: Record<BoundaryKind, string> = { workspace: "Reload workspace", pane: "Reload pane" };
 
 function ErrorFallback({ kind, name, error, onReload, className }: { kind: BoundaryKind; name: string; error: unknown; onReload: () => void; className?: string }) {
@@ -43,6 +47,7 @@ function ErrorFallback({ kind, name, error, onReload, className }: { kind: Bound
       )}
     >
       <StatusChip level="serious" label={`${name} failed to render`} size="md" />
+      <p className="text-sm text-fg">{HARDWARE_UNCHANGED}</p>
       <p className="max-w-full break-words font-mono text-xs text-fg-tertiary">{describeError(error)}</p>
       <Button type="button" variant="outline" onClick={onReload} className={cn("h-(--control-h) px-2 text-base", FOCUS_RING)}>
         {RELOAD_LABEL[kind]}
