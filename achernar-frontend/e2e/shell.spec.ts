@@ -274,13 +274,13 @@ test.describe("routes (plan 5.2)", () => {
     await expect(page).toHaveURL(/\/equipment$/);
   });
 
-  test("/dashboard and /run go to /legacy; unknown paths show Not found", async ({ page }) => {
+  test("/dashboard goes to /legacy, /run to /observe; unknown paths show Not found", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/legacy$/);
     await expect(page.locator(".legacy-root .app-root")).toBeVisible();
     await page.goto("/run");
-    await expect(page).toHaveURL(/\/legacy$/);
+    await expect(page).toHaveURL(/\/observe$/);
     await page.goto("/no-such-page");
     await expect(page.locator('[data-page="not-found"]')).toContainText("/no-such-page");
   });

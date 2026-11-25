@@ -7,9 +7,10 @@ import { channelMax } from "./fixtures/png";
  * parts), S2, S4, S6, S8 (purity; chart checks are M6), S10, S12 and S16.
  * S9 and S15 live in shell.spec.ts and observe-viewer.spec.ts.
  *
- * Every scenario starts from a recording of the real daemon
- * (e2e/fixtures/recorded) and lists the fields it changed. Nothing reaches
- * real hardware: the build points the daemon and relay at a closed port.
+ * Every scenario starts from a recording of the real daemon (idle, or the
+ * R50 streaming; e2e/fixtures/recorded) and lists the fields it changed.
+ * Nothing reaches real hardware: the build points the daemon and relay at a
+ * closed port.
  */
 
 const viewport = (page: Page) => page.locator("[data-slot='image-viewport']");
@@ -20,7 +21,7 @@ const cameraTab = (page: Page) => page.locator("[data-slot='camera-tab']");
 const captureTab = (page: Page) => page.locator("[data-slot='capture-tab']");
 
 /** Text with the narrow and ordinary no-break spaces the formatters use, as plain spaces. */
-const plain = (text: string | null) => (text ?? "").replace(/[  ]/g, " ");
+const plain = (text: string | null) => (text ?? "").replace(/[\u202f\u00a0]/g, " ");
 
 async function open(page: Page, scenario: Scenario, url = "/observe") {
   const control = await installScenario(page, scenario);
@@ -47,8 +48,11 @@ test.describe("S1: R50 only", () => {
     await open(page, r50Scenario(), "/observe?panel=camera");
     const tab = cameraTab(page);
     await expect(tab).toContainText("Canon EOS R50", { timeout: 15_000 });
-    await expect(tab.locator("[data-slot='control-field']").filter({ hasText: "ISO" })).toContainText("800");
-    await expect(tab.locator("[data-slot='control-field']").filter({ hasText: "Shutter" })).toContainText("4");
+    // As recorded: ISO choice 1 ("100"), shutter choice 16 ("1").
+    await expect(tab.getByRole("combobox", { name: "ISO" })).toHaveText("100");
+    await expect(tab.getByRole("combobox", { name: "Shutter speed" })).toHaveText("1");
+    await tab.getByRole("button", { name: "Advanced" }).click();
+    await expect(tab.getByRole("combobox", { name: "Capture target" })).toHaveText("Memory card");
     await expect(tab).not.toContainText(/keep.images/i);
   });
 

@@ -77,13 +77,14 @@ describe("routes (plan 5.2)", () => {
     }
   });
 
-  it("/dashboard and /run go to /legacy", () => {
+  it("/dashboard goes to /legacy and /run to /observe", () => {
     expect(DASHBOARD_REDIRECT_TARGET).toBe("/legacy");
-    expect(RUN_REDIRECT_TARGET).toBe("/legacy");
+    expect(RUN_REDIRECT_TARGET).toBe("/observe");
     expect(at("/dashboard")).toBe("/legacy");
-    cleanup();
-    expect(at("/run")).toBe("/legacy");
     expect(screen.getByText("page:legacy")).toBeTruthy();
+    cleanup();
+    expect(at("/run")).toBe("/observe");
+    expect(screen.getByText(/^page:observe/)).toBeTruthy();
   });
 
   it("every workspace route resolves, and unknown paths reach Not found instead of a redirect", () => {

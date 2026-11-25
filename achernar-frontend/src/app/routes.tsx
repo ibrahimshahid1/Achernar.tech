@@ -10,7 +10,7 @@
  *   /settings              Settings
  *   /legacy                the old HardwareConsole inside the shell (Night: a notice)
  *   /dashboard             → /legacy (→ /overview after M6)
- *   /run                   → RUN_REDIRECT_TARGET
+ *   /run                   → /observe (RUN_REDIRECT_TARGET)
  *   *                      Not found, with links
  *
  * Each workspace route has its own WorkspaceBoundary (D22): a crash or a
@@ -29,10 +29,11 @@ import NotFound from "./NotFound";
 export { DEFAULT_WORKSPACE } from "@/shell/workspaces";
 
 /**
- * Where /run goes. /legacy until Observe passes the live-view parity tests
- * (plan 8.1 rule 6); then flip this one constant to "/observe".
+ * Where /run goes: Observe, which replaced the run room's live view. It went
+ * to /legacy until Observe passed the live-view parity tests and the R50
+ * smoke test on 2026-11-24 (plan 8.1 rule 6).
  */
-export const RUN_REDIRECT_TARGET = "/legacy";
+export const RUN_REDIRECT_TARGET = "/observe";
 
 /** /dashboard → /legacy until M6, then /overview. */
 export const DASHBOARD_REDIRECT_TARGET = "/legacy";

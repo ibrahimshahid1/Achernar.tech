@@ -7,10 +7,10 @@
  * own routes (`/api/v1/<path>`, mapped through the recorded command
  * registry) and the Django relay (`POST /api/equipment/command/`).
  *
- * The R50 variants are derived from the idle recording with the field names
- * the daemon uses for a gphoto2 body (`api/camera.rs` option_name and
- * parameter_group: `iso` and `shutter` are acquisition selections). Replace
- * them with an `r50-streaming` recording when the camera is attached.
+ * The R50 variants start from `r50-streaming`, recorded on 2026-11-24 with a
+ * Canon EOS R50 on gphoto2 in live view (ISO 100, shutter 1 s). Its frame is
+ * not committed (it showed the room); the stream socket sends the generated
+ * FRAME_JPEG in the recorded packet layout instead.
  */
 
 import { readFileSync } from "node:fs";
@@ -74,27 +74,12 @@ export function idleScenario(): Scenario {
   };
 }
 
-const R50_CONNECTION = "cam-r50-fixture";
-
-const R50_FORMATS = [
-  { index: 0, id: "liveview-mjpeg", format: "MJPEG", width: 960, height: 640, bin: 1, framerate: 30, mode: "liveview", previewable: true, capture_supported: false },
-  { index: 1, id: "still-jpeg", format: "JPEG", width: 6000, height: 4000, bin: 1, framerate: 0, mode: "still", previewable: false, capture_supported: true },
-];
-
-const ISO_CHOICES = ["Auto", "100", "200", "400", "800", "1600", "3200", "6400"];
-const SHUTTER_CHOICES = ["1/125", "1/60", "1/30", "1/15", "1/8", "1/4", "1/2", "1", "2", "4", "8", "15", "30"];
-
-const R50_CONTROLS = [
-  { name: "iso", label: "ISO", kind: "selection", read_only: false, min: 0, max: ISO_CHOICES.length - 1, step: 1, default: 0, current: 4, choices: ISO_CHOICES, current_value: 800, group: "acquisition" },
-  { name: "shutter", label: "Shutter", kind: "selection", read_only: false, min: 0, max: SHUTTER_CHOICES.length - 1, step: 1, default: 0, current: 9, choices: SHUTTER_CHOICES, current_value: 4, group: "acquisition" },
-  { name: "keep_images", label: "Keep images", kind: "bool", read_only: false, min: 0, max: 1, step: 1, default: 1, current: 1, choices: [], group: "advanced" },
-];
-
 export interface R50Options {
   streaming?: boolean;
   activity?: string;
   driverId?: string;
   progress?: number;
+  /** Not a daemon field (no exposure duration in /status); S4 needs a total. */
   exposureS?: number;
   lastError?: string | null;
   /** A connected focuser (a motion device, so Stop is enabled). */
@@ -102,84 +87,72 @@ export interface R50Options {
 }
 
 /**
- * S1 and its relatives: a gphoto2 body connected, mount, focuser and filter
- * wheel absent, as the idle recording shows them.
+ * S1 and its relatives: the R50 exactly as recorded (streaming, nothing else
+ * connected), with each option's changes listed in `derived`.
  */
 export function r50Scenario(options: R50Options = {}): Scenario {
-  const base = idleScenario();
+  const rec = loadRecording("r50-streaming");
+  const status = clone(rec.responses.status.body) as Json;
+  const camera = status.camera as Json;
+  const health = (status.device_health ?? {}) as Record<string, Json>;
+  const descriptor = clone(rec.responses.camera.body) as Json;
+  const derived: string[] = [];
+
   const streaming = options.streaming ?? true;
   const activity = options.activity ?? (streaming ? "streaming" : "idle");
-  const driverId = options.driverId ?? "gphoto2";
-  const status = base.status as Json;
-  const camera: Json = {
-    name: driverId === "sim" ? "Simulator" : "Canon EOS R50",
-    connected: true,
-    connection_id: R50_CONNECTION,
-    driver_id: driverId,
-    device_index: 0,
-    cooling: false,
-    temperature: null,
-    status: activity,
-    last_error: options.lastError ?? null,
-    exposing: activity === "exposing",
-    streaming,
-    ...(options.progress !== undefined ? { progress: options.progress } : {}),
-    ...(options.exposureS !== undefined ? { exposure_s: options.exposureS } : {}),
-  };
-  status.camera = camera;
-  const health = (status.device_health ?? {}) as Record<string, Json>;
-  health.camera = { ...health.camera, connected: true, connection_id: R50_CONNECTION, status: "connected", last_error: options.lastError ?? null };
-  if (activity === "exposing") (status.busy as Json).exposing = true;
+  if (!streaming) {
+    camera.streaming = false;
+    descriptor.streaming = false;
+    descriptor.active_format_index = null;
+    derived.push("status.camera.streaming and camera.descriptor.streaming: false; camera.descriptor.active_format_index: null");
+  }
+  if (activity !== "streaming") {
+    camera.status = activity;
+    descriptor.activity = activity;
+    derived.push(`status.camera.status and camera.descriptor.activity: ${activity}`);
+  }
+  if (activity === "exposing") {
+    camera.exposing = true;
+    (status.busy as Json).exposing = true;
+    derived.push("status.camera.exposing and status.busy.exposing: true");
+  }
+  if (options.driverId && options.driverId !== "gphoto2") {
+    const name = options.driverId === "sim" ? "Simulator" : camera.name;
+    camera.driver_id = descriptor.driver_id = options.driverId;
+    camera.name = descriptor.name = name;
+    (descriptor.capabilities as Json).supports_dedicated_still = false;
+    derived.push(`status.camera and camera.descriptor: driver_id ${options.driverId}, name ${String(name)}, no dedicated still`);
+  }
+  if (options.progress !== undefined) {
+    camera.progress = options.progress;
+    descriptor.exposure_progress = options.progress;
+    derived.push(`status.camera.progress and camera.descriptor.exposure_progress: ${options.progress}`);
+  }
+  if (options.exposureS !== undefined) {
+    camera.exposure_s = options.exposureS;
+    derived.push(`status.camera.exposure_s: ${options.exposureS} (not a daemon field)`);
+  }
+  if (options.lastError) {
+    camera.last_error = descriptor.last_error = options.lastError;
+    health.camera = { ...health.camera, last_error: options.lastError };
+    derived.push(`status.camera, status.device_health.camera and camera.descriptor last_error: ${options.lastError}`);
+  }
   if (options.focuser) {
     status.focuser = { connected: true, connection_id: "foc-fixture", position: 12450, moving: false, absolute: true, max_range: 50000, temperature: null };
     health.focuser = { ...health.focuser, connected: true, connection_id: "foc-fixture", status: "connected" };
+    derived.push("status.focuser and status.device_health.focuser: a connected absolute focuser");
   }
 
-  const descriptor: Json = {
-    connected: true,
-    connection_id: R50_CONNECTION,
-    name: camera.name,
-    driver_id: driverId,
-    device_index: 0,
-    hardware_id: null,
-    activity,
-    streaming,
-    active_format_index: streaming ? 0 : null,
-    operation_id: null,
-    exposure_progress: options.progress ?? null,
-    temperature_c: null,
-    cooler_on: null,
-    last_error: options.lastError ?? null,
-    capabilities: {
-      supports_stream: true,
-      supports_dedicated_still: driverId === "gphoto2",
-      supports_exposure_abort: false,
-      supports_cooling: false,
-      supports_temperature: false,
-      supports_hardware_binning: false,
-      supports_roi: false,
-    },
-    formats: R50_FORMATS,
-    controls: R50_CONTROLS,
-    latest_frame: null,
-  };
-
   return {
-    ...base,
-    name: `r50${streaming ? "-streaming" : ""}${driverId === "sim" ? "-sim" : ""}${activity === "error" ? "-error" : ""}`,
-    derived: [
-      "status.camera: a connected gphoto2 body (name, connection_id, driver_id, device_index, status, streaming, exposing, progress, exposure_s, last_error)",
-      "status.device_health.camera: connected with the same connection_id",
-      ...(activity === "exposing" ? ["status.busy.exposing: true"] : []),
-      ...(options.focuser ? ["status.focuser and status.device_health.focuser: a connected absolute focuser"] : []),
-      "camera.descriptor, camera.formats, camera.parameters: an R50-like body (MJPEG 960×640 live view, JPEG still; iso and shutter selections; keep_images)",
-    ],
+    name: `r50${streaming ? "-streaming" : ""}${options.driverId === "sim" ? "-sim" : ""}${activity === "error" ? "-error" : ""}`,
+    derived,
     status,
     replies: {
-      ...base.replies,
       "camera.descriptor": { status: 200, body: descriptor },
-      "camera.formats": { status: 200, body: R50_FORMATS },
-      "camera.parameters": { status: 200, body: R50_CONTROLS },
+      "camera.formats": rec.responses.cameraFormats,
+      "camera.parameters": rec.responses.cameraParameters,
+      "drivers.capabilities": rec.responses.drivers,
+      commands: rec.responses.commands,
     },
   };
 }
