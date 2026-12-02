@@ -166,6 +166,23 @@ describe("Capture tab: routing and result", () => {
     expect(text(tab())).toContain("Planned — Sequences. Requires a daemon sequence API.");
   });
 
+  it("says a dedicated still sets the body's shutter, only when the body has a settable shutter (new)", async () => {
+    const note = "Capture sets the camera's shutter to the step nearest this exposure, and it stays set afterwards.";
+    await renderTab();
+    expect(text(tab())).not.toContain(note);
+    cleanup();
+
+    const shutter = control({ name: "shutter", kind: "selection", choices: ["bulb", "30", "1", "1/4000"], current: 2, max: 3 });
+    api.getCameraDescriptor.mockResolvedValue(descriptor({ controls: [shutter] }));
+    await renderTab();
+    expect(text(tab())).toContain(note);
+    cleanup();
+
+    api.getCameraDescriptor.mockResolvedValue(descriptor({ controls: [{ ...shutter, read_only: true }] }));
+    await renderTab();
+    expect(text(tab())).not.toContain(note);
+  });
+
   it("starts the selected stream first on a camera without dedicated stills, and bins as the format does", async () => {
     const sensor: CamFormat = { index: 7, format: "Mono16", width: 1280, height: 960, bin: 2, framerate: -1, mode: "liveview" };
     setStatus(liveCamera({ driver_id: "zwo", name: "ASI533MM" }));

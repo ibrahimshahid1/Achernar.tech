@@ -171,3 +171,6 @@ node_modules/
 # Private local COC camera review samples and operator notes.
 /achernar-daemon/coc-shadow/
 /coc-shadow/
+
+# Local SV105 / binocular-objective guide scope CAD.
+/sv105_guide_scope/

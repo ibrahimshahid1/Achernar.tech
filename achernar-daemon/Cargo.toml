@@ -27,7 +27,10 @@ ureq = "3.1.4"
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+# `asm`: the hardware SHA-256 backend. Every committed capture hashes each
+# asset (~600 MB per R50 frame across RAW, FITS and analysis products); the
+# portable backend ran at 29 MB/s in the debug build.
+sha2 = { version = "0.10", features = ["asm"] }
 toml = "0.8"
 base64 = "0.22"
 
@@ -86,6 +89,19 @@ ascom-alpaca = { version = "1.0.0-beta.6", optional = true }
 default = []
 #indi-support = ["indi"]
 ascom-support = ["ascom-alpaca"]
+
+# The daemon runs as a dev build on the rig. At opt-level 0 a 1 s R50 capture
+# spent ~50 s in the daemon after the camera returned: SHA-256, the per-pixel
+# CFA reconstruct in processing/debayer.rs and the FITS encoders. Optimising
+# only this crate and sha2 removes that without rebuilding every dependency
+# (a `package."*"` override would). Numeric results are unchanged: rustc does
+# no fast-math and no FMA contraction at any opt-level, so f32/f64 arithmetic
+# is evaluated exactly as written.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.achernar-daemon]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

@@ -52,6 +52,7 @@ import {
   RETENTION_POLICY_NAME,
   SESSION_FOOTNOTE,
   shortSha,
+  SHUTTER_FOLLOWS_EXPOSURE,
   temperatureText,
   clockTime,
 } from "./captureModel";
@@ -87,6 +88,7 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
   const [since] = useState(() => Date.now());
   const gain = captureGain(descriptor?.controls);
   const dedicated = descriptor?.capabilities.supports_dedicated_still === true;
+  const setsShutter = dedicated && descriptor?.controls.some((control) => control.name === "shutter" && !control.read_only) === true;
   const driverId = ctx.status?.camera?.driver_id ?? descriptor?.driver_id ?? null;
 
   return (
@@ -102,6 +104,7 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
           showApply={false}
           onCommit={setExposure}
         />
+        {setsShutter ? <p className="text-sm text-fg-secondary">{SHUTTER_FOLLOWS_EXPOSURE}</p> : null}
         {descriptor && !dedicated ? (
           <p className="text-sm text-fg-secondary">
             {selected.format ? `From the live-view stream: ${formatOptionLabel(selected.format, driverId)}` : "No stream format selected"}

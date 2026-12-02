@@ -24,6 +24,18 @@ COMMAND_WAIT_SECONDS = 3.0
 COMMAND_POLL_SECONDS = 0.1
 COMMAND_RESULT_TTL_SECONDS = 60
 
+# The relay wait budget the frontend's relayWaitSeconds sends (contract item
+# 5): a capture waits for its exposure plus 90 s of configuration, download
+# and derivation, never less than 30 s, and no wait runs past 1890 s (an
+# 1800 s exposure plus the same overhead). The ceiling also bounds how long
+# one request can hold a Django worker.
+CAPTURE_WAIT_OVERHEAD_SECONDS = 90.0
+CAPTURE_WAIT_MIN_SECONDS = 30.0
+COMMAND_WAIT_MAX_SECONDS = 1890.0
+# The localhost fallback's read timeout when a command brings no wait, and
+# its floor when one does.
+LOCAL_COMMAND_TIMEOUT_SECONDS = 5.0
+
 
 def daemon_api_base():
     return os.getenv('ACHERNAR_DAEMON_API', 'http://127.0.0.1:3030/api/v1').rstrip('/')
@@ -55,6 +67,58 @@ def get_daemon(path, timeout=5):
     with urllib.request.urlopen(f'{daemon_api_base()}/{path.lstrip("/")}', timeout=timeout) as response:
         body = response.read().decode('utf-8')
         return json.loads(body) if body else {}
+
+
+def daemon_error(exc):
+    """The daemon's own message and code from an HTTP error reply.
+
+    The daemon answers `{"error": {"code", "message"}}` and the relay hands
+    back that message, so the localhost fallback does too. It used to return
+    the reason phrase alone, so a refused exposure abort or a duplicate
+    capture request reached the operator as "Conflict".
+    """
+    try:
+        body = json.loads(exc.read().decode('utf-8'))
+    except (AttributeError, OSError, TypeError, ValueError):
+        body = None
+    error = body.get('error') if isinstance(body, dict) else None
+    if isinstance(error, dict) and isinstance(error.get('message'), str):
+        code = error.get('code')
+        return error['message'], code if isinstance(code, str) else None
+    return exc.reason, None
+
+
+def requested_wait_seconds(value, default=COMMAND_WAIT_SECONDS):
+    """A client's `wait_seconds`, clamped to [0, COMMAND_WAIT_MAX_SECONDS].
+
+    `default` when it is absent or not a finite number. A malformed wait used
+    to reach float() in send_relay_command and answer 500, and nothing
+    bounded a large one.
+    """
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(seconds):
+        return default
+    return min(max(seconds, 0.0), COMMAND_WAIT_MAX_SECONDS)
+
+
+def capture_wait_seconds(payload, wait_seconds=None):
+    """How long a capture may take to answer, within the contract's range.
+
+    The client's own wait when it sent one; otherwise the budget the frontend
+    would have sent, from the exposure. A missing or non-numeric exposure
+    counts as zero, and the daemon then rejects the request itself.
+    """
+    if wait_seconds is None:
+        exposure = (payload or {}).get('exposure')
+        if isinstance(exposure, bool) or not isinstance(exposure, (int, float)) or not math.isfinite(exposure):
+            exposure = 0.0
+        wait_seconds = max(float(exposure), 0.0) + CAPTURE_WAIT_OVERHEAD_SECONDS
+    return min(max(wait_seconds, CAPTURE_WAIT_MIN_SECONDS), COMMAND_WAIT_MAX_SECONDS)
 
 
 def _query_value(value):
@@ -107,9 +171,15 @@ def query_string(payload):
 COMMAND_REGISTRY_TTL_SECONDS = int(os.getenv('ACHERNAR_COMMAND_REGISTRY_TTL', '60'))
 _REGISTRY_CACHE = {'base': None, 'fetched_at': 0.0, 'commands': None}
 
+# There is no Django action list, abort class or slot policy either. The
+# relay forwards any action as sent, and the daemon's dispatcher decides what
+# it handles and which actions skip its command slots, so a new action such
+# as camera.capture_result or camera.abort_exposure needs nothing here.
+#
 # Transport quirks that are Django's business, not the contract's: the
-# daemon takes the stream format as a query parameter, and a capture needs
-# a read timeout long enough for the exposure itself.
+# daemon takes the stream format as a query parameter, and the localhost
+# fallback's read timeout follows the client's relay wait, which for a
+# capture covers the exposure itself (capture_wait_seconds).
 _QUERY_PARAM_COMMANDS = {'camera.start_stream': 'format_index'}
 
 
@@ -174,6 +244,14 @@ def snapshot_to_status(daemon, snapshot=None):
     return payload
 
 
+def _relay_reply(daemon, result):
+    result.setdefault('daemon_id', str(daemon.id))
+    return {
+        'status_code': status.HTTP_200_OK if result.get('ok') else status.HTTP_502_BAD_GATEWAY,
+        'body': result,
+    }
+
+
 def send_relay_command(daemon, action, payload=None, wait_seconds=COMMAND_WAIT_SECONDS):
     if not daemon_is_live(daemon):
         return {
@@ -212,18 +290,23 @@ def send_relay_command(daemon, action, payload=None, wait_seconds=COMMAND_WAIT_S
         },
     )
 
+    key = command_result_key(command_id)
     deadline = time.monotonic() + max(0.0, float(wait_seconds))
     while time.monotonic() < deadline:
-        result = cache.get(command_result_key(command_id))
+        result = cache.get(key)
         if result is not None:
-            result.setdefault('daemon_id', str(daemon.id))
-            return {
-                'status_code': status.HTTP_200_OK if result.get('ok') else status.HTTP_502_BAD_GATEWAY,
-                'body': result,
-            }
+            return _relay_reply(daemon, result)
         time.sleep(COMMAND_POLL_SECONDS)
 
-    cache.set(command_result_key(command_id), {'pending': True, 'command_id': command_id}, COMMAND_RESULT_TTL_SECONDS)
+    # Leave the pending marker only where no result is. The consumer can
+    # store the COMMAND_RESULT between the last poll and this write, and a
+    # plain set() used to replace it, so a result that had arrived was lost
+    # and reported as pending. add() is atomic in LocMemCache and Redis
+    # (SET NX); when it finds the key taken, what holds it is the result.
+    if not cache.add(key, {'pending': True, 'command_id': command_id}, COMMAND_RESULT_TTL_SECONDS):
+        result = cache.get(key)
+        if result is not None and not result.get('pending'):
+            return _relay_reply(daemon, result)
     return {
         'status_code': status.HTTP_202_ACCEPTED,
         'body': {
@@ -387,7 +470,7 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 daemon,
                 action_name,
                 request.data.get('payload', {}),
-                request.data.get('wait_seconds', COMMAND_WAIT_SECONDS),
+                requested_wait_seconds(request.data.get('wait_seconds')),
             )
             return Response(result['body'], status=result['status_code'])
 
@@ -408,6 +491,7 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 action_name,
                 registry[action_name],
                 request.data.get('payload', {}),
+                requested_wait_seconds(request.data.get('wait_seconds'), default=None),
             )
 
         # An unsupported verb and an absent daemon are different failures. This
@@ -438,21 +522,33 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-    def _local_command_fallback(self, action_name, route, payload):
+    def _local_command_fallback(self, action_name, route, payload, wait_seconds=None):
         """Translate one relay action into the daemon's own HTTP route.
 
         `route` is the daemon's published entry for this action, so the method
         and path are whatever this build actually serves. Only the transport
         quirks below are Django's own.
+
+        `wait_seconds` is the client's relay wait, already clamped, or None
+        when it sent none. It becomes the read timeout here, so a command
+        gets the same room on this path as over the relay.
         """
         payload = payload or {}
         method = (route.get('method') or 'POST').upper()
         path = route['path']
+        if action_name == 'camera.capture':
+            # A capture answers after its exposure, download and derivation.
+            # This used to be max(10, min(140, exposure + 10)) whatever the
+            # client asked, so a 1 s exposure timed out at 11 s while the
+            # camera was still being configured.
+            timeout = capture_wait_seconds(payload, wait_seconds)
+        else:
+            timeout = max(wait_seconds or 0.0, LOCAL_COMMAND_TIMEOUT_SECONDS)
 
         try:
             if method == 'GET':
                 query = query_string(payload)
-                body = get_daemon(f'{path}?{query}' if query else path)
+                body = get_daemon(f'{path}?{query}' if query else path, timeout=timeout)
             elif action_name in _QUERY_PARAM_COMMANDS:
                 # The daemon takes this argument as a query parameter, not a body.
                 key = _QUERY_PARAM_COMMANDS[action_name]
@@ -460,15 +556,12 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 body = post_daemon(
                     f'{path}?{key}={value}' if value is not None else path,
                     {},
+                    timeout=timeout,
                 )
-            elif action_name == 'camera.capture':
-                # Give the request room for the exposure itself plus overhead.
-                exposure = float(payload.get('exposure', 1))
-                body = post_daemon(path, payload, timeout=max(10, min(140, int(exposure) + 10)))
             else:
                 # Commands that take no arguments ignore the body, so there is
                 # nothing to gain from tracking which ones those are.
-                body = post_daemon(path, payload)
+                body = post_daemon(path, payload, timeout=timeout)
             return Response({
                 'type': 'COMMAND_RESULT',
                 'ok': True,
@@ -476,13 +569,38 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 'payload': body,
             })
         except urllib.error.HTTPError as exc:
+            message, code = daemon_error(exc)
+            body = {
+                'type': 'COMMAND_RESULT',
+                'ok': False,
+                'error': message,
+            }
+            if code:
+                body['error_code'] = code
+            return Response(body, status=exc.code)
+        except TimeoutError:
+            # urllib wraps a failure to connect or to send in URLError, so a
+            # bare timeout means the daemon took the request and has not
+            # answered within the wait. A command is then still running
+            # there, which the relay reports as pending at its own deadline.
+            # "Not reachable" invited a retry that would act a second time,
+            # a second exposure for a capture without a client_request_id.
+            if method == 'GET':
+                return Response(
+                    {
+                        'type': 'COMMAND_RESULT',
+                        'ok': False,
+                        'error': f'Local daemon did not answer {action_name} within {timeout:g} s.',
+                    },
+                    status=status.HTTP_504_GATEWAY_TIMEOUT,
+                )
             return Response(
                 {
                     'type': 'COMMAND_RESULT',
-                    'ok': False,
-                    'error': exc.reason,
+                    'ok': None,
+                    'pending': True,
                 },
-                status=exc.code,
+                status=status.HTTP_202_ACCEPTED,
             )
         except (OSError, ValueError):
             return Response(

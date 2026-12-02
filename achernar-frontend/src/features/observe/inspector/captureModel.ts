@@ -13,6 +13,12 @@ export const RETENTION_POLICY_NAME = "Keep camera originals";
 export const RETENTION_NOTE =
   " Capture requests retain camera originals; automatic deletion is unavailable. A persistent camera copy must be verified separately.";
 export const DEDICATED_STILL_SECONDARY = "RAW + JPEG + FITS bundle";
+/**
+ * A dedicated still sets the body's shutter to the step nearest the requested
+ * exposure (daemon api/camera.rs apply_exposure, nearest_shutter), and the
+ * body keeps it. Shown when the camera has a shutter control.
+ */
+export const SHUTTER_FOLLOWS_EXPOSURE = "Capture sets the camera's shutter to the step nearest this exposure, and it stays set afterwards.";
 export const SESSION_FOOTNOTE = "The rig's archive is not browsable from here yet (planned).";
 export const NO_SESSION_CAPTURES = "No captures from this browser session yet.";
 export const TEMPERATURE_MISSING = "missing: no sensor thermometer";
