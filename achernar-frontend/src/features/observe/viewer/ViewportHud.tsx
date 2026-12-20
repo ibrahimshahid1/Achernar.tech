@@ -38,13 +38,14 @@ export interface ViewportHudProps {
   banners: readonly ViewportBanner[];
   liveStretch: boolean | null;
   simulated: boolean;
+  mono16: boolean;
   /** Focus mode: its chip and provenance replace the live provenance line's place. */
   extra?: ReactNode;
   /** The shared 1 s clock, for the freeze timer. */
   now: number;
 }
 
-export function ViewportHud({ showFrame, banners, liveStretch, simulated, extra, now }: ViewportHudProps) {
+export function ViewportHud({ showFrame, banners, liveStretch, simulated, mono16, extra, now }: ViewportHudProps) {
   const hud = useViewerHud(
     useShallow((s) => ({
       zoom: s.zoom,
@@ -66,6 +67,7 @@ export function ViewportHud({ showFrame, banners, liveStretch, simulated, extra,
   const provenance = provenanceText({
     transport,
     encoding: stats.encoding,
+    mono16,
     width: stats.width,
     height: stats.height,
     fps: stats.fps,

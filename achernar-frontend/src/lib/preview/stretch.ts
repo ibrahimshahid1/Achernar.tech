@@ -10,12 +10,12 @@
  * smoothed (EMA, α = 0.3) so the picture does not pump. A degenerate MAD
  * skips the clip; a frame with no signal range is not stretched at all.
  *
- * Manual and Lock arrive with the Display tab (M6).
+ * Manual and locked Boost use the same transfer function.
  */
 
-export type StretchMode = "off" | "boost";
+export type StretchMode = "off" | "boost" | "manual";
 
-export const STRETCH_MODES: readonly StretchMode[] = ["off", "boost"];
+export const STRETCH_MODES: readonly StretchMode[] = ["off", "boost", "manual"];
 
 export const BOOST_LABEL = "Boost · display only · 8-bit camera JPEG";
 export const NO_RANGE_LABEL = "No signal range to stretch";

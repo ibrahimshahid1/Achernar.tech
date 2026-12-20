@@ -19,6 +19,7 @@ export interface ViewerHud {
   zoom: number | null;
   fit: boolean;
   cursor: CursorReadout | null;
+  pinnedRgb: CursorReadout["rgb"];
   renderer: RendererKind | null;
   /** Boost's last sample: "ok", "no-range", or null before one (or with Boost off). */
   boost: "ok" | "no-range" | null;
@@ -34,6 +35,7 @@ export const EMPTY_HUD: Readonly<ViewerHud> = {
   zoom: null,
   fit: true,
   cursor: null,
+  pinnedRgb: null,
   renderer: null,
   boost: null,
   hasImage: false,

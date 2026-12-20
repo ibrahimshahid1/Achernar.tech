@@ -86,6 +86,7 @@ export class ViewerEngine {
   private state: ViewState = { view: { scale: 1, x: 0, y: 0 }, fit: true };
   private frozen = false;
   private stretchMode: StretchMode = "off";
+  private fixedStretch: StretchParams | null = null;
   private readonly boost = new BoostEstimator();
   private night = false;
   private background = "#000000";
@@ -163,7 +164,7 @@ export class ViewerEngine {
     this.renderer.upload(frame.image as unknown as FrameSource, frame.width, frame.height);
     const end = this.monoNow();
     this.measure(MEASURE_UPLOAD, start, end);
-    if (this.stretchMode === "boost" && this.renderer.supportsStretch && this.sampler && this.boost.due(end)) {
+    if (!this.fixedStretch && this.stretchMode === "boost" && this.renderer.supportsStretch && this.sampler && this.boost.due(end)) {
       this.boost.update(this.sampler.sample(frame.image as unknown as FrameSource, frame.width, frame.height), end);
     }
     const resized = !this.image || this.image.width !== frame.width || this.image.height !== frame.height;
@@ -208,10 +209,15 @@ export class ViewerEngine {
 
   // ── Display settings ───────────────────────────────────────────────────
 
-  setStretch(mode: StretchMode): void {
-    if (mode === this.stretchMode) return;
+  boostParams() {
+    return this.boost.params();
+  }
+
+  setStretch(mode: StretchMode, fixed: StretchParams | null = null): void {
+    if (mode === this.stretchMode && fixed === this.fixedStretch) return;
+    if (mode !== this.stretchMode) this.boost.reset();
     this.stretchMode = mode;
-    this.boost.reset();
+    this.fixedStretch = fixed;
     this.hud.mark();
     this.scheduleDraw();
   }
@@ -236,11 +242,13 @@ export class ViewerEngine {
 
   setPinned(point: { x: number; y: number } | null): void {
     this.pinned = point;
+    this.hud.mark();
     this.scheduleDraw();
   }
 
   stretchParams(): StretchParams | null {
-    return this.stretchMode === "boost" && this.renderer?.supportsStretch ? this.boost.params() : null;
+    if (!this.renderer?.supportsStretch || this.stretchMode === "off") return null;
+    return this.fixedStretch ?? (this.stretchMode === "boost" ? this.boost.params() : null);
   }
 
   // ── Layout and view ────────────────────────────────────────────────────
@@ -333,6 +341,7 @@ export class ViewerEngine {
       zoom: this.zoom(),
       fit: this.state.fit,
       cursor: point ? { ...point, rgb: this.renderer?.readPixel(point.x, point.y) ?? null } : null,
+      pinnedRgb: frame && this.pinned ? this.renderer?.readPixel(this.pinned.x, this.pinned.y) ?? null : null,
       renderer: this.renderer?.kind ?? null,
       boost: this.stretchMode === "boost" ? this.boost.status() : null,
       hasImage: this.shown,

@@ -154,3 +154,21 @@ describe("viewer engine", () => {
     expect(engine.displayedFrame()).toBeNull();
   });
 });
+
+it("keeps fixed display parameters across frames and leaves saved bytes alone",()=>{
+  const {engine}=setup();
+  const params={black:0.05,mid:0.2,white:0.85};
+  engine.setStretch("manual",params);
+  const f=frame();
+  engine.onFrame(f);
+  expect(engine.drawParams().stretch).toEqual(params);
+  expect(engine.displayedFrame()?.bytes).toBe(f.bytes);
+  engine.setStretch("boost",params);
+  engine.onFrame(frame(2000));
+  expect(engine.drawParams().stretch).toEqual(params);
+  engine.setStretch("off");
+  expect(engine.drawParams().stretch).toBeNull();
+  const basic=setup("canvas2d").engine;
+  basic.setStretch("manual",params);
+  expect(basic.drawParams().stretch).toBeNull();
+});

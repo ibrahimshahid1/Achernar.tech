@@ -1,6 +1,6 @@
 /*
- * StretchControl (plan 6.1.2 "Display transforms", 7.2). M4 offers Off and
- * Boost; Manual and Lock come with the Display tab (M6). Unavailable on the
+ * StretchControl (plan 6.1.2 "Display transforms", 7.2). Manual parameters and
+ * Boost lock are in the Display tab. Unavailable on the
  * Canvas2D renderer, with its reason as visible text.
  */
 
@@ -32,6 +32,7 @@ export function StretchControl({ value, onChange, available, reason, noRange }: 
         <SelectContent>
           <SelectItem value="off">Off</SelectItem>
           <SelectItem value="boost">Boost</SelectItem>
+          <SelectItem value="manual">Manual</SelectItem>
         </SelectContent>
       </Select>
       {note ? <span className="whitespace-nowrap text-xs text-fg-tertiary">{note}</span> : null}

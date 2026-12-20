@@ -17,6 +17,7 @@ export interface ProvenanceInput {
   transport: PreviewTransport | null;
   /** "JPEG". */
   encoding: string | null;
+  mono16?: boolean;
   width: number | null;
   height: number | null;
   /** Fresh frames per second (not deliveries). */
@@ -47,11 +48,11 @@ function fpsText(fps: number | null, displayed: number | null): string {
 
 export function provenanceSegments(input: ProvenanceInput): string[] {
   const segments = [input.transport ? SOURCE_LABEL[input.transport] : "PREVIEW"];
-  segments.push(`camera ${input.encoding ?? "JPEG"} 8-bit`);
+  segments.push(input.mono16 ? "Mono16 → asinh JPEG 8-bit" : `camera ${input.encoding ?? "JPEG"} 8-bit`);
   segments.push(input.width && input.height ? `${input.width}×${input.height}` : `${NO_DATA}×${NO_DATA}`);
   segments.push(fpsText(input.fps, input.displayedFps));
   if (input.renderer === "canvas2d") segments.push(BASIC_RENDERER);
-  else segments.push(`stretch: ${input.stretch === "boost" ? "Boost (display only)" : "Off"}`);
+  else segments.push(`stretch: ${input.stretch === "boost" ? "Boost (display only)" : input.stretch === "manual" ? "Manual" : "Off"}`);
   if (input.liveStretch !== null) segments.push(`daemon live stretch: ${input.liveStretch ? "on" : "off"}`);
   if (input.simulated) segments.push("SIMULATOR");
   return segments;

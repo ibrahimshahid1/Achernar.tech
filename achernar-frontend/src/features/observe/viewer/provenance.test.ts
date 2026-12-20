@@ -21,6 +21,10 @@ describe("provenance (plan 6.1.2 HUD)", () => {
     expect(provenanceText(base)).toBe("LIVE VIEW · camera JPEG 8-bit · 960×640 · 29.1 fps · stretch: Off");
   });
 
+  it("distinguishes daemon-rendered Mono16 from camera JPEG", () => {
+    expect(provenanceText({ ...base, mono16: true })).toContain("Mono16 → asinh JPEG 8-bit");
+  });
+
   it("names relay snapshots and SIMULATOR", () => {
     expect(provenanceText({ ...base, transport: "relay", fps: 1.3, displayedFps: 1.3, simulated: true })).toBe(
       "RELAY SNAPSHOT ~1.3 Hz · camera JPEG 8-bit · 960×640 · 1.3 fps · stretch: Off · SIMULATOR",

@@ -128,6 +128,7 @@ export interface SharedObservation {
     rejectionReasons: string[];
     /** Why the frame was not analysed (`AnalysisUnavailable`), verbatim. */
     analysisUnavailableReason: string | null;
+    analysisDescriptor?: Record<string, unknown> | null;
     fqeUnavailableReason: string | null;
     hfrPx: number | null;
     hfdPx: number | null;
@@ -375,6 +376,7 @@ export function mapSharedObservation(raw: unknown): SharedObservation | null {
         status: str(obs.status),
         rejectionReasons: strings(obs.rejection_reasons),
         analysisUnavailableReason: str(obs.analysis_unavailable_reason),
+        analysisDescriptor: record(obs.analysis_descriptor),
         fqeUnavailableReason: str(obs.fqe_unavailable_reason),
         hfrPx: num(obs.hfr_px),
         hfdPx: num(obs.hfd_px),

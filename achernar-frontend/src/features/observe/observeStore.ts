@@ -6,7 +6,8 @@
  */
 
 import { create } from "zustand";
-import type { StretchMode } from "@/lib/preview/stretch";
+import type { DisplayedFrame } from "./viewer/engine";
+import type { StretchMode, StretchParams } from "@/lib/preview/stretch";
 
 export type LoupeZoom = "fit" | 2 | 4;
 
@@ -26,10 +27,19 @@ export interface ViewerActions {
   loupe(zoom: LoupeZoom): void;
   /** Download the displayed frame's original bytes; false when there is none. */
   save(): boolean;
+  displayedFrame(): DisplayedFrame | null;
+  boostParams(): StretchParams | null;
 }
 
 export interface ObserveUiState {
   stretch: StretchMode;
+  manual: StretchParams;
+  locked: StretchParams | null;
+  radius: number | null;
+  setRadius(radius: number): void;
+  setManual(manual: StretchParams): void;
+  lockBoost(params: StretchParams | null): void;
+  resetStretch(): void;
   crosshair: boolean;
   grid: boolean;
   /** Wall ms the display was frozen; null while live. */
@@ -53,6 +63,13 @@ export interface ObserveUiState {
 
 export const useObserveStore = create<ObserveUiState>((set) => ({
   stretch: "off",
+  manual: { black: 0, mid: 0.5, white: 1 },
+  locked: null,
+  radius: null,
+  setRadius: (radius) => set({ radius }),
+  setManual: (manual) => set({ manual }),
+  lockBoost: (locked) => set({ locked }),
+  resetStretch: () => set({ stretch: "off", locked: null, manual: { black: 0, mid: 0.5, white: 1 } }),
   crosshair: false,
   grid: false,
   frozenAt: null,
@@ -60,7 +77,7 @@ export const useObserveStore = create<ObserveUiState>((set) => ({
   loupeZoom: "fit",
   pinned: null,
   viewer: null,
-  setStretch: (stretch) => set({ stretch }),
+  setStretch: (stretch) => set({ stretch, locked: null }),
   toggleCrosshair: () => set((s) => ({ crosshair: !s.crosshair })),
   toggleGrid: () => set((s) => ({ grid: !s.grid })),
   toggleFreeze: (now) => set((s) => ({ frozenAt: s.frozenAt === null ? now : null })),
@@ -71,7 +88,7 @@ export const useObserveStore = create<ObserveUiState>((set) => ({
   registerViewer: (viewer) => set({ viewer }),
 }));
 
-/** S: Off → Boost → Off (Manual arrives with the Display tab, M6). */
+/** S: Off → Boost → Manual → Off. */
 export function nextStretch(stretch: StretchMode): StretchMode {
-  return stretch === "off" ? "boost" : "off";
+  return stretch === "off" ? "boost" : stretch === "boost" ? "manual" : "off";
 }

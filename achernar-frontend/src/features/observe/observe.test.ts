@@ -42,9 +42,10 @@ describe("Observe keys (plan 5.7)", () => {
     expect(pageKey(key("]"), false)).toBeNull();
   });
 
-  it("S cycles Off → Boost → Off in M4", () => {
+  it("S cycles Off → Boost → Manual → Off", () => {
     expect(nextStretch("off")).toBe("boost");
-    expect(nextStretch("boost")).toBe("off");
+    expect(nextStretch("boost")).toBe("manual");
+    expect(nextStretch("manual")).toBe("off");
   });
 });
 
@@ -86,9 +87,10 @@ describe("Observe layout (plan 6.1.1)", () => {
   it("the ?panel parameter names a tab of the mode, else its default; [ and ] wrap", () => {
     expect(resolvePanel("live", "capture")).toBe("capture");
     expect(resolvePanel("live", "focus")).toBe("camera");
-    expect(resolvePanel("live", "display")).toBe("camera");
+    expect(resolvePanel("live", "display")).toBe("display");
     expect(resolvePanel("focus", null)).toBe("focus");
-    expect(stepPanel("live", "capture", 1)).toBe("camera");
+    expect(stepPanel("live", "capture", 1)).toBe("display");
+    expect(stepPanel("live", "quality", 1)).toBe("camera");
     expect(stepPanel("focus", "camera", -1)).toBe("focus");
   });
 });

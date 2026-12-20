@@ -93,6 +93,8 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
   const ui = useObserveStore(
     useShallow((s) => ({
       stretch: s.stretch,
+      params: s.stretch === "manual" ? s.manual : s.locked,
+      radius: s.radius,
       crosshair: s.crosshair,
       grid: s.grid,
       frozenAt: s.frozenAt,
@@ -170,7 +172,7 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
     engine.setNight(themeState.theme === "night");
   }, [engine, themeState.tokens, themeState.theme]);
 
-  useEffect(() => engine.setStretch(ui.stretch), [engine, ui.stretch]);
+  useEffect(() => engine.setStretch(ui.stretch, ui.params), [engine, ui.stretch, ui.params]);
 
   useEffect(() => {
     engine.setFrozen(frozen, usePreviewServiceStore.getState().frameShown);
@@ -182,7 +184,7 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
     if (frozen && !state.showFrame) unfreeze();
   }, [frozen, state.showFrame, unfreeze]);
 
-  useEffect(() => engine.setPinned(mode === "focus" ? ui.pinned : null), [engine, mode, ui.pinned]);
+  useEffect(() => engine.setPinned(ui.pinned), [engine, ui.pinned]);
 
   useLayoutEffect(() => {
     engine.setOverlayTargets(overlayImageRef.current, overlayPinRef.current);
@@ -201,6 +203,8 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
         engine.loupe(zoom, useObserveStore.getState().pinned);
       },
       save: () => savePreview(engine),
+      displayedFrame: () => engine.displayedFrame(),
+      boostParams: () => engine.boostParams(),
     });
     return () => registerViewer(null);
   }, [engine, registerViewer]);
@@ -241,7 +245,9 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    // Capturing a child button's pointer would retarget its click to the
+    // viewport (e.g. Start live view when there is no image yet).
+    if (!state.showFrame || (event.pointerType === "mouse" && event.button !== 0)) return;
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -291,10 +297,8 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
       drag.current = { lastX: rest.x, lastY: rest.y, moved: DRAG_THRESHOLD_PX + 1 };
     }
     if (!wasTap) return;
-    if (mode === "focus") {
-      const point = engine.imagePoint(p.x, p.y);
-      if (point) useObserveStore.getState().setPinned(point);
-    }
+    const point = engine.imagePoint(p.x, p.y);
+    if (point) useObserveStore.getState().setPinned(point);
     if (event.pointerType !== "mouse") {
       const previous = lastTap.current;
       const now = event.timeStamp;
@@ -309,6 +313,7 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
 
   // ── Keys on the focused viewport (plan 5.7) ──────────────────────────
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
     const key = viewportKey(event, characterShortcuts);
     if (!key) return;
     const store = useObserveStore.getState();
@@ -358,7 +363,7 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
       onPointerLeave={(event) => {
         if (event.pointerType === "mouse") engine.pointer(null);
       }}
-      onDoubleClick={(event) => engine.toggleFitActual(local(event))}
+      onDoubleClick={(event) => { if (state.showFrame) engine.toggleFitActual(local(event)); }}
       className={cn(
         "relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden bg-viewport text-well-fg select-none",
         "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
@@ -388,12 +393,14 @@ export function ImageViewport({ mode, hudExtra }: ImageViewportProps) {
         height={image.height}
         crosshair={ui.crosshair}
         grid={ui.grid}
-        pinned={mode === "focus" && ui.pinned !== null}
+        radius={ui.radius}
+        pinned={ui.pinned !== null}
         visible={state.showFrame}
       />
       <ViewportHud
         showFrame={state.showFrame}
         banners={banners}
+        mono16={status?.camera?.latest_frame?.format === "Mono16"}
         liveStretch={liveStretch}
         simulated={simulated}
         extra={hudExtra}

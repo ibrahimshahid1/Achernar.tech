@@ -1,9 +1,4 @@
-/*
- * The Observe inspector (plan 6.1.1, 6.1.4, 6.1.5, 6.1.9): Camera and Capture
- * tabs, plus Focus in Focus mode. The tab is the `?panel=camera|capture|focus`
- * search parameter (plan 5.2). Display and Quality arrive in M6 and are not
- * shown before then. `[` and `]` step through the tabs (ObservePage).
- */
+/* The URL and [ / ] shortcuts share the tab order in inspectorPanels. */
 
 import { lazy, Suspense } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,7 +13,16 @@ import { useInspectorPanel } from "./useInspectorPanel";
 // rendering and capture form off the default live-view path.
 const CaptureTab = lazy(() => import("./inspector/CaptureTab").then((m) => ({ default: m.CaptureTab })));
 
-const LABELS: Record<InspectorPanel, string> = { camera: "Camera", capture: "Capture", focus: "Focus" };
+const DisplayTab = lazy(() => import("./inspector/DisplayTab"));
+const QualityTab = lazy(() => import("./inspector/QualityTab"));
+
+const LABELS: Record<InspectorPanel, string> = {
+  camera: "Camera",
+  capture: "Capture",
+  display: "Display",
+  quality: "Quality",
+  focus: "Focus",
+};
 
 export function ObserveInspector({ mode }: { mode: "live" | "focus" }) {
   const { panel, setPanel } = useInspectorPanel(mode);
@@ -33,10 +37,10 @@ export function ObserveInspector({ mode }: { mode: "live" | "focus" }) {
         variant="line"
         aria-label="Inspector"
         aria-keyshortcuts="[ ]"
-        className="h-auto w-full shrink-0 justify-start gap-1 border-b border-border px-1 pb-1"
+        className="h-auto w-full shrink-0 flex-wrap justify-start gap-1 border-b border-border px-1 pb-1"
       >
         {panels.map((id) => (
-          <TabsTrigger key={id} value={id} className={cn("flex-none px-2 text-micro uppercase", FOCUS_RING)}>
+          <TabsTrigger key={id} value={id} className={cn("flex-auto px-1 text-xs", FOCUS_RING)}>
             {LABELS[id]}
           </TabsTrigger>
         ))}
@@ -47,6 +51,16 @@ export function ObserveInspector({ mode }: { mode: "live" | "focus" }) {
       <TabsContent value="capture" className="min-h-0 flex-1 overflow-auto">
         <Suspense fallback={<p className="p-3">Loading capture controls…</p>}>
           <CaptureTab />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="display" className="min-h-0 flex-1 overflow-auto">
+        <Suspense fallback={<p className="p-3">Loading display…</p>}>
+          <DisplayTab />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="quality" className="min-h-0 flex-1 overflow-auto">
+        <Suspense fallback={<p className="p-3">Loading measurements…</p>}>
+          <QualityTab />
         </Suspense>
       </TabsContent>
       {mode === "focus" ? (

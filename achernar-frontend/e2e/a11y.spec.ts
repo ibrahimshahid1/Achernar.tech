@@ -26,9 +26,10 @@ function summary(violations: Awaited<ReturnType<AxeBuilder["analyze"]>>["violati
 }
 
 for (const theme of ["graphite", "daylight"] as const) {
-  for (const [name, url] of [["Live, Camera tab", "/observe?panel=camera"], ["Live, Capture tab", "/observe?panel=capture"], ["Focus", "/observe/focus?panel=focus"]] as const) {
+  for (const [name, url] of [["Live, Camera tab", "/observe?panel=camera"], ["Live, Capture tab", "/observe?panel=capture"], ["Display", "/observe?panel=display"], ["Quality", "/observe?panel=quality"], ["Focus", "/observe/focus?panel=focus"]] as const) {
     test(`${theme}: ${name} has no WCAG A/AA violations`, async ({ page }) => {
       await setup(page, theme, url);
+      if (name === "Display" || name === "Quality") await expect(page.locator(`[data-slot="${name.toLowerCase()}-tab"]`)).toBeVisible();
       const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
       expect(summary(result.violations)).toEqual([]);
     });

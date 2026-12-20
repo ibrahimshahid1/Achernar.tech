@@ -18,12 +18,13 @@ export interface ViewportOverlaysProps {
   crosshair: boolean;
   grid: boolean;
   pinned: boolean;
+  radius: number | null;
   visible: boolean;
 }
 
 const STROKE = { className: "stroke-viz-cursor", fill: "none", strokeWidth: 1, vectorEffect: "non-scaling-stroke" } as const;
 
-export function ViewportOverlays({ imageRef, pinRef, width, height, crosshair, grid, pinned, visible }: ViewportOverlaysProps) {
+export function ViewportOverlays({ imageRef, pinRef, width, height, crosshair, grid, pinned, radius, visible }: ViewportOverlaysProps) {
   const w = width ?? 0;
   const h = height ?? 0;
   const ready = visible && w > 0 && h > 0;
@@ -35,7 +36,7 @@ export function ViewportOverlays({ imageRef, pinRef, width, height, crosshair, g
           <g data-slot="crosshair">
             <line x1={w / 2} y1={0} x2={w / 2} y2={h} {...STROKE} />
             <line x1={0} y1={h / 2} x2={w} y2={h / 2} {...STROKE} />
-            <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) / 12} {...STROKE} />
+            <circle cx={w / 2} cy={h / 2} r={Math.min(radius ?? Math.min(w, h) / 12, Math.min(w, h) / 2)} {...STROKE} />
           </g>
         ) : null}
         {ready && grid ? (

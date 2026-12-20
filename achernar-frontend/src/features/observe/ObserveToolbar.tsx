@@ -14,7 +14,7 @@ import { FOCUS_RING } from "@/components/instrument/tones";
 import { useShellStore } from "@/lib/layout/shellStore";
 import { formatZoom } from "@/lib/preview/view";
 import { cn } from "@/lib/utils";
-import { LOUPE_OPTIONS, useObserveStore } from "./observeStore";
+import { LOUPE_OPTIONS, nextStretch, useObserveStore } from "./observeStore";
 import { useViewerHud } from "./viewer/hudStore";
 import { BASIC_RENDERER } from "./viewer/provenance";
 import { SAVE_PREVIEW_NOTE } from "./viewer/savePreview";
@@ -122,8 +122,8 @@ export function ObserveToolbar({ mode, inspectorOpen, onToggleInspector, onToggl
     ...zoomItems,
     {
       id: "stretch",
-      label: `Stretch: ${ui.stretch === "boost" ? "Boost" : "Off"}`,
-      onSelect: () => ui.setStretch(ui.stretch === "off" ? "boost" : "off"),
+      label: `Stretch: ${ui.stretch === "boost" ? "Boost" : ui.stretch === "manual" ? "Manual" : "Off"}`,
+      onSelect: () => ui.setStretch(nextStretch(ui.stretch)),
       disabledReason: stretchAvailable ? undefined : BASIC_RENDERER,
       content: (
         <StretchControl

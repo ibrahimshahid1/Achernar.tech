@@ -56,6 +56,7 @@ import {
   temperatureText,
   clockTime,
 } from "./captureModel";
+import { PlateSolve } from "./PlateSolve";
 import { CopyValue } from "./CopyValue";
 import { useInFlightCommand } from "./useLatestCommand";
 
@@ -207,6 +208,7 @@ function LatestResult() {
   return (
     <Pane title="Result" headingLevel={3} className="shrink-0">
       <CaptureResultView result={latest.result} />
+      <PlateSolve key={latest.id} allowRequest />
     </Pane>
   );
 }

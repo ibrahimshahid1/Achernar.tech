@@ -3,10 +3,10 @@
  * Pure, so the keys and tests need no React.
  */
 
-export type InspectorPanel = "camera" | "capture" | "focus";
+export type InspectorPanel = "camera" | "capture" | "display" | "quality" | "focus";
 
 export function inspectorPanels(mode: "live" | "focus"): readonly InspectorPanel[] {
-  return mode === "focus" ? ["camera", "capture", "focus"] : ["camera", "capture"];
+  return mode === "focus" ? ["camera", "capture", "display", "quality", "focus"] : ["camera", "capture", "display", "quality"];
 }
 
 /** The panel to show: the parameter when it names a tab of this mode, else the mode's default. */
