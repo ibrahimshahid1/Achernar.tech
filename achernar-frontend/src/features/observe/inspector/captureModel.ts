@@ -19,6 +19,18 @@ export const DEDICATED_STILL_SECONDARY = "RAW + JPEG + FITS bundle";
  * body keeps it. Shown when the camera has a shutter control.
  */
 export const SHUTTER_FOLLOWS_EXPOSURE = "Capture sets the camera's shutter to the step nearest this exposure, and it stays set afterwards.";
+
+export function shutterNote(choices: readonly string[], seconds: number, bulb: boolean): string {
+  const steps = choices.map((label) => {
+    const [n, d = "1"] = label.trim().replace(/["'s]$/i, "").split("/");
+    return Number(n) / Number(d);
+  });
+  const longest = Math.max(0, ...steps.filter(Number.isFinite));
+  if (longest <= 0 || seconds <= longest) return SHUTTER_FOLLOWS_EXPOSURE;
+  return bulb
+    ? "Capture uses bulb above " + formatExposure(longest) + ". Abort exposure saves the shorter frame."
+    : "This camera will shorten the exposure to " + formatExposure(longest) + ".";
+}
 export const SESSION_FOOTNOTE = "The rig's archive is not browsable from here yet (planned).";
 export const NO_SESSION_CAPTURES = "No captures from this browser session yet.";
 export const TEMPERATURE_MISSING = "missing: no sensor thermometer";
@@ -63,7 +75,7 @@ export function frameSize(result: Pick<CaptureResult, "width" | "height">): stri
 
 /** The delivered exposure as the camera named it ("1/30 s"), else in seconds. */
 export function appliedExposure(meta: CaptureResult["metadata"]): string {
-  return meta.shutter ? formatExposure(meta.shutter) : formatExposure(meta.exposure);
+  return meta.shutter && meta.shutter.toLowerCase() !== "bulb" ? formatExposure(meta.shutter) : formatExposure(meta.exposure);
 }
 
 /** "−0.58 stop": the daemon's signed error between delivered and requested. */
@@ -75,7 +87,7 @@ export function stopsError(stops: number | null | undefined): string {
 /** Applied vs requested (plan 6.1.5): "Applied 1/30 s · asked 0.05 s · −0.58 stop". */
 export function exposureComparison(meta: CaptureResult["metadata"]): string {
   return [
-    `Applied ${appliedExposure(meta)}`,
+    `${meta.aborted ? "Ended early by Abort · " : ""}Applied ${appliedExposure(meta)}`,
     `asked ${formatExposure(meta.requested_exposure)}`,
     stopsError(meta.exposure_error_stops),
   ].join(` ${MIDDOT} `);

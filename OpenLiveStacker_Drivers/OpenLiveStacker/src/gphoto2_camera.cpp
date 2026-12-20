@@ -743,10 +743,108 @@ namespace ols {
             std::string error;
         };
 
+        struct BulbControls {
+            int shutter = -1, press = -1, release = -1;
+            bool available() const { return shutter >= 0 && press >= 0 && release >= 0; }
+        };
+
+        // Never turn a timed shutter into an interruptible exposure. Probe the
+        // remote only for a capability query or a request beyond the ladder.
+        BulbControls bulb_controls(double seconds)
+        {
+            BulbControls controls;
+            std::string current;
+            auto shutters = choice_labels("shutterspeed",current);
+            double longest = 0;
+            for(size_t i=0;i<shutters.size();++i) {
+                longest = std::max(longest,parse_shutter_seconds(shutters[i]));
+                if(shutters[i]=="bulb" || shutters[i]=="Bulb")
+                    controls.shutter = int(i);
+            }
+            if(controls.shutter < 0 || longest <= 0 || (seconds > 0 && seconds <= longest))
+                return {};
+            std::unique_lock<std::recursive_mutex> guard(clock_);
+            GPWidget remote(cam_,ctx_,"eosremoterelease");
+            if(!remote.try_load())
+                return {};
+            auto param = remote.get(opt_iso);
+            if(param.read_only)
+                return {};
+            int combined_release = -1;
+            for(size_t i=0;i<param.names.size();++i) {
+                // Canon R50 on libgphoto2 2.5.34 distinguishes MF from AF.
+                // Prefer MF to preserve the telescope's focus.
+                if(param.names[i]=="Press Full MF" ||
+                   (param.names[i]=="Press Full" && controls.press < 0))
+                    controls.press = int(i);
+                if(param.names[i]=="Release Full") controls.release = int(i);
+                if(param.names[i]=="Release") combined_release = int(i);
+            }
+            // libgphoto2 2.5.34 Press Full MF presses *both* stages.
+            // Release Full alone leaves the half-press held and stalls download.
+            if(controls.press >= 0 && param.names[controls.press]=="Press Full MF")
+                controls.release = combined_release;
+            return controls;
+        }
+
+        virtual bool supports_bulb() override { return bulb_controls(0).available(); }
+
+        void set_choice(char const *key,int index)
+        {
+            std::unique_lock<std::recursive_mutex> guard(clock_);
+            GPWidget widget(cam_,ctx_,key);
+            widget.set(index);
+        }
+
+        struct BulbGuard {
+            using Clock = std::chrono::steady_clock;
+            ::Camera *camera;
+            GPContext *context;
+            std::recursive_mutex &mutex;
+            StillCaptureRequest const &request;
+            StillCaptureResult &result;
+            int release;
+            Clock::time_point start;
+            bool armed = false;
+            bool failed = false;
+
+            bool signal(int phase) const
+            {
+                return request.bulb_signal && request.bulb_signal(request.bulb_context,phase);
+            }
+
+            double elapsed() const
+            {
+                return std::chrono::duration<double>(Clock::now()-start).count();
+            }
+
+            void close() noexcept
+            {
+                if(!armed) return;
+                armed = false;
+                for(int attempt=0;attempt<3;++attempt) {
+                    try {
+                        std::unique_lock<std::recursive_mutex> guard(mutex);
+                        GPWidget widget(camera,context,"eosremoterelease");
+                        widget.set(release);
+                        result.applied_exposure = elapsed();
+                        signal(2);
+                        return;
+                    }
+                    catch(...) {
+                        if(attempt < 2) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    }
+                }
+                failed = true;
+                signal(2);
+            }
+            ~BulbGuard() { close(); }
+        };
+
         /// Collect the observed files for one exposure, retaining discoveries
         /// even if event collection fails. A completion event followed by the
         /// full grace is evidence for the observed set, not a predicted count.
-        ExposureDrainResult drain_exposure(double timeout_s)
+        ExposureDrainResult drain_exposure(double timeout_s,BulbGuard *bulb=nullptr)
         {
             using clock = std::chrono::steady_clock;
             ExposureDrainResult result;
@@ -758,6 +856,19 @@ namespace ols {
 
             while(!stop_) {
                 auto now = clock::now();
+                int wait_ms = 300;
+                if(bulb && bulb->armed) {
+                    double left = bulb->request.exposure_seconds - bulb->elapsed();
+                    if(left <= 0 || bulb->signal(0) || result.event_complete || !result.files.empty()) {
+                        bulb->close();
+                        if(bulb->failed) return result;
+                        now = clock::now();
+                        deadline = now + std::chrono::seconds(60);
+                    }
+                    else {
+                        wait_ms = int(std::max(1.0,std::min(left * 1000.0,200.0)));
+                    }
+                }
                 if(result.event_complete && now >= grace_until) {
                     result.completion_grace_complete = true;
                     result.termination = "capture_complete_grace_elapsed";
@@ -780,7 +891,7 @@ namespace ols {
                 int status;
                 {
                     std::unique_lock<std::recursive_mutex> guard(clock_);
-                    status = gp_camera_wait_for_event(cam_,300,&ev,&ptr,ctx_);
+                    status = gp_camera_wait_for_event(cam_,wait_ms,&ev,&ptr,ctx_);
                 }
                 if(status < GP_OK) {
                     free(ptr);
@@ -1366,9 +1477,18 @@ namespace ols {
                 //    a setting until the camera has accepted it and read back.
                 double applied_exposure = -1;
                 double applied_iso = -1;
-                result.shutter_label =
-                    apply_enumerated("shutterspeed",parse_shutter_seconds,
-                                     request.exposure_seconds,applied_exposure);
+                auto controls = bulb_controls(request.exposure_seconds);
+                if(controls.available()) {
+                    set_choice("shutterspeed",controls.shutter);
+                    choice_labels("shutterspeed",result.shutter_label);
+                    if(result.shutter_label!="bulb" && result.shutter_label!="Bulb")
+                        throw GPError("Bulb shutter was not confirmed by the camera");
+                }
+                else {
+                    result.shutter_label =
+                        apply_enumerated("shutterspeed",parse_shutter_seconds,
+                                         request.exposure_seconds,applied_exposure);
+                }
                 result.iso_label =
                     apply_enumerated("iso",parse_iso,request.sensitivity,applied_iso);
                 result.applied_exposure =
@@ -1385,17 +1505,35 @@ namespace ols {
                 //    long a 30 MB CR3 takes to come over USB.
                 result.started_at = now_unix();
 
-                {
-                    std::unique_lock<std::recursive_mutex> guard(clock_);
-                    int status = gp_camera_trigger_capture(cam_,ctx_);
-                    check(status,"trigger capture");
-                    result.triggered = true;
+                ExposureDrainResult drained;
+                if(controls.available()) {
+                    BulbGuard bulb{cam_,ctx_,clock_,request,result,controls.release,
+                                   std::chrono::steady_clock::now()};
+                    // A failed press acknowledgement can still mean an open shutter.
+                    bulb.armed = true;
+                    try {
+                        set_choice("eosremoterelease",controls.press);
+                        result.triggered = true;
+                        bulb.signal(1);
+                        drained = drain_exposure(request.exposure_seconds + 60.0,&bulb);
+                    }
+                    catch(...) {
+                        bulb.close();
+                        if(!bulb.failed) throw;
+                    }
+                    bulb.close();
+                    if(bulb.failed)
+                        throw GPError("Remote shutter release failed. The shutter may still be open. Switch the camera off and reconnect.");
                 }
-
-                // 4) Collect every file this exposure produced. Budget for the
-                //    exposure itself plus download of multiple large files.
-                double budget = result.applied_exposure * 2.0 + 60.0;
-                ExposureDrainResult drained = drain_exposure(budget);
+                else {
+                    {
+                        std::unique_lock<std::recursive_mutex> guard(clock_);
+                        int status = gp_camera_trigger_capture(cam_,ctx_);
+                        check(status,"trigger capture");
+                        result.triggered = true;
+                    }
+                    drained = drain_exposure(result.applied_exposure * 2.0 + 60.0);
+                }
                 result.event_complete = drained.event_complete;
                 result.completion_grace_complete = drained.completion_grace_complete;
                 result.drain_termination = drained.termination;

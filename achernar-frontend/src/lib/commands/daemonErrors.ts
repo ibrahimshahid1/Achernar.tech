@@ -105,8 +105,10 @@ const CLASS_TEXT: Readonly<Record<string, (noun: string) => string>> = {
 
 /** Codes with a fixed meaning. The first three are the plan's own wording (rule 6). */
 const CODE_TEXT: Readonly<Record<string, string>> = {
+  capture_duplicate_request: "This capture is already accepted. Checking its result.",
+  invalid_client_request_id: "The capture request ID is invalid.",
   camera_busy: "Camera busy with another operation",
-  exposure_abort_unsupported: "This camera cannot interrupt an exposure",
+  exposure_abort_unsupported: "Only an open bulb exposure can be interrupted",
   camera_reconnect_required: "Stream state uncertain: reconnect the camera",
 
   // Camera (api/camera.rs, api/api_error.rs, api/mod.rs)
@@ -212,7 +214,7 @@ export function plainLanguageFor(code: string | null | undefined): string | null
  * These are Indeterminate, not Rejected: the hardware may be moving.
  */
 export function isOutcomeUnknownCode(code: string | null | undefined): boolean {
-  return typeof code === "string" && code.endsWith("_outcome_unknown");
+  return code === "capture_duplicate_request" || (typeof code === "string" && code.endsWith("_outcome_unknown"));
 }
 
 /**

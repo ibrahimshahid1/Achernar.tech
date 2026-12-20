@@ -218,6 +218,7 @@ impl CenterImaging for DaemonImaging {
                 ));
             }
             let params = crate::api::camera::CaptureParams {
+                client_request_id: None,
                 exposure: self.exposure.exposure_s,
                 gain: self.exposure.gain,
                 offset: None,

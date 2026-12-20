@@ -11,7 +11,77 @@ use crate::processing::debayer::{
 use anyhow::{anyhow, Result};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_void;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// One signal per capture. Only the synchronous driver callback can open or
+/// close the window. A delayed abort cannot carry over to another exposure.
+#[derive(Debug, Default)]
+pub struct BulbSignal(AtomicU8);
+
+impl BulbSignal {
+    const OPEN: u8 = 1;
+    const REQUESTED: u8 = 2;
+    const CLOSED: u8 = 3;
+    const ABORTED: u8 = 4;
+
+    pub fn open(&self) -> bool {
+        matches!(self.0.load(Ordering::Acquire), Self::OPEN | Self::REQUESTED)
+    }
+
+    pub fn request(&self) -> bool {
+        matches!(
+            self.0.compare_exchange(
+                Self::OPEN,
+                Self::REQUESTED,
+                Ordering::AcqRel,
+                Ordering::Acquire
+            ),
+            Ok(_) | Err(Self::REQUESTED)
+        )
+    }
+
+    pub fn aborted(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::ABORTED
+    }
+
+    pub fn closed(&self) -> bool {
+        self.0.load(Ordering::Acquire) >= Self::CLOSED
+    }
+
+    fn event(&self, phase: i32) -> bool {
+        match phase {
+            1 => self.0.store(Self::OPEN, Ordering::Release),
+            2 => {
+                if self.0.swap(Self::CLOSED, Ordering::AcqRel) == Self::REQUESTED {
+                    self.0.store(Self::ABORTED, Ordering::Release);
+                    return true;
+                }
+            }
+            _ => return self.0.load(Ordering::Acquire) == Self::REQUESTED,
+        }
+        false
+    }
+}
+
+extern "C" fn bulb_signal(context: *const c_void, phase: i32) -> i32 {
+    // The bridge borrows this signal only inside capture_still_snapshot.
+    let signal = unsafe { &*context.cast::<BulbSignal>() };
+    signal.event(phase) as i32
+}
+
+#[test]
+fn bulb_signal_is_scoped_to_the_open_shutter() {
+    let signal = BulbSignal::default();
+    assert!(!signal.request());
+    signal.event(1);
+    assert!(signal.request() && signal.request() && signal.open() && signal.event(0));
+    assert!(signal.event(2) && signal.aborted());
+    assert!(!signal.request());
+    let next = BulbSignal::default();
+    next.event(1);
+    assert!(!next.event(2) && !next.aborted());
+}
 
 /// Get the last error message from the OLS bridge.
 pub(crate) fn last_error() -> String {
@@ -891,6 +961,14 @@ impl OlsCamera {
         supported != 0
     }
 
+    pub fn supports_bulb(&self) -> bool {
+        let mut supported = 0;
+        unsafe {
+            ols_ffi::ols_camera_supports_bulb(self.handle, &mut supported) == ols_ffi::OLS_OK
+                && supported != 0
+        }
+    }
+
     /// Take exactly one exposure and return its files.
     ///
     /// Blocking — libgphoto2 is synchronous and a full-frame download over USB
@@ -904,9 +982,12 @@ impl OlsCamera {
         &self,
         exposure_seconds: f64,
         sensitivity: Option<f64>,
+        signal: &BulbSignal,
     ) -> Result<(StillCapture, StillCaptureHandle)> {
         let request = ols_ffi::OlsStillRequest {
             exposure_seconds,
+            bulb_context: std::ptr::from_ref(signal).cast(),
+            bulb_signal: Some(bulb_signal),
             // <= 0 tells the driver to leave the body's current ISO alone,
             // so a capture without an explicit gain never overrides what the
             // operator dialled in.

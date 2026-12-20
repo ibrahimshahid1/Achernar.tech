@@ -20,8 +20,8 @@
  *
  * Two placements the diagram leaves open, decided here:
  * - Indeterminate is terminal. It is an outcome ("may have run"); the record
- *   keeps `watchUntil` while late verification is open, and only
- *   `late-verified` may follow it. Sending the same action and target again
+ *   keeps `watchUntil` while late verification is open. A correlated result
+ *   may confirm success or report failure. Sending the same action and target again
  *   within RESEND_CONFIRM_WINDOW_MS needs `confirmed: true` from an explicit
  *   operator choice: a relative focuser move retried after a relay 202 would
  *   otherwise move twice. Abort-class actions are exempt (rule 3).
@@ -62,10 +62,11 @@ export function isTerminal(state: LifecycleState): boolean {
 
 export type LifecycleEvent =
   | { type: "request"; at: number }
-  | { type: "outcome"; at: number; classification: Classification }
+  | { type: "outcome"; at: number; classification: Classification; recoveryMs?: number }
   | { type: "progress"; at: number; progress: Progress }
   | { type: "verdict"; at: number; verdict: Verdict }
-  | { type: "late-verified"; at: number; label?: string }
+  | { type: "late-verified"; at: number; label?: string; result?: Record<string, unknown> }
+  | { type: "late-failed"; at: number; error: CommandError }
   | { type: "watch-ended"; at: number }
   | { type: "abort"; at: number };
 
@@ -177,7 +178,7 @@ export function reduce(record: CommandRecord, event: LifecycleEvent): CommandRec
             error: c.error,
             indeterminate: c.reason,
             progress: null,
-            watchUntil: record.lateVerifiable ? at + LATE_WINDOW_MS : null,
+            watchUntil: event.recoveryMs ? at + event.recoveryMs : record.lateVerifiable ? at + LATE_WINDOW_MS : null,
           });
       }
       return record;
@@ -201,10 +202,16 @@ export function reduce(record: CommandRecord, event: LifecycleEvent): CommandRec
       return enter(record, VERDICT_STATE[v.kind], event.at, { verdict: v, progress: null });
     }
 
+    case "late-failed":
+      if (state !== "indeterminate" || record.watchUntil === null || event.at > record.watchUntil) return record;
+      return enter(record, "rejected", event.at, { watchUntil: null, error: event.error });
     case "late-verified":
       if (state !== "indeterminate" || record.watchUntil === null || event.at > record.watchUntil) return record;
       return enter(record, "verified-late", event.at, {
         watchUntil: null,
+        result: event.result ?? record.result,
+        error: null,
+        indeterminate: null,
         verdict: { kind: "verified", label: event.label ?? "Verified · late" },
       });
 
@@ -268,6 +275,7 @@ function indeterminateLabel(record: CommandRecord, now: number | undefined): str
   const waited = record.requestedAt !== null && record.respondedAt !== null ? record.respondedAt - record.requestedAt : null;
   const within = waited !== null ? `No result within ${formatAge(waited)}.` : "No result.";
   const watching = record.watchUntil !== null && (now === undefined || now <= record.watchUntil);
+  if (watching && record.action === "camera.capture") return "Checking for a saved capture. Sending again may take another exposure.";
   const next = watching ? "Watching device state." : "Check the device state.";
   switch (record.indeterminate) {
     case "relay-pending":
@@ -314,6 +322,7 @@ export function describe(record: CommandRecord, options: { actionLabel?: string;
     case "not-verifiable":
       return { level, label: NO_READBACK, plain: null, detail: record.verdict?.detail ?? null };
     case "rejected": {
+      if (record.indeterminate) return { level, label: "Failed", plain: error?.plain ?? null, detail: error?.message ?? null };
       // "Rejected: camera_busy" (plan 4.2), the code verbatim; the message below it.
       if (error?.code) return { level, label: `Rejected: ${error.code}`, plain: error.plain, detail: error.message };
       return { level, label: `Rejected: ${error?.message ?? "the daemon refused"}`, plain: error?.plain ?? null, detail: null };
@@ -478,7 +487,7 @@ export function createCommandStore(options: CommandStoreOptions = {}): StoreApi<
           const record = records[order[i]];
           if (!record || record.action !== action || record.target !== target) continue;
           // Only the newest record for this action and target speaks for it.
-          return record.state === "indeterminate" && record.settledAt !== null && at - record.settledAt <= RESEND_CONFIRM_WINDOW_MS
+          return record.state === "indeterminate" && record.settledAt !== null && (at <= (record.watchUntil ?? -1) || at - record.settledAt <= RESEND_CONFIRM_WINDOW_MS)
             ? record
             : null;
         }

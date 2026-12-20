@@ -233,7 +233,7 @@ export function captureProgress(state: EquipmentState | null, exposureSeconds: n
   if (!camera) return null;
   if (camera.status === "exposing" || (camera.status === undefined && camera.exposing === true)) {
     const fraction = num(camera.progress);
-    const total = exposureSeconds ?? num(camera.exposure_s);
+    const total = num(camera.exposure_s) ?? exposureSeconds;
     const label = fraction !== null && total !== null
       ? `Exposing · ${formatEstimatedProgress(fraction * total, total)}`
       : "Exposing";
@@ -261,7 +261,7 @@ const capture: Verifier = {
       return { kind: "not-verifiable", label: NO_READBACK, detail: "The camera did not report the delivered exposure." };
     }
     const stops = num(meta?.exposure_error_stops) ?? Math.log2(delivered / requested);
-    const applied = meta?.shutter ? formatExposure(meta.shutter) : formatExposure(delivered);
+    const applied = meta?.shutter && meta.shutter.toLowerCase() !== "bulb" ? formatExposure(meta.shutter) : formatExposure(delivered);
     return Math.abs(stops) < EXPOSURE_WARNING_STOPS
       ? { kind: "verified", label: `Applied ${applied}` }
       : { kind: "applied-differently", label: `Applied ${applied} (asked ${formatExposure(requested)})` };
@@ -502,6 +502,12 @@ export const VERIFIERS = {
   "camera.set_parameter": setParameter,
   "camera.start_stream": startStream,
   "camera.stream_stopped": streamStopped,
+  "camera.abort_exposure": statusField(10_000, (state) => {
+    const camera = state.camera;
+    if (camera?.status === "error") return null;
+    return camera?.exposing === false || camera?.exposure_abortable === false
+      ? { done: true, label: "Exposure no longer abortable" } : null;
+  }),
   "camera.capture": capture,
   "mount.sync": sync,
   "mount.set_tracking": setTracking,

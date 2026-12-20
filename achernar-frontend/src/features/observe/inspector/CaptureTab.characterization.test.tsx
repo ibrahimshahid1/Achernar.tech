@@ -234,6 +234,39 @@ describe("Capture tab: routing and result", () => {
 });
 
 describe("Capture tab: S4 long exposure", () => {
+  it("sends an abort for the current open bulb and keeps stream stop disabled", async () => {
+    api.getCameraDescriptor.mockResolvedValue(descriptor({
+      capabilities: { ...descriptor().capabilities, supports_exposure_abort: true },
+    }));
+    await renderTab();
+    setStatus(liveCamera({ streaming: true, status: "exposing", exposing: true, progress: 0.25,
+      exposure_s: 60, exposure_abortable: true, operation_id: "current", capture_actions: ["camera.abort_exposure"] }));
+    await advance(0);
+    expect(button("Stop live view")).toHaveProperty("disabled", true);
+    expect(button("Abort exposure")).toHaveProperty("disabled", false);
+    await click(button("Abort exposure"));
+    expect(api.command).toHaveBeenCalledWith("camera.abort_exposure", { capture_id: "current" });
+  });
+
+  it("shows the measured duration and original request after a bulb abort", async () => {
+    api.command.mockResolvedValue(ok(captureResult({
+      shutter: "bulb", exposure: 5.2, requested_exposure: 60, aborted: true,
+    }) as never));
+    await renderTab();
+    await enterNumber(screen.getByLabelText("Exposure"), "60");
+    await click(button("Capture"));
+    await advance(0);
+    expect(text(screen.getByLabelText("Latest capture"))).toContain("Ended early by Abort · Applied 5.2 s · asked 60 s");
+  });
+
+  it("explains the timed limit on bodies without bulb", async () => {
+    const shutter = control({ name: "shutter", kind: "selection", choices: ["30", "1/125"], max: 1 });
+    api.getCameraDescriptor.mockResolvedValue(descriptor({ controls: [shutter] }));
+    await renderTab();
+    await enterNumber(screen.getByLabelText("Exposure"), "60");
+    expect(text(tab())).toContain("shorten the exposure to 30 s");
+  });
+
   it("shows the hatched estimate, and Abort exposure and Stop live view disabled with their reasons", async () => {
     let finish: (value: RelayCommandResult) => void = () => {};
     api.command.mockImplementation((action) => action === "camera.capture"

@@ -220,9 +220,16 @@ command_registry! {
         => stop_camera_stream(state).await,
 
     "camera.abort" POST "camera/abort"
-        "Stop the live view and abort any exposure. Idempotent: succeeds even \
-         when no camera is connected."
+        "Stop the live view only. Does not abort an exposure. Idempotent while disconnected."
         => abort_camera(state).await,
+
+    "camera.abort_exposure" POST "camera/exposure/abort"
+        "Release the current bulb shutter early and save the shorter capture."
+        => relay(crate::api::camera::abort_exposure_value(&state, body(payload)?)),
+
+    "camera.capture_result" GET "camera/captures"
+        "Read capture progress and the saved reply by client_request_id or capture_id."
+        => relay(crate::api::camera::recovery::lookup_value(&state, body(payload)?).await),
 
     "camera.capture" POST "camera/capture"
         "Take one exposure and write a FITS frame."
@@ -444,13 +451,13 @@ async fn camera_set_parameter(state: AppState, payload: &Value) -> Result<Value,
 /// The gate audits it as the relay (H21): an operator request arrives as
 /// `CommandSource::Relay`; a trigger or policy keeps its own source.
 async fn camera_capture(state: AppState, payload: &Value) -> Result<Value, String> {
-    let params: crate::api::camera::CaptureParams =
-        serde_json::from_value(payload.clone()).map_err(|e| e.to_string())?;
+    let params = crate::api::camera::recovery::parse_request(payload.clone())
+        .map_err(crate::api::equipment::relay_error)?;
 
     let origin = crate::api::camera::CaptureOrigin::relay(&params);
     let image = crate::api::camera::perform_capture_as(state, params, origin)
         .await
-        .map_err(|error| error.message)?;
+        .map_err(crate::api::equipment::relay_error)?;
 
     serde_json::to_value(image).map_err(|e| e.to_string())
 }
@@ -569,8 +576,10 @@ fn relay(result: Result<Value, crate::api::api_error::ApiError>) -> Result<Value
 /// True for actions that must never wait for a relay command slot: aborts,
 /// halts, the guider's stop (its abort, D19) and the e-stop.
 pub fn bypasses_slots(action: &str) -> bool {
-    matches!(action, "equipment.estop" | "guider.stop")
-        || action.ends_with(".abort")
+    matches!(
+        action,
+        "equipment.estop" | "guider.stop" | "camera.capture_result" | "camera.abort_exposure"
+    ) || action.ends_with(".abort")
         || action.ends_with(".halt")
 }
 
@@ -588,6 +597,14 @@ mod tests {
     /// disagree about *which* commands exist. These guard the parts the macro
     /// cannot check: that the published routes are well formed, and that the
     /// declaration was not accidentally emptied.
+    #[test]
+    fn capture_recovery_and_abort_bypass_saturated_slots() {
+        for name in ["camera.capture_result", "camera.abort_exposure"] {
+            assert!(spec(name).is_some() && bypasses_slots(name));
+        }
+        assert!(!bypasses_slots("camera.capture"));
+    }
+
     #[test]
     fn registry_is_populated() {
         assert!(

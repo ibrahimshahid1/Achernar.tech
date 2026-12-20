@@ -62,7 +62,7 @@ export function capturePayload(exposure: number, gain: number | undefined): Reco
 export function bundleSend(
   descriptor: CameraDescriptor | null,
   format: CamFormat | undefined,
-  params: Pick<CaptureParams, "exposure" | "gain">,
+  params: Pick<CaptureParams, "exposure" | "gain" | "client_request_id">,
   onStreamStarted: () => void,
   transport: CaptureTransport = DEFAULT_TRANSPORT,
 ): () => Promise<RelayCommandResult> {
@@ -113,6 +113,7 @@ export interface CaptureRequest {
   exposure: number;
   gain: number | undefined;
   confirmed?: boolean;
+  recoverable?: boolean;
   transport?: CaptureTransport;
 }
 
@@ -131,11 +132,31 @@ export function runCapture(request: CaptureRequest): RunHandle {
         : previous);
   };
 
+  const transport = request.transport ?? DEFAULT_TRANSPORT;
+  const id = request.recoverable
+    ? crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("")
+    : undefined;
+  const correlation = id ? { client_request_id: id } : {};
   const handle = runAction("camera.capture", {
-    payload: capturePayload(exposure, gain),
+    payload: { ...capturePayload(exposure, gain), ...correlation },
+    recovery: id ? {
+      windowMs: Math.max(120, exposure + 300) * 1000,
+      async lookup() {
+        const { ok, payload } = await transport.command("camera.capture_result", correlation);
+        if (!ok || payload?.client_request_id !== id) return null;
+        if (payload.status === "failed") return {
+          error: String(payload.error ?? "Capture failed"),
+          code: typeof payload.error_code === "string" ? payload.error_code : null,
+        };
+        const result = payload.result as Record<string, unknown> | null;
+        if (payload.status !== "committed" || result?.status !== "committed" || result.client_request_id !== id ||
+            result.id !== payload.frame_id || result.capture_id !== payload.capture_id) return null;
+        return { result };
+      },
+    } : undefined,
     exposureSeconds: exposure,
     confirmed: request.confirmed,
-    send: bundleSend(descriptor, format, { exposure, gain }, onStreamStarted, request.transport),
+    send: bundleSend(descriptor, format, { exposure, gain, ...correlation }, onStreamStarted, transport),
   });
 
   if (handle.ok) {

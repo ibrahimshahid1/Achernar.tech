@@ -238,6 +238,7 @@ function classifyRelay(status: number, body: unknown): Classification {
   }
 
   if (record && record.ok === false && text !== null) {
+    if (typeof record.error_code === "string") return rejectedRelayString(text, status, record.error_code);
     // The tunnel stores the daemon's COMMAND_RESULT, which always carries
     // `command_id`, and Django adds `daemon_id`. The local fallback writes
     // neither, and its `error` is urllib's reason phrase.
@@ -264,14 +265,14 @@ function classifyRelay(status: number, body: unknown): Classification {
 }
 
 /** A 502 tunnel string: the daemon answered. Shown verbatim (rule 6). */
-function rejectedRelayString(text: string, status: number): Classification {
+function rejectedRelayString(text: string, status: number, explicitCode?: string): Classification {
   if (text.endsWith(DAEMON_RELAY_MESSAGES.directOnlySuffix)) {
     return notSent("relay-disallowed", text, status, "relay");
   }
   if (text.startsWith(DAEMON_RELAY_MESSAGES.unsupportedRelayActionPrefix)) {
     return notSent("unsupported-action", text, status, "relay");
   }
-  const code = RELAY_CODE_PREFIX.exec(text)?.[1] ?? null;
+  const code = explicitCode ?? RELAY_CODE_PREFIX.exec(text)?.[1] ?? null;
   const error: CommandError = { code, message: text, plain: plainLanguageFor(code), status, transport: "relay" };
   return isOutcomeUnknownCode(code)
     ? { state: "indeterminate", reason: "outcome-unknown", error }

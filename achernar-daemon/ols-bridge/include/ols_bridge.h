@@ -82,7 +82,7 @@ const char* ols_last_error(void);
  *       capture info/asset layouts remain unchanged. */
 /*   5 — passive camera health-check export; existing layouts unchanged. */
 /*   6 — additive versioned RAW metadata JSON query; shared untouched unpack. */
-#define OLS_BRIDGE_ABI_VERSION 6u
+#define OLS_BRIDGE_ABI_VERSION 7u
 
 /** Runtime ABI version of the compiled bridge. Compare against
  *  OLS_BRIDGE_ABI_VERSION at startup and refuse to run on a mismatch. */
@@ -335,6 +335,10 @@ typedef struct {
     double exposure_seconds;
     /** Requested ISO / gain. <= 0 leaves the body's current setting alone. */
     double sensitivity;
+    /** Optional synchronous callback: 1 = open, 0 = poll, 2 = closing.
+     * Returns nonzero on an abort request. Neither pointer is retained. */
+    const void *bulb_context;
+    int (*bulb_signal)(const void *, int);
 } OlsStillRequest;
 
 typedef struct {
@@ -382,6 +386,7 @@ typedef struct {
 } OlsCaptureBundleInfo;
 
 /** Whether this camera implements single-shot still capture. */
+OlsError ols_camera_supports_bulb(OlsCamera *cam, int32_t *out_supported);
 OlsError ols_camera_supports_still(OlsCamera* cam, int32_t* out_supported);
 
 /** Take one exposure. Blocking; suspends any running stream for the duration.

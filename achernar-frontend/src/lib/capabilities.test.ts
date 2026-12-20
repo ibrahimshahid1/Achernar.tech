@@ -231,7 +231,7 @@ describe("canStopLiveView (plan 6.1.5, 6.1.12)", () => {
     ["live view off", status(), {}, no(REASONS.liveViewOff)],
     ["no camera", status(null), {}, no(REASONS.noCamera)],
     ["a capture exposing from the stream", status({ ...streaming, status: "exposing", exposing: true }), {}, no(REASONS.stopDuringExposure)],
-    ["exposing on a driver that can abort", status({ ...streaming, status: "exposing", exposing: true }), { supports_exposure_abort: true }, ok],
+    ["exposing on a driver that can abort", status({ ...streaming, status: "exposing", exposing: true }), { supports_exposure_abort: true }, no(REASONS.stopDuringExposure)],
     ["processing the captured frame", status({ ...streaming, status: "processing" }), {}, no(REASONS.processing)],
     ["reconnect required (stopping stays allowed)", status({ ...streaming, status: "error" }), {}, ok],
   ] satisfies Array<[string, EquipmentState, Partial<CameraDescriptor["capabilities"]>, Capability]>)("%s", (_name, s, caps, expected) => {
@@ -404,8 +404,10 @@ describe("canAbortExposure (plan 0 row 8, 6.1.5)", () => {
   });
 
   it.each([
-    ["a driver that supports it", { status: exposing, camera: descriptor({}, { supports_exposure_abort: true }) }, ok],
-    ["stale status (abort-class)", { status: undefined, camera: descriptor({}, { supports_exposure_abort: true }) }, ok],
+    ["open bulb", { status: status({ exposing: true, exposure_abortable: true, capture_actions: ["camera.abort_exposure"] }), camera: descriptor({}, { supports_exposure_abort: true }) }, ok],
+    ["missing action", { status: exposing, camera: descriptor({}, { supports_exposure_abort: true }) }, no(REASONS.unsupported)],
+    ["timed", { status: status({ exposing: true, capture_actions: ["camera.abort_exposure"] }), camera: descriptor({}, { supports_exposure_abort: true }) }, no("No open bulb shutter. Timed exposures cannot be cut short")],
+    ["no observed open exposure", { status: undefined, camera: descriptor({}, { supports_exposure_abort: true }) }, no(REASONS.unsupported)],
     ["no transport", { transport: null }, no(REASONS.noTransport)],
     ["fresh status with no camera", { status: status(null) }, no(REASONS.noCamera)],
     ["no descriptor", { camera: null }, no(REASONS.descriptorMissing)],

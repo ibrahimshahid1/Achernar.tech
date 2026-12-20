@@ -402,6 +402,7 @@ export interface CapturedAsset {
 }
 
 export interface CaptureResult {
+    client_request_id?: string | null;
     /** The capture attempt, allocated before the camera is commanded. */
     capture_id: string;
     /** The frames row; every asset below belongs to it. */
@@ -418,6 +419,7 @@ export interface CaptureResult {
     /** @deprecated Single path cannot express a RAW+JPEG capture. Use `assets`. */
     path?: string;
     metadata: {
+        aborted?: boolean;
         /** What the hardware actually delivered, read back from the camera. */
         exposure: number;
         /** What was asked for. On a DSLR the two differ whenever the request
@@ -623,7 +625,7 @@ export function queryString(payload: Record<string, unknown>): string {
 }
 
 /** The equipment layer's abort paths (D19): each reports its own outcome. */
-const EQUIPMENT_ABORTS = new Set(["mount.abort", "focuser.abort", "filter_wheel.abort", "guider.stop"]);
+const EQUIPMENT_ABORTS = new Set(["camera.abort_exposure", "mount.abort", "focuser.abort", "filter_wheel.abort", "guider.stop"]);
 
 /**
  * How long the relay should wait for a result before answering "pending".
@@ -637,7 +639,7 @@ function relayWaitSeconds(action: string, payload: Record<string, unknown>): num
     if (action === "camera.capture" && typeof payload.exposure === "number" && Number.isFinite(payload.exposure)) {
         // Opening a DSLR, changing its configuration and downloading a still
         // can exceed the relay's default three-second acknowledgement window.
-        return Math.min(140, Math.max(15, payload.exposure + 65));
+        return Math.min(1890, Math.max(30, payload.exposure + 90));
     }
     if (action === "equipment.connect" || action === "equipment.discover") return 90;
     if (action === "camera.set_parameter") return 15;

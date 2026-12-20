@@ -111,6 +111,7 @@ impl CameraActivity for OlsCameraHook {
             return None;
         }
         Some(ExposureRef {
+            client_request_id: runtime.client_request_id.clone(),
             started_at: runtime.exposure_started_at,
             duration_s: runtime.exposure_duration_s,
             frame_id: None,
@@ -124,6 +125,9 @@ impl CameraActivity for OlsCameraHook {
     fn abort_exposure(&self) -> DeviceResult<()> {
         let runtime = self.runtime();
         if !self.connected(&runtime) || runtime.activity != CameraState::Exposing {
+            return Ok(());
+        }
+        if runtime.bulb.request() || runtime.bulb.closed() {
             return Ok(());
         }
         Err(DeviceError::unsupported(

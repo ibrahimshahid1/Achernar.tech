@@ -23,6 +23,16 @@ std::chrono::steady_clock::time_point started;
 size_t next_event = 0;
 bool fail_wait = false;
 int triggers = 0;
+bool use_bulb = false;
+std::string shutter = "30";
+int presses = 0, releases = 0, failures = 0;
+bool fail_press = false;
+bool signalled = false;
+int signal(const void *, int phase) {
+  if (phase == 1) signalled = true;
+  if (phase == 2) signalled = false;
+  return phase == 0;
+}
 
 void reset(std::vector<Event> input, std::map<std::string, Download> files,
            bool event_error = false) {
@@ -36,10 +46,40 @@ void require(bool value, const char *message) {
 }
 } // namespace fixture
 
-extern "C" int gp_camera_get_single_config(::Camera *, const char *,
+extern "C" int gp_camera_get_single_config(::Camera *, const char *key,
                                             CameraWidget **widget, GPContext *) {
+  using namespace fixture;
   *widget = nullptr;
+  if (!use_bulb) return GP_ERROR_NOT_SUPPORTED;
+  if (!strcmp(key, "shutterspeed")) {
+    gp_widget_new(GP_WIDGET_RADIO, key, widget);
+    for (auto s : {"bulb", "30", "1"}) gp_widget_add_choice(*widget, s);
+    return gp_widget_set_value(*widget, shutter.c_str());
+  }
+  if (!strcmp(key, "eosremoterelease")) {
+    gp_widget_new(GP_WIDGET_RADIO, key, widget);
+    for (auto s : {"None", "Press Full AF", "Press Full MF", "Release Full", "Release"})
+      gp_widget_add_choice(*widget, s);
+    return gp_widget_set_value(*widget, "None");
+  }
   return GP_ERROR_NOT_SUPPORTED;
+}
+
+extern "C" int gp_camera_set_single_config(::Camera *, const char *key,
+                                            CameraWidget *widget, GPContext *) {
+  using namespace fixture;
+  const char *value = nullptr;
+  gp_widget_get_value(widget, &value);
+  if (!strcmp(key, "shutterspeed")) shutter = value;
+  else if (!strcmp(value, "Press Full MF")) {
+    ++presses;
+    started = std::chrono::steady_clock::now();
+    if (fail_press) return GP_ERROR_IO;
+  } else if (!strcmp(value, "Release")) {
+    ++releases;
+    if (failures > 0) { --failures; return GP_ERROR_IO; }
+  } else return GP_ERROR_NOT_SUPPORTED;
+  return GP_OK;
 }
 
 extern "C" int gp_camera_trigger_capture(::Camera *, GPContext *) {
@@ -159,6 +199,32 @@ int main() {
     reset({{GP_EVENT_FILE_ADDED, 0, "image.CR3"}}, {{"image.CR3", {"RAW", false}}}, true);
     inspect_snapshot(1, 0, false, true);
     require(triggers == 8, "A snapshot triggered more than one exposure");
+    use_bulb = true;
+    OlsCamera camera;
+    camera.camera = std::make_unique<ols::GP2Camera>(nullptr, nullptr);
+    OlsStillCapture *capture = nullptr;
+    OlsStillRequest request{30, -1, nullptr, signal};
+    reset({}, {}, true);
+    ols_camera_capture_still(&camera, &request, &capture);
+    require(triggers == 9 && presses == 0, "Longest timed step used bulb");
+
+    request.exposure_seconds = 60;
+    failures = 2;
+    reset({{GP_EVENT_FILE_ADDED, 0, "image.CR3"}, {GP_EVENT_CAPTURE_COMPLETE, 0, ""}},
+          {{"image.CR3", {"RAW", false}}});
+    require(ols_camera_capture_still(&camera, &request, &capture) == OLS_OK,
+            "Abort lost the shorter frame");
+    ols_capture_destroy(capture);
+    require(shutter == "bulb" && !signalled && presses == 1 && releases == 3,
+            "Bulb did not retry both-stage release");
+
+    fail_press = true;
+    require(ols_camera_capture_still(&camera, &request, &capture) == OLS_ERR_IO &&
+            releases == 4, "Uncertain press was not released");
+    fail_press = false;
+    failures = 3;
+    require(ols_camera_capture_still(&camera, &request, &capture) == OLS_ERR_IO &&
+            releases == 7 && !signalled, "Release failure must stop capture after retries");
     std::cout << "Native snapshot: RAW, JPEG, late companion, partial/missing download, event error, empty outcome and legacy strict rejection passed.\n";
     return 0;
   } catch (const std::exception &error) {

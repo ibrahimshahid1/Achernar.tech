@@ -101,6 +101,16 @@ describe("camera.start_stream: two stages", () => {
   });
 });
 
+describe("camera.abort_exposure", () => {
+  it("waits for release and allows download to continue", () => {
+    const camera = { cooling: false, temperature: null, exposing: true };
+    for (const open of [true, false]) {
+      const c = ctx({ state: status({ camera: { ...camera, exposure_abortable: open } }) });
+      expect(run("camera.abort_exposure", c).kind).toBe(open ? "pending" : "verified");
+    }
+  });
+});
+
 describe("camera.stop_stream and camera.abort", () => {
   it("verifies on streaming === false", () => {
     const c = ctx({ state: status({ camera: { cooling: false, temperature: null, streaming: false } }) });

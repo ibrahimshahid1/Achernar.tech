@@ -252,6 +252,10 @@ namespace ols {
         /// Requested ISO / gain. <= 0 means "leave whatever the body is set
         /// to", so the operator's manual setting is never silently overridden.
         double sensitivity = 0.0;
+        // Borrowed only for this synchronous call. 1 opens the abort window,
+        // 0 polls, 2 closes it. Nonzero return means the operator requested release.
+        void const *bulb_context = nullptr;
+        int (*bulb_signal)(void const *, int) = nullptr;
     };
 
     struct StillCaptureResult {
@@ -320,6 +324,7 @@ namespace ols {
         /// check rather than relying on the error, so a UI can offer a real
         /// still-capture button only where it means something.
         virtual bool supports_still_capture() const { return false; }
+        virtual bool supports_bulb() { return false; }
 
         /// Take exactly one exposure and return its files.
         ///

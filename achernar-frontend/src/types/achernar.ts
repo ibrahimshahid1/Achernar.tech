@@ -354,7 +354,10 @@ export interface EquipmentState {
         streaming?: boolean;
         progress?: number; // 0..1
         gain?: number;
-        exposure_s?: number;
+        exposure_s?: number | null;
+        operation_id?: string | null;
+        capture_actions?: string[];
+        exposure_abortable?: boolean;
         latest_frame?: {
             stream_generation?: number;
             frame_counter?: number;
@@ -467,6 +470,7 @@ export interface CaptureRetentionDecision {
 }
 
 export interface CaptureParams {
+    client_request_id?: string;
     exposure: number;
     /**
      * Optional on purpose. The daemon treats `<= 0` as "leave the operator's

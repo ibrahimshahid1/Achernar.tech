@@ -16,11 +16,13 @@ use crate::storage::capture_retention::{
 
 /// Capture integration with the equipment layer (H1, H16, H17, H22, D7).
 pub(crate) mod equipment;
+pub(crate) mod recovery;
 
 use equipment::{AcquisitionPath, CaptureEquipment, ExposureInterval};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CaptureParams {
+    pub client_request_id: Option<String>,
     pub exposure: f64,
     pub gain: Option<u32>,
     pub offset: Option<u32>,
@@ -49,7 +51,7 @@ pub struct CaptureParams {
 }
 
 /// One artifact of a committed capture.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CapturedAssetInfo {
     /// native_raw | camera_jpeg | sensor_fits | analysis_luma | thumbnail
     pub role: String,
@@ -66,8 +68,9 @@ pub struct CapturedAssetInfo {
 /// body set to RAW+JPEG produces two native files plus a derived FITS, and
 /// collapsing that to a single path throws away everything a consumer needs to
 /// find the canonical bytes.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageData {
+    pub client_request_id: Option<String>,
     /// Identifies the capture attempt, allocated before the camera is
     /// commanded so a failure is still traceable.
     pub capture_id: String,
@@ -75,7 +78,7 @@ pub struct ImageData {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    pub status: &'static str,
+    pub status: String,
     pub width: u32,
     pub height: u32,
     /// Directory holding the bundle, relative to the capture root.
@@ -108,8 +111,10 @@ fn legacy_path(assets: &[CapturedAssetInfo]) -> Option<String> {
         .map(|a| a.relative_path.clone())
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageMetadata {
+    #[serde(default)]
+    pub aborted: bool,
     /// Exposure the hardware actually delivered, in seconds, read back from
     /// the camera. On a DSLR this is the shutter-ladder step that was selected,
     /// which is not necessarily what was requested.
@@ -125,7 +130,7 @@ pub struct ImageMetadata {
     /// The camera's own shutter label ("1/125", "30"), when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shutter: Option<String>,
-    pub temperature: f64,
+    pub temperature: Option<f64>,
     /// Whether `temperature` was measured, estimated, or absent.
     pub temperature_state: String,
     /// Start of exposure, from the driver's own clock reading taken
@@ -134,7 +139,7 @@ pub struct ImageMetadata {
     pub timestamp: String,
     pub completed_at: String,
     /// Non-fatal problems the operator should see.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
 
@@ -394,9 +399,11 @@ pub async fn start_stream(
 /// nothing in the record says it happened.
 pub async fn capture(
     State(state): State<AppState>,
-    Json(params): Json<CaptureParams>,
+    Json(body): Json<serde_json::Value>,
 ) -> Result<Json<ImageData>, ApiError> {
-    perform_capture(state, params).await.map(Json)
+    perform_capture(state, recovery::parse_request(body)?)
+        .await
+        .map(Json)
 }
 
 /// Who a capture runs for, as the command gate sees it (H21).
@@ -465,24 +472,48 @@ pub(crate) async fn perform_capture_as(
     // Detach the hardware transaction from the HTTP request lifetime. If a
     // browser tab closes mid-exposure, Tokio keeps this task (and its ownership
     // gate) alive until the camera and local archive commit finish.
-    let cleanup_state = state.clone();
-    tokio::spawn(async move { perform_capture_owned(state, params, origin).await })
-        .await
-        .map_err(|error| {
-            let message = format!("Capture task failed: {error}. Camera outcome is uncertain; reconnect or restart the daemon before another exposure");
-            finish_capture_runtime(&cleanup_state, Some(message.clone()));
-            ApiError::new(
+    let capture_id = uuid::Uuid::new_v4().to_string();
+    if let Some(reply) = recovery::reserve(&state, &capture_id, &params).await? {
+        return Ok(reply);
+    }
+    // The task that records completion must also outlive the caller.
+    tokio::spawn(async move {
+        let worker = tokio::spawn(perform_capture_owned(
+            state.clone(),
+            params,
+            origin,
+            capture_id.clone(),
+        ));
+        let result = worker.await.unwrap_or_else(|error| {
+            let message = format!(
+                "Capture task failed: {error}. Camera outcome is uncertain; \
+                 reconnect or restart the daemon before another exposure"
+            );
+            tracing::error!("{message}");
+            Err(ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "capture_task_failed",
                 message,
-            )
-        })?
+            ))
+        });
+        recovery::finish(&state, &capture_id, &result).await;
+        result
+    })
+    .await
+    .map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "capture_task_failed",
+            e.to_string(),
+        )
+    })?
 }
 
 async fn perform_capture_owned(
     state: AppState,
     params: CaptureParams,
     origin: CaptureOrigin,
+    capture_id: String,
 ) -> Result<ImageData, ApiError> {
     // Serialise everything that commands the camera. Held across the whole
     // exposure — which can be minutes — so a second request cannot change the
@@ -503,7 +534,6 @@ async fn perform_capture_owned(
         ));
     }
 
-    let capture_id = uuid::Uuid::new_v4().to_string();
     let frame_id = uuid::Uuid::new_v4().to_string();
     let capture_type = params
         .capture_type
@@ -513,6 +543,7 @@ async fn perform_capture_owned(
     // Record the attempt before touching hardware, so a failure leaves a trace
     // instead of being indistinguishable from "nobody asked".
     let requested_json = serde_json::json!({
+        "client_request_id": params.client_request_id,
         "exposure": params.exposure,
         "gain": params.gain,
         "offset": params.offset,
@@ -573,7 +604,9 @@ async fn perform_capture_owned(
     let runtime_now = {
         let mut runtime = state.camera_runtime.write().unwrap();
         runtime.activity = CameraActivity::Exposing;
+        runtime.bulb = Default::default();
         runtime.operation_id = Some(capture_id.clone());
+        runtime.client_request_id = params.client_request_id.clone();
         runtime.exposure_started_at = Some(chrono::Utc::now());
         runtime.exposure_duration_s = Some(params.exposure);
         runtime.last_error = None;
@@ -802,6 +835,8 @@ fn finish_capture_runtime(state: &AppState, error: Option<String>) {
         CameraActivity::Idle
     };
     runtime.operation_id = None;
+    runtime.client_request_id = None;
+    runtime.bulb = Default::default();
     runtime.exposure_started_at = None;
     runtime.exposure_duration_s = None;
     runtime.last_error = error;
@@ -812,7 +847,6 @@ fn mark_capture_processing(state: &AppState) {
     if runtime.activity == CameraActivity::Exposing {
         runtime.activity = CameraActivity::Processing;
         runtime.exposure_started_at = None;
-        runtime.exposure_duration_s = None;
     }
 }
 
@@ -965,12 +999,13 @@ async fn run_capture(
     // through the return of the still (exposure and download).
     link.hooks
         .exposure_started(AcquisitionPath::Still, params.exposure, None);
+    let signal = state.camera_runtime.read().unwrap().bulb.clone();
     let still = tokio::task::spawn_blocking(move || {
         let cam_lock = camera_arc.lock().unwrap();
         let camera = cam_lock
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Camera disconnected before the exposure started"))?;
-        camera.capture_still(exposure, sensitivity)
+        camera.capture_still(exposure, sensitivity, &signal)
     })
     .await;
     link.hooks.exposure_ended();
@@ -996,7 +1031,8 @@ async fn run_capture(
             )
         })?;
 
-    let (capture, handle) = native;
+    let (mut capture, handle) = native;
+    let aborted = state.camera_runtime.read().unwrap().bulb.aborted();
     mark_capture_processing(state);
     let retention = RetentionDecision::retaining(true);
     if capture.bundle["event_complete"] != true
@@ -1007,6 +1043,16 @@ async fn run_capture(
         runtime.last_error = Some(format!("Capture {capture_id} did not establish event completion; reconnect before another exposure"));
     }
     if capture.assets.is_empty() {
+        if capture.shutter_label.eq_ignore_ascii_case("bulb") {
+            return Err(CaptureError::new(
+                StatusCode::BAD_GATEWAY,
+                format!(
+                    "Bulb capture {capture_id} produced no files. Shutter closure is unconfirmed. \
+                     Switch the camera off and reconnect. Native outcome: {}",
+                    capture.bundle
+                ),
+            ));
+        }
         return Err(CaptureError::new(StatusCode::BAD_GATEWAY, format!(
             "Capture {capture_id} produced no recoverable bytes; camera files were not deleted. Native outcome: {}",
             capture.bundle,
@@ -1015,7 +1061,12 @@ async fn run_capture(
 
     let exposure_error_stops =
         crate::hardware::dslr_controls::stops_from(params.exposure, capture.applied_exposure_s);
-    if exposure_error_stops.is_finite() && exposure_error_stops.abs() >= 0.25 {
+    if aborted {
+        warnings.push(format!(
+            "Exposure ended early by Abort after {:.2} s of {} s.",
+            capture.applied_exposure_s, params.exposure
+        ));
+    } else if exposure_error_stops.is_finite() && exposure_error_stops.abs() >= 0.25 {
         warnings.push(format!(
             "Camera delivered {:.4}s for a {:.4}s request ({:+.2} stops)",
             capture.applied_exposure_s, params.exposure, exposure_error_stops
@@ -1111,27 +1162,39 @@ async fn run_capture(
             .iter()
             .position(|asset| std::ptr::eq(asset, primary))
             .unwrap();
-        match crate::fits::fits_from_source(
-            &primary.bytes,
-            &primary.extension,
-            &crate::fits::FitsMeta {
-                exposure_s: capture.applied_exposure_s,
-                gain: capture.applied_sensitivity.max(0.0) as u32,
-                temperature_c: temperature.unwrap_or(f64::NAN),
-                binning: params.binning.unwrap_or(1),
-                instrument: camera_name.clone(),
-                date_obs: unix_to_rfc3339(capture.started_at),
-                iso: (capture.applied_sensitivity > 0.0).then_some(capture.applied_sensitivity),
-                shutter_label: (!capture.shutter_label.is_empty())
-                    .then(|| capture.shutter_label.clone()),
-                source_file: Some(format!("image-{primary_index}.{}", primary.extension)),
-                // Filled in by the decoder, which is the only thing that knows
-                // the body's black and saturation levels.
-                calibration: None,
-            },
-            &recorded.cards,
-        ) {
-            Ok(Some(fits)) => {
+        let meta = crate::fits::FitsMeta {
+            exposure_s: capture.applied_exposure_s,
+            gain: capture.applied_sensitivity.max(0.0) as u32,
+            temperature_c: temperature.unwrap_or(f64::NAN),
+            binning: params.binning.unwrap_or(1),
+            instrument: camera_name.clone(),
+            date_obs: unix_to_rfc3339(capture.started_at),
+            iso: (capture.applied_sensitivity > 0.0).then_some(capture.applied_sensitivity),
+            shutter_label: (!capture.shutter_label.is_empty())
+                .then(|| capture.shutter_label.clone()),
+            source_file: Some(format!("image-{primary_index}.{}", primary.extension)),
+            // Filled in by the decoder, which is the only thing that knows
+            // the body's black and saturation levels.
+            calibration: None,
+        };
+        let cards = recorded.cards.clone();
+        let extension = primary.extension.clone();
+        // The archival copy already belongs to PendingAsset. Move the native
+        // buffer into the decoder instead of making a third RAW-sized copy.
+        let bytes = std::mem::take(&mut capture.assets[primary_index].bytes);
+        let primary = &capture.assets[primary_index];
+        let started = Instant::now();
+        let derived = tokio::task::spawn_blocking(move || {
+            crate::fits::fits_from_source(&bytes, &extension, &meta, &cards)
+        })
+        .await;
+        tracing::info!(
+            "Capture {capture_id}: derivation took {:?}",
+            started.elapsed()
+        );
+        match derived {
+            Err(e) => warnings.push(format!("FITS worker failed ({e}); native file preserved")),
+            Ok(Ok(Some(fits))) => {
                 width = fits.width;
                 height = fits.height;
                 if let Some(reason) = fits.analysis_pending_reason.as_ref() {
@@ -1198,14 +1261,14 @@ async fn run_capture(
                 );
                 assets.extend(fits.analysis_assets);
             }
-            Ok(None) => {
+            Ok(Ok(None)) => {
                 warnings.push(format!(
                     "No FITS derived: .{} needs a decoder this build does not have. \
                      The native file is preserved and can be converted later.",
                     primary.extension
                 ));
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 warnings.push(format!(
                     "FITS derivation failed ({e}); native file preserved"
                 ));
@@ -1239,6 +1302,7 @@ async fn run_capture(
         acquisition: serde_json::json!({
             "shutter_label": capture.shutter_label,
             "iso_label": capture.iso_label,
+            "aborted": aborted,
             "measured_duration_s": capture.exposure_duration_s(),
             "asset_count": capture.assets.len(),
             "retention": retention,
@@ -1287,10 +1351,11 @@ async fn run_capture(
     let legacy = legacy_path(&asset_infos);
 
     Ok(ImageData {
+        client_request_id: params.client_request_id.clone(),
         capture_id: committed.capture_id,
         id: committed.frame_id,
         session_id: committed.session_id,
-        status: committed.status,
+        status: committed.status.into(),
         width,
         height,
         relative_dir: committed.relative_dir,
@@ -1298,6 +1363,7 @@ async fn run_capture(
         path: legacy,
         retention,
         metadata: ImageMetadata {
+            aborted,
             exposure: capture.applied_exposure_s,
             requested_exposure: params.exposure,
             exposure_error_stops: if exposure_error_stops.is_finite() {
@@ -1308,7 +1374,7 @@ async fn run_capture(
             gain: capture.applied_sensitivity.max(0.0) as u32,
             iso: (capture.applied_sensitivity > 0.0).then_some(capture.applied_sensitivity),
             shutter: (!capture.shutter_label.is_empty()).then(|| capture.shutter_label.clone()),
-            temperature: temperature.unwrap_or(f64::NAN),
+            temperature,
             temperature_state: temperature_state_name(temperature_state).to_string(),
             timestamp: unix_to_rfc3339(capture.started_at),
             completed_at: unix_to_rfc3339(capture.completed_at),
@@ -1654,10 +1720,11 @@ async fn capture_from_stream(
     let legacy = legacy_path(&asset_infos);
 
     Ok(ImageData {
+        client_request_id: params.client_request_id.clone(),
         capture_id: committed.capture_id,
         id: committed.frame_id,
         session_id: committed.session_id,
-        status: committed.status,
+        status: committed.status.into(),
         width: frame.width as u32,
         height: frame.height as u32,
         relative_dir: committed.relative_dir,
@@ -1665,13 +1732,14 @@ async fn capture_from_stream(
         path: legacy,
         retention: RetentionDecision::retaining(frame.source.is_some()),
         metadata: ImageMetadata {
+            aborted: false,
             exposure: actual_exposure_s,
             requested_exposure: params.exposure,
             exposure_error_stops: 0.0,
             gain: applied_gain.value.max(0.0) as u32,
             iso: applied_gain.label.as_ref().map(|_| applied_gain.value),
             shutter: applied_exposure.label,
-            temperature: temperature.unwrap_or(f64::NAN),
+            temperature,
             temperature_state: temperature_state_name(temperature_state).to_string(),
             timestamp: unix_to_rfc3339(frame.unix_timestamp),
             completed_at: unix_to_rfc3339(completed_at),
@@ -2045,11 +2113,56 @@ fn apply_gain(
     })
 }
 
-/// Stop the preview/acquisition stream.
-///
-/// This is intentionally not advertised as exposure abort: the current bridge
-/// cannot interrupt a blocking DSLR exposure. A future `abort_exposure` route
-/// will only be exposed when a driver reports that capability truthfully.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AbortExposure {
+    capture_id: Option<String>,
+}
+
+pub fn abort_exposure_value(
+    state: &AppState,
+    request: AbortExposure,
+) -> Result<serde_json::Value, ApiError> {
+    // The capture owns the acquisition and camera locks; never wait on either.
+    let runtime = state.camera_runtime.read().unwrap();
+    if runtime.activity != CameraActivity::Exposing
+        || (request.capture_id.is_some() && request.capture_id != runtime.operation_id)
+    {
+        return Ok(serde_json::json!({"status":"not_exposing"}));
+    }
+    if runtime.bulb.request() {
+        return Ok(serde_json::json!({"status":"aborting","capture_id":runtime.operation_id}));
+    }
+    if runtime.bulb.closed() {
+        return Ok(serde_json::json!({"status":"not_exposing"}));
+    }
+    Err(ApiError::new(
+        StatusCode::CONFLICT,
+        "exposure_abort_unsupported",
+        "Only an open bulb exposure can be cut short. A timed shutter must finish.",
+    ))
+}
+
+pub async fn abort_exposure(
+    State(state): State<AppState>,
+    body: axum::body::Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    // Never silently discard a supplied target when Content-Type is missing.
+    let request = if body.is_empty() {
+        AbortExposure::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_exposure_abort",
+                e.to_string(),
+            )
+        })?
+    };
+    abort_exposure_value(&state, request).map(Json)
+}
+
+/// Stop the preview stream. This is separate from bulb release.
 pub(crate) async fn stop_stream_control(state: &AppState) -> Result<serde_json::Value, ApiError> {
     let _acquisition = state.acquisition.try_lock().map_err(|_| {
         let activity = state.camera_runtime.read().unwrap().activity;
@@ -2057,7 +2170,7 @@ pub(crate) async fn stop_stream_control(state: &AppState) -> Result<serde_json::
             ApiError::new(
                 StatusCode::CONFLICT,
                 "exposure_abort_unsupported",
-                "This camera backend cannot interrupt the active exposure; wait for it to finish",
+                "Live view cannot be stopped during an exposure; wait for the capture to finish",
             )
         } else {
             ApiError::new(
@@ -2665,7 +2778,7 @@ pub async fn get_camera_descriptor(
     })?;
     let connection_before = state.camera_runtime.read().unwrap().connection_id.clone();
 
-    let (formats, controls, supports_still) = {
+    let (formats, controls, supports_still, supports_exposure_abort) = {
         let cam_lock = state.camera.lock().unwrap();
         match cam_lock.as_ref() {
             Some(camera) => {
@@ -2673,9 +2786,14 @@ pub async fn get_camera_descriptor(
                     ApiError::hardware(format!("Could not read camera formats: {e}"))
                 })?;
                 let controls = read_parameters(camera)?;
-                (formats, controls, camera.supports_still_capture())
+                (
+                    formats,
+                    controls,
+                    camera.supports_still_capture(),
+                    camera.supports_bulb(),
+                )
             }
-            None => (Vec::new(), Vec::new(), false),
+            None => (Vec::new(), Vec::new(), false, false),
         }
     };
     update_runtime_telemetry(&state, &controls);
@@ -2714,7 +2832,7 @@ pub async fn get_camera_descriptor(
         capabilities: CameraCapabilityInfo {
             supports_stream: !formats.is_empty(),
             supports_dedicated_still: supports_still,
-            supports_exposure_abort: false,
+            supports_exposure_abort,
             supports_cooling: control_present("cooler_on") || control_present("cooler_target"),
             supports_temperature: control_present("temperature"),
             supports_hardware_binning,
@@ -2893,6 +3011,7 @@ pub(crate) fn option_type_name(t: OlsCamOptionType) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn native_capture_error_requires_reconnect_without_inventing_idle_state() {
@@ -3163,6 +3282,79 @@ mod tests {
             None,
         );
         (directory, state)
+    }
+
+    #[tokio::test]
+    async fn capture_recovery_reserves_before_acquisition_and_allows_failed_retries() {
+        let (directory, state) = equipment_test_state().await;
+        for id in [
+            json!(null),
+            json!(4),
+            json!(""),
+            json!("bad id"),
+            json!("a".repeat(65)),
+        ] {
+            let err =
+                recovery::parse_request(json!({"exposure":1,"client_request_id":id})).unwrap_err();
+            assert_eq!(err.code, "invalid_client_request_id");
+        }
+        let params =
+            recovery::parse_request(json!({"exposure":1,"client_request_id":"A-b_3"})).unwrap();
+        assert!(recovery::reserve(&state, "one", &params)
+            .await
+            .unwrap()
+            .is_none());
+        let err = recovery::reserve(&state, "two", &params).await.unwrap_err();
+        assert_eq!(err.code, "capture_duplicate_request");
+        assert_eq!(err.capture_id.as_deref(), Some("one"));
+        let query = || serde_json::from_value(json!({"client_request_id":"A-b_3"})).unwrap();
+        assert_eq!(
+            recovery::lookup_value(&state, query()).await.unwrap()["status"],
+            "queued"
+        );
+        recovery::finish(&state, "one", &Err(err)).await;
+        assert_eq!(
+            recovery::lookup_value(&state, query()).await.unwrap()["status"],
+            "failed"
+        );
+        assert!(recovery::reserve(&state, "two", &params)
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            recovery::lookup_value(&state, query()).await.unwrap()["capture_id"],
+            "two"
+        );
+        drop(state);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn timed_abort_is_refused_without_waiting_for_the_camera() {
+        let (directory, state) = equipment_test_state().await;
+        let gate = state.acquisition.lock().await;
+        assert_eq!(
+            abort_exposure_value(&state, AbortExposure::default()).unwrap()["status"],
+            "not_exposing"
+        );
+        {
+            let mut runtime = state.camera_runtime.write().unwrap();
+            runtime.activity = CameraActivity::Exposing;
+            runtime.operation_id = Some("current".into());
+        }
+        let wrong = AbortExposure {
+            capture_id: Some("stale".into()),
+        };
+        assert_eq!(
+            abort_exposure_value(&state, wrong).unwrap()["status"],
+            "not_exposing"
+        );
+        let err = abort_exposure_value(&state, AbortExposure::default()).unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.code, "exposure_abort_unsupported");
+        drop(gate);
+        drop(state);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     /// H6: what the camera path reads from the sensor becomes the hub's

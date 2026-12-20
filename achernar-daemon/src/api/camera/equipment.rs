@@ -431,6 +431,7 @@ pub(crate) struct CaptureHooks {
     connection: Option<String>,
     driver_id: Option<String>,
     capture_id: String,
+    client_request_id: Option<String>,
     frame_id: String,
     exposing: Option<BusyGuard>,
     stream_generation: Option<u64>,
@@ -448,6 +449,7 @@ impl CaptureHooks {
             connection: runtime.connection_id.clone(),
             driver_id: runtime.driver_id.clone(),
             capture_id: capture_id.to_string(),
+            client_request_id: runtime.client_request_id.clone(),
             frame_id: frame_id.to_string(),
             exposing: None,
             stream_generation: None,
@@ -475,6 +477,7 @@ impl CaptureHooks {
             self.exposing = Some(self.hub.busy_flags().claim(BusyFlag::Exposing));
         }
         let exposure = ExposureRef {
+            client_request_id: self.client_request_id.clone(),
             started_at: Some(self.hub.clock().now_utc()),
             duration_s: Some(duration_s).filter(|d| d.is_finite()),
             frame_id: Some(self.frame_id.clone()),
@@ -500,6 +503,7 @@ impl CaptureHooks {
     /// ended but no frame was committed.
     pub fn exposure_completed(&self, frame_id: Option<&str>, interval: &ExposureInterval) {
         let exposure = ExposureRef {
+            client_request_id: self.client_request_id.clone(),
             started_at: Some(interval.start),
             duration_s: Some(interval.exposure_s),
             frame_id: frame_id.map(str::to_string),

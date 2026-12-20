@@ -53,6 +53,11 @@ export interface RunOptions {
    * direct result; throw `NotSentError` for a refusal before sending.
    */
   send?: () => Promise<RelayCommandResult>;
+  /** Poll a correlated result when the initial reply is lost. Never repeat the command. */
+  recovery?: {
+    windowMs: number;
+    lookup(): Promise<{ result: Record<string, unknown> } | { error: string; code: string | null } | null>;
+  };
   /** `camera.set_parameter`: the control as the page knew it (kind, step, choices). */
   control?: CamParam | null;
   /** `camera.set_parameter`: re-read the controls after the reply (readback). */
@@ -222,6 +227,35 @@ export function createRunner(deps: RunnerDeps): Runner {
     });
   }
 
+  async function recover(id: string, recovery: NonNullable<RunOptions["recovery"]>, deadline: number) {
+    const dispatch = deps.store.getState().dispatch;
+    while (deps.now() < deadline && getRecord(id)?.watchUntil === deadline) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(2000, deadline - deps.now())));
+      if (deps.now() >= deadline || getRecord(id)?.watchUntil !== deadline) break;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const reply = await Promise.race([
+          recovery.lookup(),
+          new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadline - deps.now()); }),
+        ]);
+        if (!reply || deps.now() > deadline) continue;
+        if ("result" in reply) {
+          dispatch(id, { type: "late-verified", result: reply.result });
+        } else {
+          dispatch(id, { type: "late-failed", error: {
+            message: reply.error, code: reply.code, plain: null, status: null, transport: deps.transport(),
+          } });
+        }
+        return;
+      } catch {
+        // A lost lookup or a request still in transit says nothing about the exposure.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    dispatch(id, { type: "watch-ended" });
+  }
+
   function run(actionId: string, options: RunOptions = {}): RunHandle {
     const def = deps.registry.hardware(actionId);
     if (!def) throw new Error(`runAction: "${actionId}" is not a hardware action.`);
@@ -257,7 +291,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       const outcome = await sendOnce(def, payload, options);
       stopProgress?.();
       const classification: Classification = classify(outcome, { action: def.id });
-      deps.store.getState().dispatch(id, { type: "outcome", classification });
+      deps.store.getState().dispatch(id, { type: "outcome", classification, recoveryMs: options.recovery?.windowMs });
 
       if (classification.state === "rejected" && classification.error.code === "camera_reconnect_required") {
         const snapshot = deps.status();
@@ -270,7 +304,8 @@ export function createRunner(deps: RunnerDeps): Runner {
         await watch(id, def, payload, options, baseline, record.respondedAt ?? deps.now(), false);
       } else if (record?.state === "indeterminate" && record.watchUntil !== null) {
         deps.refetch();
-        await watch(id, def, payload, options, baseline, record.respondedAt ?? deps.now(), true);
+        if (options.recovery) await recover(id, options.recovery, record.watchUntil);
+        else await watch(id, def, payload, options, baseline, record.respondedAt ?? deps.now(), true);
       }
       return getRecord(id) ?? record!;
     })();

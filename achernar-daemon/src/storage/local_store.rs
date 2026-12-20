@@ -173,6 +173,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "equipment_layer",
         include_str!("../../migrations/009_equipment_layer.sql"),
     ),
+    (
+        10,
+        "capture_recovery",
+        include_str!("../../migrations/010_capture_recovery.sql"),
+    ),
 ];
 
 /// True for errors that mean "this statement's effect is already present".
@@ -357,7 +362,7 @@ mod equipment_migration_tests {
                 .await
                 .unwrap();
         let versions: Vec<i64> = versions.into_iter().map(|(v,)| v).collect();
-        assert_eq!(versions, (1..=9).collect::<Vec<i64>>());
+        assert_eq!(versions, (1..=10).collect::<Vec<i64>>());
     }
 
     #[tokio::test]

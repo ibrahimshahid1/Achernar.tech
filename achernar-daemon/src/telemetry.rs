@@ -28,6 +28,9 @@ pub fn equipment_status(state: &AppState) -> Value {
             json!({"connected":true, "connection_id":runtime.connection_id, "name":runtime.camera_name,
                 "driver_id":runtime.driver_id,"device_index":runtime.device_index,"status":runtime.activity,
                 "temperature":runtime.temperature_c,"cooling":runtime.cooler_on,
+                "capture_actions":["camera.capture_result","camera.abort_exposure"],
+                "exposure_abortable":runtime.activity==crate::state::CameraActivity::Exposing && runtime.bulb.open(),
+                "exposure_s":runtime.exposure_duration_s, "operation_id":runtime.operation_id,
                 "exposing":runtime.activity==crate::state::CameraActivity::Exposing,
                 "streaming":runtime.streaming,"progress":runtime.exposure_progress(chrono::Utc::now()),
                 "last_error":runtime.last_error,"latest_frame":frame_info})

@@ -27,7 +27,7 @@ dedicated still capture (currently the DSLR/mirrorless path)
 
 The daemon owns one camera at a time. Discovery, connect, disconnect, stream start/stop, parameter writes, autofocus, descriptor/control/format SDK reads, and the whole capture operation share one asynchronous acquisition domain. A capture holds ownership until hardware acquisition and persistence finish, so another command cannot change settings mid-exposure. Status, snapshot, and preview remain non-blocking reads of cached/owned frame state.
 
-The stream itself continues after `start` releases the mutex. Parameter writes, connect, disconnect, and stream start queue behind the current operation. Stream stop uses a non-waiting lock: during an exposure it returns a typed `409 exposure_abort_unsupported`, and during another exclusive operation it returns `409 camera_busy`. Phase 1 has no true exposure cancellation.
+The stream itself continues after `start` releases the mutex. Parameter writes, connect, disconnect, and stream start queue behind the current operation. Stream stop uses a non-waiting lock: during an exposure it returns a typed `409 exposure_abort_unsupported`, and during another exclusive operation it returns `409 camera_busy`. Use the separate bulb release endpoint for an open bulb exposure.
 
 ## HTTP and WebSocket surface
 
@@ -50,7 +50,9 @@ The default HTTP prefix is `/api/v1`. The daemon also exposes telemetry at `/ws/
 | `GET` + upgrade | `/api/v1/camera/stream` | Binary WebSocket live view. It does not start the hardware stream. |
 | `POST` | `/api/v1/camera/snapshot` | Returns the latest previewable frame as base64 JPEG. |
 | `GET` | `/api/v1/camera/stream/mjpeg` | Placeholder text only; this is not a multipart MJPEG endpoint. |
-| `POST` | `/api/v1/camera/capture` | Takes and commits one physical exposure. |
+| `POST` | `/api/v1/camera/capture` | Takes and commits one physical exposure, or replays a matching result. |
+| `GET` | `/api/v1/camera/captures` | Look up one capture by `client_request_id` or `capture_id`. |
+| `POST` | `/api/v1/camera/exposure/abort` | Release an open bulb shutter and save the shorter frame. |
 | `GET` + upgrade | `/ws/telemetry` | Text JSON telemetry every second plus `VISION_UPDATE` events. |
 
 ### Discovery and connection
@@ -114,7 +116,7 @@ type CameraDescriptor = {
   capabilities: {
     supports_stream: boolean;
     supports_dedicated_still: boolean;
-    supports_exposure_abort: false;
+    supports_exposure_abort: boolean; // some exposures only, see status
     supports_cooling: boolean;
     supports_temperature: boolean;
     supports_hardware_binning: boolean;
@@ -301,6 +303,7 @@ Request:
 
 ```ts
 type CaptureRequest = {
+  client_request_id?: string; // unique for each intended exposure
   exposure: number;         // required, seconds
   gain?: number;            // non-negative integer: gain or requested ISO
   offset?: number;          // applied through black_level and read back, or rejected
@@ -316,17 +319,32 @@ The handler requires a finite positive `exposure`. It does not yet validate that
 
 There are two acquisition paths:
 
-1. A camera with `supports_dedicated_still == true` uses its blocking still API and does not sample `latest_frame`. It preserves all camera-authored RAW/JPEG files, attempts a derived FITS without making derivation failure fatal, commits the bundle, and only then asks the camera to delete its originals.
+1. A camera with `supports_dedicated_still == true` uses its blocking still API and does not sample `latest_frame`. It preserves all camera-authored RAW/JPEG files, attempts a derived FITS without making derivation failure fatal, commits the bundle, and retains the camera originals. Internal RAM is volatile.
 2. Other sensor cameras capture from the active stream. The stream must already be running. The daemon verifies that requested binning matches the active format, disables auto exposure, applies exposure/gain/offset, reads the hardware values back, discards the first post-write completion because it may already have been in flight, and accepts only a later counter from the same stream generation. With an empty mailbox, the first observed counter establishes the baseline and the next counter is accepted. Failure to prove freshness returns `504` after `(3 * applied_exposure + 20)` seconds, clamped to 20–900 seconds.
 
 For the streamed path, continuous exposure is written in milliseconds and read back into seconds. Gain uses a continuous `gain` control when available or the nearest enumerated ISO. An offset request requires a writable `black_level` control. A binning mismatch returns `422` instead of being recorded as false metadata. A `temperature` request is attempted only when the camera exposes `cooler_target`, and rejection is a warning rather than a capture failure.
 
 Capture runs in a daemon-owned task. If the browser closes or the HTTP request is abandoned during an exposure, the camera transaction continues to completion, keeps exclusive ownership, and commits or records its failure rather than being cancelled halfway through.
 
+### Recovery after a lost reply
+
+Generate one `client_request_id` per intended capture, using 1–64 ASCII letters, digits, underscores or hyphens. Invalid IDs return `400 invalid_client_request_id`. The daemon echoes the ID on the reply and exposure events. An active duplicate returns `409 capture_duplicate_request` with its capture ID. A committed duplicate returns the original result without another trigger. A failed or refused request may be retried.
+
+Query `GET /camera/captures?client_request_id=...` or `?capture_id=...`. The reply includes both IDs, `status` (queued, exposing, processing, committed, failed), `frame_id`, `error`, `error_code` and `result`. Unavailable fields are null. Unknown IDs return `404 capture_not_found`. The last 64 completions are cached. SQLite preserves recorded attempts and committed replies across restarts. If only the commit survived, lookup still reports the frame ID and replay refuses another exposure. A pending or unknown result never authorizes an automatic retrigger.
+
+### Bulb and abort
+
+The gphoto2 path uses a timed step through the longest numeric shutter choice. Above that limit it uses bulb if the camera has a readable bulb setting and compatible EOS remote press and release controls. Otherwise it stays on the nearest timed step. Bridge ABI 7 borrows a signal for the synchronous call. On the R50, `Press Full MF` is paired with `Release` to release both stages. The host services events during the hold and measures elapsed time with a monotonic clock. This duration includes USB command latency. If shutter release repeatedly fails, switch off the body and reconnect.
+
+The `/status` camera block includes `capture_actions`, `operation_id`, `exposure_s` and `exposure_abortable`. Check the latter before calling `POST /camera/exposure/abort` with `{"capture_id":"..."}`. The ID is optional but prevents a stale command from affecting a later exposure. A mismatch or no exposure returns `not_exposing`. A timed step returns `409 exposure_abort_unsupported`. An accepted request returns `aborting` and the capture ID. Wait for the original capture result or look it up. It includes the measured exposure, the original request, an early-end warning and `metadata.aborted`.
+
+### Capture result
+
 A successful response represents a committed capture:
 
 ```ts
 type CaptureResult = {
+  client_request_id: string | null;
   capture_id: string;       // attempt ID, allocated before hardware is touched
   id: string;               // durable frame row ID
   session_id?: string;
@@ -343,6 +361,7 @@ type CaptureResult = {
   }>;
   path?: string;            // deprecated canonical-asset compatibility field
   metadata: {
+    aborted: boolean;
     exposure: number;       // applied seconds
     requested_exposure: number;
     exposure_error_stops: number;
@@ -379,7 +398,7 @@ Newer camera-control handlers use this JSON envelope:
 | `400` | `unknown_camera_control` | Unrecognized control name. |
 | `409` | `camera_stream_already_running` | Attempt to switch format without stopping. |
 | `409` | `camera_busy` | Descriptor/control/format/stop request conflicts with an exclusive operation. |
-| `409` | `exposure_abort_unsupported` | Stream stop requested during an exposure that cannot be interrupted. |
+| `409` | `exposure_abort_unsupported` | Stream stop during an exposure, or abort without an open bulb shutter. |
 | `409` | `camera_reconnect_required` | A stop failure left the native stream state uncertain. |
 | `409` | `camera_control_read_only` | Write to read-only control. |
 | `412` | `camera_not_connected` | Operation requires a connected camera. |
@@ -393,13 +412,13 @@ Connect, disconnect, descriptor, capture, format, control, and stream lifecycle 
 
 ## Relay parity
 
-The daemon cloud relay recognizes `drivers.capabilities`, `equipment.status`, `equipment.connect`, `equipment.disconnect`, `camera.descriptor`, `camera.parameters`, `camera.formats`, `camera.set_parameter`, `camera.start_stream`, `camera.stop_stream`/`camera.abort`, `camera.capture`, and `camera.snapshot`. Camera connect/disconnect, descriptor, format/control reads, start, stop, parameter writes, and capture delegate to the same implementations as direct HTTP. Relay errors remain strings rather than the direct HTTP envelope. Local bus discovery is not exposed through relay.
+The daemon cloud relay recognizes `drivers.capabilities`, `equipment.status`, `equipment.connect`, `equipment.disconnect`, `camera.descriptor`, `camera.parameters`, `camera.formats`, `camera.set_parameter`, `camera.start_stream`, `camera.stop_stream`/`camera.abort`, `camera.capture`, `camera.capture_result`, `camera.abort_exposure`, and `camera.snapshot`. Camera connect/disconnect, descriptor, format/control reads, start, stop, parameter writes, and capture delegate to the same implementations as direct HTTP. Relay errors remain strings rather than the direct HTTP envelope. Local bus discovery is not exposed through relay.
 
 ## Phase 1 limitations and frontend guidance
 
 - There is one daemon-owned camera and one active format. Phase 1 cannot own a guider and imaging camera simultaneously.
 - `hardware_id` is always `null`; key UI state by `connection_id`, not `device_index` or camera name.
-- There is no exposure abort. Camera `abort`/stream stop reports `exposure_aborted: false` and returns immediately with `409 exposure_abort_unsupported` during an exposure.
+- Camera `abort`/stream stop reports `exposure_aborted: false` and returns immediately with `409 exposure_abort_unsupported` during an exposure.
 - There is no filter-wheel action in this camera API. `CaptureRequest.filter` is provenance metadata only.
 - Capture-time offset is applied through `black_level`; unsupported offset is rejected. Capture-time binning is a consistency assertion against the selected hardware format—select binning/ROI through a returned format index first.
 - Prefer a format with `mode == "liveview" && previewable` for framing/focus. For sensor capture, also require `capture_supported`; a dedicated-still camera does not require an active stream for capture.

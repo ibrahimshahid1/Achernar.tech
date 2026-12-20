@@ -13,6 +13,7 @@ use axum::{
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
+    pub capture_id: Option<String>,
     pub code: &'static str,
     pub message: String,
 }
@@ -21,6 +22,7 @@ impl ApiError {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
+            capture_id: None,
             code,
             message: message.into(),
         }
@@ -41,13 +43,14 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let mut error = serde_json::json!({"code": self.code, "message": self.message});
+        if let Some(id) = self.capture_id {
+            error["capture_id"] = id.into();
+        }
         (
             self.status,
             Json(serde_json::json!({
-                "error": {
-                    "code": self.code,
-                    "message": self.message,
-                }
+                "error": error
             })),
         )
             .into_response()

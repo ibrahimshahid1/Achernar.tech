@@ -45,6 +45,9 @@ describe("classify: the plan 4.5 response table, one row each", () => {
     // Row 1: Direct 2xx; relay 200 ok:true → Accepted
     ["direct 200", direct(200, { status: "streaming", format: "MJPEG" }), { state: "accepted", payload: { status: "streaming", format: "MJPEG" } }],
     ["direct 2xx with an empty body", direct(204, null), { state: "accepted", payload: null }],
+    ["duplicate via fallback", relay(409, { ...fallback("Accepted"), error_code: "capture_duplicate_request" }), { state: "indeterminate", reason: "outcome-unknown" }],
+    ["duplicate via tunnel", relay(502, tunnel(false, { error: "capture_duplicate_request: Accepted" })), { state: "indeterminate", reason: "outcome-unknown" }],
+    ["invalid capture id", direct(400, { error: { code: "invalid_client_request_id", message: "Invalid id" } }), { state: "rejected", code: "invalid_client_request_id" }],
     ["relay 200 ok:true", relay(200, tunnel(true, { payload: { status: "ok", value: 800 } })), { state: "accepted", payload: { status: "ok", value: 800 } }],
     ["relay fallback 200 ok:true", relay(200, { type: "COMMAND_RESULT", ok: true, pending: false, payload: { status: "connected" } }), { state: "accepted", payload: { status: "connected" } }],
 
@@ -243,7 +246,7 @@ describe("builders from what api/achernar.ts hands a caller", () => {
 describe("daemon error text (rule 6)", () => {
   it.each([
     ["camera_busy", "Camera busy with another operation"],
-    ["exposure_abort_unsupported", "This camera cannot interrupt an exposure"],
+    ["exposure_abort_unsupported", "Only an open bulb exposure can be interrupted"],
     ["camera_reconnect_required", "Stream state uncertain: reconnect the camera"],
     ["camera_not_connected", "Camera not connected"],
     ["mount_not_connected", "Mount not connected"],

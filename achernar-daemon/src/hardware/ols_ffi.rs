@@ -180,7 +180,7 @@ pub type OlsFrameCallback = unsafe extern "C" fn(frame: *const OlsFrame, user_da
 /// a daemon built from different revisions link fine and then read each
 /// other's structs at the wrong offsets, which shows up as corrupted frames
 /// rather than an error — so the versions are checked at startup instead.
-pub const OLS_BRIDGE_ABI_VERSION: u32 = 6;
+pub const OLS_BRIDGE_ABI_VERSION: u32 = 7;
 
 // ═══════════════════════════════════════════════════════════════════
 //  Single-Shot Still Capture
@@ -192,6 +192,8 @@ pub struct OlsStillRequest {
     pub exposure_seconds: c_double,
     /// ISO / gain. `<= 0` leaves the body's current setting alone.
     pub sensitivity: c_double,
+    pub bulb_context: *const std::ffi::c_void,
+    pub bulb_signal: Option<extern "C" fn(*const std::ffi::c_void, c_int) -> c_int>,
 }
 
 #[repr(C)]
@@ -469,6 +471,7 @@ extern "C" {
     ) -> c_int;
 
     // ─── Single-shot still capture ───
+    pub fn ols_camera_supports_bulb(cam: *mut OlsCamera, out_supported: *mut i32) -> c_int;
     pub fn ols_camera_supports_still(cam: *mut OlsCamera, out_supported: *mut i32) -> c_int;
 
     pub fn ols_camera_capture_still(

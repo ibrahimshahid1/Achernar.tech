@@ -1,8 +1,10 @@
+import { QueryClient } from "@tanstack/react-query";
+import { useSessionCaptures } from "@/lib/captures/sessionCaptures";
 import { describe, expect, it, vi } from "vitest";
 import type { CameraDescriptor, CamFormat } from "../../../api/achernar";
 import { createRecord, reduce } from "../../../lib/commands/lifecycle";
 import { NotSentError } from "../../../lib/commands/runner";
-import { bundleSend, captureGain, capturePayload, committedCapture, type CaptureTransport } from "./captureCommand";
+import { runCapture, bundleSend, captureGain, capturePayload, committedCapture, type CaptureTransport } from "./captureCommand";
 
 const sensor: CamFormat = { index: 7, format: "Mono16", width: 1280, height: 960, bin: 2, framerate: -1, mode: "liveview" };
 
@@ -20,6 +22,40 @@ function camera(dedicated: boolean, streaming = false): CameraDescriptor {
 function transport(reply = { ok: true as const, payload: { status: "committed" } }): CaptureTransport & { command: ReturnType<typeof vi.fn>; startCameraStream: ReturnType<typeof vi.fn> } {
   return { command: vi.fn().mockResolvedValue(reply), startCameraStream: vi.fn().mockResolvedValue({}) };
 }
+
+describe("correlated capture", () => {
+  it.each(["committed", "failed", "unknown"])("recovers %s without triggering twice", async (status) => {
+    vi.useFakeTimers();
+    try {
+      const t = transport();
+      t.command.mockRejectedValueOnce(new TypeError("lost reply")).mockImplementation(async (_, payload) => ({
+        ok: true, payload: {
+          ...payload, status, capture_id: "attempt", frame_id: "frame", error: "Camera failed",
+          result: { ...payload, status, id: "frame", capture_id: "attempt" },
+        },
+      }));
+      const handle = runCapture({ client: new QueryClient(), descriptor: camera(true), format: undefined,
+        exposure: 1, gain: undefined, confirmed: true, recoverable: true, transport: t });
+      if (!handle.ok) throw Error(handle.reason);
+      await vi.advanceTimersByTimeAsync(status === "unknown" ? 301000 : 2000);
+      const record = await handle.done;
+      const id = t.command.mock.calls[0][1].client_request_id;
+      expect(id).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+      expect(t.command.mock.calls.slice(1).length).toBeGreaterThan(0);
+      for (const call of t.command.mock.calls.slice(1)) expect(call).toEqual(["camera.capture_result", { client_request_id: id }]);
+      expect(record.watchUntil).toBeNull();
+      if (status === "committed") {
+        expect(record.state).toBe("verified-late");
+        expect(useSessionCaptures.getState().captures[0].result.client_request_id).toBe(id);
+      } else if (status === "failed") {
+        expect(record.error?.message).toBe("Camera failed");
+        expect(record.state).toBe("rejected");
+      } else expect(record.state).toBe("indeterminate");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("bundleSend", () => {
   it("hands the runner the transport's own reply, not the unwrapped payload", async () => {

@@ -177,8 +177,20 @@ describe("django transport", () => {
         const { achernarApi } = await loadApi();
         await achernarApi.capture({ exposure: 20 });
         const body = JSON.parse(String(callFor("/equipment/command/")![1]!.body));
-        expect(body.wait_seconds).toBe(85);
+        expect(body.wait_seconds).toBe(110);
         expect(body.payload.exposure).toBe(20);
+    });
+
+    it.each([
+        ["camera.abort_exposure", 6],
+        ["camera.capture_result", undefined],
+        ["camera.capture", 1890],
+    ] as const)("sets the relay wait for %s", async (action, expected) => {
+        transport = "django";
+        const { achernarApi } = await loadApi();
+        await achernarApi.command(action, action === "camera.capture" ? { exposure: 3600 } : { capture_id: "c" });
+        const body = JSON.parse(String(callFor("/equipment/command/")![1]!.body));
+        expect(body.wait_seconds).toBe(expected);
     });
 
     it("posts {action, payload} to the relay and never reads the registry", async () => {

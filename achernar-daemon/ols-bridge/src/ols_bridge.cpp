@@ -1028,6 +1028,17 @@ struct OlsStillCapture_t {
   std::string error;
 };
 
+OlsError ols_camera_supports_bulb(OlsCamera *cam, int32_t *out_supported) {
+  if (!cam || !out_supported)
+    return set_error(OLS_ERR_INVALID, "Null argument");
+  try {
+    *out_supported = cam->camera->supports_bulb() ? 1 : 0;
+    return OLS_OK;
+  } catch (...) {
+    return set_error(OLS_ERR_IO, "Cannot read bulb controls");
+  }
+}
+
 OlsError ols_camera_supports_still(OlsCamera *cam, int32_t *out_supported) {
   if (!cam || !out_supported)
     return set_error(OLS_ERR_INVALID, "Null argument");
@@ -1049,6 +1060,8 @@ static OlsError capture_still_outcome(OlsCamera *cam, const OlsStillRequest *req
     ols::StillCaptureRequest req;
     req.exposure_seconds = request->exposure_seconds;
     req.sensitivity = request->sensitivity;
+    req.bulb_context = request->bulb_context;
+    req.bulb_signal = request->bulb_signal;
 
     ols::CamErrorCode e;
     auto result = cam->camera->capture_still(req, e);

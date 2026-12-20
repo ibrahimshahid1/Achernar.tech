@@ -313,6 +313,8 @@ fn camera_routes() -> Router<AppState> {
     Router::new()
         .route("/", get(api::camera::get_camera_descriptor))
         .route("/capture", post(api::camera::capture))
+        .route("/captures", get(api::camera::recovery::lookup))
+        .route("/exposure/abort", post(api::camera::abort_exposure))
         .route("/abort", post(api::camera::abort))
         .route("/snapshot", post(api::camera::snapshot))
         .route(

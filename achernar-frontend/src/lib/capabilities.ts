@@ -350,14 +350,9 @@ export function canStopLiveView(ctx: CapabilityContext): Capability {
   const camera = connectedCamera(ctx);
   if (!camera) return no(REASONS.noCamera);
   if (!camera.streaming) return no(REASONS.liveViewOff);
-  if (camera.exposing) {
-    // The daemon answers 409 exposure_abort_unsupported while an exposure holds the camera.
-    if (ctx.descriptor?.capabilities.supports_exposure_abort !== true) return no(REASONS.stopDuringExposure);
-  } else {
-    // Processing a capture or an autofocus sweep: 409 camera_busy.
-    const busy = cameraBusyReason(ctx, camera);
-    if (busy) return no(busy);
-  }
+  if (camera.exposing) return no(REASONS.stopDuringExposure);
+  const busy = cameraBusyReason(ctx, camera);
+  if (busy) return no(busy);
   if (isInFlight(ctx, "camera.stop_stream")) return no(REASONS.duplicate);
   return OK;
 }
@@ -514,11 +509,16 @@ export function canAbortExposure(ctx: CapabilityContext, remainingMs?: number | 
   if (ctx.transport === null) return no(REASONS.noTransport);
   if (ctx.status && ctx.camera?.connected !== true) return no(REASONS.noCamera);
   if (!ctx.descriptor) return no(REASONS.descriptorMissing);
-  if (!ctx.descriptor.capabilities.supports_exposure_abort) {
+  const camera = ctx.status?.camera;
+  const supported = ctx.descriptor.capabilities.supports_exposure_abort &&
+    (ctx.commands?.has("camera.abort_exposure") ?? camera?.capture_actions?.includes("camera.abort_exposure"));
+  if (!supported || !camera?.exposure_abortable) {
+    const reason = supported && camera?.exposing
+      ? "No open bulb shutter. Timed exposures cannot be cut short" : REASONS.unsupported;
     const ends = typeof remainingMs === "number" && Number.isFinite(remainingMs) && remainingMs > 0
       ? `. The exposure ends in about ${formatDuration(remainingMs)}.`
       : "";
-    return no(`${REASONS.unsupported}${ends}`);
+    return no(`${reason}${ends}`);
   }
   return OK;
 }

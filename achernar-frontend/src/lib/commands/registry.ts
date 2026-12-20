@@ -162,6 +162,10 @@ export const HARDWARE_ACTIONS: readonly HardwareActionDef[] = [
     verifier: "camera.stream_stopped", lateVerifiable: true, target: "camera",
   }),
   hardware({
+    id: "camera.abort_exposure", label: "Abort exposure", group: "Camera", risk: "low",
+    verifier: "camera.abort_exposure", abortClass: true, target: "camera",
+  }),
+  hardware({
     id: "camera.capture", label: "Capture frame", aliases: ["expose", "shoot"], group: "Camera", risk: "low",
     verifier: "camera.capture", target: "camera",
   }),

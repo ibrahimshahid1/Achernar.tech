@@ -22,7 +22,7 @@ const DAEMON_POST_COMMANDS: ReadonlyArray<[string, boolean]> = [
   ["equipment.discover", true], ["equipment.connect", true], ["equipment.disconnect", true],
   ["coc.configure", true], ["coc.freeze_sample", true], ["coc.save_sample", true],
   ["camera.set_parameter", true], ["camera.start_stream", true], ["camera.stop_stream", true],
-  ["camera.abort", true], ["camera.capture", true], ["camera.snapshot", true],
+  ["camera.abort", true], ["camera.abort_exposure", true], ["camera.capture", true], ["camera.snapshot", true],
   ["mount.slew", true], ["mount.sync", true], ["mount.set_tracking", true], ["mount.abort", true],
   ["mount.park", true], ["mount.unpark", true], ["mount.find_home", true], ["mount.center", true],
   ["mount.move_axis", false], ["mount.pulse_guide", false], ["mount.set_tracking_rate", true],
@@ -85,7 +85,7 @@ describe("abort class, late verification and risk (plan 4.5 rules 3, 4, 8)", () 
     const abortClass = actionRegistry.list({ abortClass: true }).map((d) => d.id).sort();
     expect(abortClass).toEqual([
       // Plan 4.5 rule 3
-      "focus.abort", "focuser.abort", "motion.stop", "mount.abort",
+      "camera.abort_exposure", "focus.abort", "focuser.abort", "motion.stop", "mount.abort",
       // D19: each reports its own outcome and is never refused
       "equipment.estop", "filter_wheel.abort", "guider.stop",
     ].sort());
@@ -132,7 +132,7 @@ describe("abort class, late verification and risk (plan 4.5 rules 3, 4, 8)", () 
   });
 
   it("never labels a control that cannot abort an exposure with a bare Abort (plan 4.4)", () => {
-    for (const def of HARDWARE_ACTIONS) expect(def.label, def.id).not.toMatch(/^Abort\b/);
+    expect(HARDWARE_ACTIONS.filter((def) => /^Abort\b/.test(def.label)).map((def) => def.id)).toEqual(["camera.abort_exposure"]);
   });
 });
 

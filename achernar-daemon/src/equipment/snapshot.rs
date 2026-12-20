@@ -789,6 +789,8 @@ pub struct DomeSnapshot {
 /// An exposure as seen by the camera hook (`CameraActivity`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ExposureRef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_request_id: Option<String>,
     pub started_at: Option<DateTime<Utc>>,
     pub duration_s: Option<f64>,
     pub frame_id: Option<String>,

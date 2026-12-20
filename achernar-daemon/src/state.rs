@@ -55,6 +55,9 @@ pub struct CameraRuntimeState {
     pub operation_id: Option<String>,
     pub exposure_started_at: Option<chrono::DateTime<chrono::Utc>>,
     pub exposure_duration_s: Option<f64>,
+    #[serde(skip)]
+    pub bulb: Arc<crate::hardware::camera::BulbSignal>,
+    pub client_request_id: Option<String>,
     pub temperature_c: Option<f64>,
     pub cooler_on: Option<bool>,
     pub last_error: Option<String>,
@@ -73,6 +76,8 @@ impl Default for CameraRuntimeState {
             operation_id: None,
             exposure_started_at: None,
             exposure_duration_s: None,
+            bulb: Arc::default(),
+            client_request_id: None,
             temperature_c: None,
             cooler_on: None,
             last_error: None,
@@ -214,6 +219,7 @@ pub struct AppState {
     /// Non-blocking identity/activity snapshot for API and telemetry clients.
     /// Never hold this lock while calling into a camera driver.
     pub camera_runtime: Arc<RwLock<CameraRuntimeState>>,
+    pub captures: Arc<tokio::sync::Mutex<crate::api::camera::recovery::Captures>>,
 
     /// Deterministic autofocus state machine
     pub focus_agent: Arc<tokio::sync::Mutex<FocusAgent>>,
@@ -398,6 +404,7 @@ impl AppState {
             camera_name: Arc::new(Mutex::new(None)),
             streaming: Arc::new(Mutex::new(false)),
             camera_runtime,
+            captures: Default::default(),
             focus_agent: Arc::new(tokio::sync::Mutex::new(FocusAgent::new())),
             focus_abort_requested: Arc::new(AtomicBool::new(false)),
             focus_drift,

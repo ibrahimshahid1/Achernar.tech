@@ -8,7 +8,7 @@
  *   body takes dedicated stills. The retention note is kept verbatim.
  * - While exposing: the hatched estimate "Exposing · est. 42 of 120 s · ends
  *   ≈ 23:44:10 (estimate)" from `/status` `camera.progress` (a wall-clock
- *   estimate); Abort exposure visible and disabled with its reason; Stop live
+ *   estimate). Abort exposure is enabled for an open bulb shutter. Stop live
  *   view disabled with its reason.
  * - Result: the latest capture of this browser session, then the session's
  *   list (up to 50). The rig's archive is not browsable from here yet.
@@ -52,7 +52,7 @@ import {
   RETENTION_POLICY_NAME,
   SESSION_FOOTNOTE,
   shortSha,
-  SHUTTER_FOLLOWS_EXPOSURE,
+  shutterNote,
   temperatureText,
   clockTime,
 } from "./captureModel";
@@ -88,7 +88,7 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
   const [since] = useState(() => Date.now());
   const gain = captureGain(descriptor?.controls);
   const dedicated = descriptor?.capabilities.supports_dedicated_still === true;
-  const setsShutter = dedicated && descriptor?.controls.some((control) => control.name === "shutter" && !control.read_only) === true;
+  const shutter = dedicated && descriptor?.controls.find((control) => control.name === "shutter" && !control.read_only);
   const driverId = ctx.status?.camera?.driver_id ?? descriptor?.driver_id ?? null;
 
   return (
@@ -104,7 +104,11 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
           showApply={false}
           onCommit={setExposure}
         />
-        {setsShutter ? <p className="text-sm text-fg-secondary">{SHUTTER_FOLLOWS_EXPOSURE}</p> : null}
+        {shutter ? (
+          <p className="text-sm text-fg-secondary">
+            {shutterNote(shutter.choices ?? [], exposure, descriptor?.capabilities.supports_exposure_abort === true)}
+          </p>
+        ) : null}
         {descriptor && !dedicated ? (
           <p className="text-sm text-fg-secondary">
             {selected.format ? `From the live-view stream: ${formatOptionLabel(selected.format, driverId)}` : "No stream format selected"}
@@ -117,7 +121,10 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
           secondary={dedicated ? DEDICATED_STILL_SECONDARY : undefined}
           payload={capturePayload(exposure, gain)}
           capability={canCapture(ctx, selected.format)}
-          run={(confirmed) => runCapture({ client, descriptor, format: selected.format, exposure, gain, confirmed })}
+          run={(confirmed) => runCapture({
+            client, descriptor, format: selected.format, exposure, gain, confirmed,
+            recoverable: ctx.commands?.has("camera.capture_result") ?? ctx.status?.camera?.capture_actions?.includes("camera.capture_result"),
+          })}
           statusSince={since}
         />
         <p role="note" aria-label="Capture retention policy" className="text-sm text-fg-secondary">
@@ -135,7 +142,7 @@ function Exposing({ ctx }: { ctx: CapabilityContext }) {
   const capture = useInFlightCommand("camera.capture", "camera");
   const camera = ctx.status?.camera;
   const asked = typeof capture?.payload.exposure === "number" ? capture.payload.exposure : null;
-  const total = asked ?? (typeof camera?.exposure_s === "number" ? camera.exposure_s : null);
+  const total = camera?.exposure_s ?? asked;
   const progress = captureProgress(ctx.status ?? null, total);
   const fraction = progress?.fraction ?? null;
   const remainingMs = fraction !== null && total !== null ? Math.max(0, (1 - Math.min(1, fraction)) * total * 1000) : null;
@@ -148,7 +155,8 @@ function Exposing({ ctx }: { ctx: CapabilityContext }) {
         <HatchedBar fraction={fraction} label={line} />
       </div>
       <CommandButton
-        action="camera.abort"
+        action="camera.abort_exposure"
+        payload={camera?.operation_id ? { capture_id: camera.operation_id } : {}}
         label="Abort exposure"
         capability={canAbortExposure(ctx, remainingMs)}
         showStatus={false}

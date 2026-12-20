@@ -167,6 +167,59 @@ class EquipmentFreshnessTests(TestCase):
         self.assertFalse(data['connected'])
 
 
+class CaptureRelayTests(APITestCase):
+    def test_capture_wait_and_pending(self):
+        route = {'method': 'POST', 'path': 'camera/capture'}
+        fallback = views.ConnectedEquipmentViewSet()._local_command_fallback
+        for wait, expected in [(None, 91), (2, 30), (600, 600), (3000, 1890)]:
+            with mock.patch.object(views, 'post_daemon', side_effect=TimeoutError) as post:
+                response = fallback('camera.capture', route, {'exposure': 1}, wait)
+                post.assert_called_once_with('camera/capture', {'exposure': 1}, timeout=expected)
+                self.assertEqual(response.status_code, 202)
+                self.assertTrue(response.data['pending'])
+
+    def test_duplicate_id_preserves_daemon_error(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+
+        error = HTTPError('http://localhost/', 409, 'Conflict', {},
+                          BytesIO(b'{"error":{"code":"capture_duplicate_request","message":"Already accepted"}}'))
+        with mock.patch.object(views, 'post_daemon', side_effect=error):
+            response = views.ConnectedEquipmentViewSet()._local_command_fallback(
+                'camera.capture', {'method': 'POST', 'path': 'camera/capture'},
+                {'client_request_id': 'one', 'exposure': 1})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data['error_code'], 'capture_duplicate_request')
+        self.assertEqual(response.data['error'], 'Already accepted')
+
+    def test_late_command_result_wins_at_deadline(self):
+        with mock.patch.object(views, 'daemon_is_live', return_value=True), \
+             mock.patch.object(views, 'get_channel_layer'), \
+             mock.patch.object(views, 'async_to_sync'), mock.patch.object(views, 'cache') as cache:
+            cache.add.return_value = False
+            cache.get.return_value = {'ok': True, 'payload': {'id': 'frame'}}
+            reply = views.send_relay_command(mock.Mock(), 'camera.capture', wait_seconds=0)
+            cache.set.assert_not_called()
+            self.assertEqual(reply['status_code'], 200)
+            self.assertEqual(reply['body']['payload']['id'], 'frame')
+
+    def test_lookup_and_abort_use_published_routes(self):
+        registry = {
+            'camera.capture_result': {'method': 'GET', 'path': 'camera/captures'},
+            'camera.abort_exposure': {'method': 'POST', 'path': 'camera/exposure/abort'},
+        }
+        with mock.patch.object(views, 'daemon_command_registry', return_value=registry), \
+             mock.patch.object(views, 'get_daemon', return_value={}) as get, \
+             mock.patch.object(views, 'post_daemon', return_value={}) as post:
+            for action in registry:
+                response = self.client.post('/api/equipment/command/', {
+                    'action': action, 'payload': {'capture_id': 'a-1'},
+                }, format='json')
+                self.assertEqual(response.status_code, 200)
+            get.assert_called_once_with('camera/captures?capture_id=a-1', timeout=5)
+            post.assert_called_once_with('camera/exposure/abort', {'capture_id': 'a-1'}, timeout=5)
+
+
 class CommandErrorTests(APITestCase):
     def setUp(self):
         views._REGISTRY_CACHE.update({'base': None, 'fetched_at': 0.0, 'commands': None})
