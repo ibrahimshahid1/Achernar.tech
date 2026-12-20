@@ -180,7 +180,7 @@ type FormatInfo = {
 
 Send the returned `index` unchanged to `stream/start`; do not reconstruct a format from dimensions. The index and generated ID are scoped to the current camera connection. Starting without an index selects `0`.
 
-`mode` is currently derived from the driver-advertised frame rate: positive values and OLS's `-1` “unknown rate” sentinel are `liveview`; zero is `still`. `previewable` is true only for `Mjpeg`, `Rgb24`, `Mono8`, and `Raw8`. `capture_supported` is true for those formats plus `Mono16` and `Raw16`. Stream start itself does not reject an unpreviewable or capture-unsupported format; the caller must use these flags for its intended operation.
+`mode` is currently derived from the driver-advertised frame rate: positive values and OLS's `-1` “unknown rate” sentinel are `liveview`; zero is `still`. `previewable` is true only for `Mjpeg`, `Rgb24`, `Mono8`, `Mono16`, and `Raw8`. `capture_supported` is true for those formats plus `Raw16`. Stream start itself does not reject an unpreviewable or capture-unsupported format; the caller must use these flags for its intended operation.
 
 Starting an already-running stream is idempotent when no new format is requested or the requested index is already active. Selecting a different format while streaming returns `409`; stop first.
 
@@ -427,7 +427,7 @@ The daemon cloud relay recognizes `drivers.capabilities`, `equipment.status`, `e
 - Treat activity and streaming as separate facts. Disable conflicting mutations optimistically, but rely on backend serialization for correctness.
 - Use `/status` or telemetry for frequent progress/status updates. Refresh the descriptor after connect, stream-format changes, and parameter writes.
 - The preview WebSocket repeats a single-slot latest frame and has no backpressure/history semantics. Revoke replaced browser object URLs and deduplicate when downstream work must run once per camera frame.
-- The MJPEG URL is not implemented, and 16-bit/raw formats are not browser-preview encoded.
+- The MJPEG URL is not implemented. For a packed Mono16 stream, the preview socket and snapshots encode a separate 8-bit grayscale JPEG using a fixed display curve, `round(255 × asinh(sample / 16) / asinh(65535 / 16))`. This keeps faint detail visible without an adaptive change of scale between frames. Analysis and capture retain the original 16-bit data. Raw16 preview remains unavailable.
 - Local discovery is explicit, sequential, limited to local buses, and skipped while connected. Network drivers require an explicit `option` supplied at connect time.
 - The daemon API has permissive CORS and no authentication layer; its default bind host is loopback. Do not expose it on an untrusted network without an authenticated boundary.
 

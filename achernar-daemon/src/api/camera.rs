@@ -2164,7 +2164,11 @@ pub async fn abort_exposure(
 
 /// Stop the preview stream. This is separate from bulb release.
 pub(crate) async fn stop_stream_control(state: &AppState) -> Result<serde_json::Value, ApiError> {
-    let _acquisition = state.acquisition.try_lock().map_err(|_| {
+    // A controls refresh can briefly own the camera just as the operator
+    // returns to the Camera tab. Wait only for a currently streaming camera
+    // and never carry a pending stop across a stream restart or reconnect.
+    let generation = state.current_camera_generation();
+    let busy = || {
         let activity = state.camera_runtime.read().unwrap().activity;
         if activity == CameraActivity::Exposing {
             ApiError::new(
@@ -2179,7 +2183,27 @@ pub(crate) async fn stop_stream_control(state: &AppState) -> Result<serde_json::
                 "Camera control is busy with another operation",
             )
         }
-    })?;
+    };
+    let _acquisition = match state.acquisition.try_lock() {
+        Ok(guard) => guard,
+        Err(_) => {
+            if state.camera_runtime.read().unwrap().activity != CameraActivity::Streaming {
+                return Err(busy());
+            }
+            let guard = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                state.acquisition.lock(),
+            )
+            .await
+            .map_err(|_| busy())?;
+            if generation != state.current_camera_generation()
+                || state.camera_runtime.read().unwrap().activity != CameraActivity::Streaming
+            {
+                return Err(busy());
+            }
+            guard
+        }
+    };
     let was_streaming = *state.streaming.lock().unwrap();
 
     let stop_error = {
@@ -2654,7 +2678,11 @@ pub struct FormatInfo {
 fn stream_type_previewable(format: OlsStreamType) -> bool {
     matches!(
         format,
-        OlsStreamType::Mjpeg | OlsStreamType::Rgb24 | OlsStreamType::Mono8 | OlsStreamType::Raw8
+        OlsStreamType::Mjpeg
+            | OlsStreamType::Rgb24
+            | OlsStreamType::Mono8
+            | OlsStreamType::Mono16
+            | OlsStreamType::Raw8
     )
 }
 
@@ -2855,8 +2883,21 @@ pub async fn get_camera_descriptor(
     }))
 }
 
+/// Fixed display transfer, linear near black and logarithmic in the highlights.
+/// Dropping the low byte would erase an entire sky field below 256 ADU.
+/// The knee (16 counts) is a display choice, independent of calibration.
+fn mono16_display(value: u16) -> u8 {
+    static LUT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        let scale = 255.0 / (u16::MAX as f64 / 16.0).asinh();
+        (0..=u16::MAX)
+            .map(|v| ((v as f64 / 16.0).asinh() * scale).round() as u8)
+            .collect()
+    })[usize::from(value)]
+}
+
 /// Encode a raw camera frame to JPEG bytes for the live-view stream.
-/// MJPEG frames pass through untouched; RGB24 and 8-bit mono are re-encoded.
+/// MJPEG passes through untouched. RGB24 and monochrome inputs become 8-bit previews.
 /// Returns `None` for formats we don't preview-encode yet (e.g. 16-bit raw).
 pub fn encode_frame_jpeg(f: &FrameData) -> Option<Vec<u8>> {
     if f.format == OlsStreamType::Mjpeg {
@@ -2869,6 +2910,22 @@ pub fn encode_frame_jpeg(f: &FrameData) -> Option<Vec<u8>> {
         }
         OlsStreamType::Mono8 | OlsStreamType::Raw8 => {
             image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(w, h, f.data.clone())?)
+        }
+        OlsStreamType::Mono16 => {
+            // OLS stream frames are packed native-endian u16. Convert only the
+            // browser copy, with fixed scale so frame brightness is comparable.
+            let pixels = usize::try_from(f.width)
+                .ok()?
+                .checked_mul(usize::try_from(f.height).ok()?)?;
+            if pixels == 0 || f.data.len() != pixels.checked_mul(2)? {
+                return None;
+            }
+            let luma = f
+                .data
+                .chunks_exact(2)
+                .map(|p| mono16_display(u16::from_ne_bytes([p[0], p[1]])))
+                .collect();
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(w, h, luma)?)
         }
         _ => return None,
     };
@@ -3442,6 +3499,69 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    #[tokio::test]
+    async fn preview_stop_waits_for_reader_but_rejects_replaced_stream() {
+        let (directory, state) = equipment_test_state().await;
+        state.camera_runtime.write().unwrap().activity = CameraActivity::Streaming;
+        let gate = state.acquisition.lock().await;
+        let (stop, _) = tokio::join!(stop_stream_control(&state), async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            drop(gate);
+        });
+        // The gate released normally, so the test reaches the absent camera.
+        assert_eq!(stop.unwrap_err().code, "camera_not_connected");
+        let gate = state.acquisition.lock().await;
+        let (stop, _) = tokio::join!(stop_stream_control(&state), async {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            state.clear_camera_observations();
+            drop(gate);
+        });
+        assert_eq!(stop.unwrap_err().code, "camera_busy");
+        state.camera_runtime.write().unwrap().activity = CameraActivity::Exposing;
+        let _gate = state.acquisition.lock().await;
+        assert_eq!(
+            stop_stream_control(&state).await.unwrap_err().code,
+            "exposure_abort_unsupported"
+        );
+        drop(_gate);
+        drop(state);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn mono16_preview_preserves_source_and_rejects_bad_geometry() {
+        let bytes: Vec<_> = [0_u16, 12, 0xffff]
+            .into_iter()
+            .flat_map(|level| std::iter::repeat(level).take(64))
+            .flat_map(u16::to_ne_bytes)
+            .collect();
+        let mut frame = FrameData {
+            stream_generation: 1,
+            format: OlsStreamType::Mono16,
+            bayer: crate::hardware::ols_ffi::OlsBayerType::Na,
+            frame_counter: 1,
+            unix_timestamp: 1.0,
+            width: 8,
+            height: 24,
+            data: bytes.clone(),
+            source: None,
+            saturation_adu: None,
+            sensor_descriptor: None,
+        };
+        let preview = image::load_from_memory(&encode_frame_jpeg(&frame).unwrap())
+            .unwrap()
+            .to_luma8();
+        assert_eq!(preview.dimensions(), (8, 24));
+        for (y, expected) in [(4, 0), (12, 20), (20, 255)] {
+            assert!(preview.get_pixel(4, y)[0].abs_diff(expected) <= 2);
+        }
+        assert_eq!(frame.data, bytes);
+        frame.data.pop();
+        assert!(encode_frame_jpeg(&frame).is_none());
+        frame.width = -1;
+        assert!(encode_frame_jpeg(&frame).is_none());
+    }
+
     #[test]
     fn phase1_camera_format_info_reports_preview_capture_and_mode_truthfully() {
         struct Case {
@@ -3470,7 +3590,7 @@ mod tests {
             Case {
                 format: OlsStreamType::Mono16,
                 framerate: 0.0,
-                previewable: false,
+                previewable: true,
                 capture_supported: true,
                 mode: "still",
             },
