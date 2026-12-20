@@ -49,7 +49,7 @@ export const SHELL_ROUTES: RouteObject[] = [
       { path: "observe", element: <WorkspaceRoute key="observe" name="Observe"><ObservePage mode="live" /></WorkspaceRoute> },
       { path: "observe/focus", element: <WorkspaceRoute key="observe" name="Observe"><ObservePage mode="focus" /></WorkspaceRoute> },
       { path: "overview", element: <WorkspaceRoute key="overview" name="Overview"><NotYetMigrated id="overview" /></WorkspaceRoute> },
-      { path: "equipment", element: <WorkspaceRoute key="equipment" name="Equipment"><NotYetMigrated id="equipment" /></WorkspaceRoute> },
+      { path: "equipment", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
       { path: "equipment/:kind", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
       { path: "intelligence/*", element: <WorkspaceRoute key="intelligence" name="Intelligence"><NotYetMigrated id="intelligence" /></WorkspaceRoute> },
       { path: "diagnostics/*", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><NotYetMigrated id="diagnostics" /></WorkspaceRoute> },

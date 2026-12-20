@@ -64,6 +64,8 @@ export interface CommandButtonProps {
   /** Finished records created before this time are not shown. Defaults to when the button mounted. */
   statusSince?: number;
   showStatus?: boolean;
+  /** Consequence to acknowledge before sending a high-risk action. */
+  confirmation?: string;
   onSettled?: (record: CommandRecord) => void;
   variant?: ComponentProps<typeof Button>["variant"];
   size?: ComponentProps<typeof Button>["size"];
@@ -104,7 +106,9 @@ export function CommandButton(props: CommandButtonProps) {
   let availability: Capability = capability ?? { ok: true };
   if (availability.ok && !abortClass && inFlight) availability = { ok: false, reason: REASONS.duplicate };
 
+  const [review, setReview] = useState(false);
   const fire = (confirmed: boolean) => {
+    if (!availability.ok) return;
     setNotice(null);
     const handle = run ? run(confirmed) : runAction(action, { ...getOptions?.(), payload, confirmed });
     if (handle.ok) {
@@ -120,7 +124,7 @@ export function CommandButton(props: CommandButtonProps) {
     <div data-slot="command-button" data-action={action} className={cn("flex min-w-0 flex-col gap-1", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <CapabilityGate requires={availability}>
-          <Button type="button" variant={variant} size={size} onClick={() => fire(false)}>
+          <Button type="button" variant={variant} size={size} onClick={() => props.confirmation ? setReview(true) : fire(false)}>
             {label}
           </Button>
         </CapabilityGate>
@@ -128,6 +132,23 @@ export function CommandButton(props: CommandButtonProps) {
       </div>
       {notice ? <p className="text-xs text-fg-tertiary">{notice}</p> : null}
       {showStatus && record ? <CommandStatusChip record={record} actionLabel={def?.label} /> : null}
+      {props.confirmation && (
+        <AlertDialog open={review} onOpenChange={setReview}>
+          <AlertDialogContent tabIndex={-1} onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+          }}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{label}?</AlertDialogTitle>
+              <AlertDialogDescription>{props.confirmation}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction disabled={!availability.ok} onClick={() => fire(false)}>{label}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       <ConfirmResendDialog
         open={confirmId !== null}
         label={label}

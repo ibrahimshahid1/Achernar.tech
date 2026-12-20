@@ -263,7 +263,7 @@ export function useDriverCapabilities(): DriverCapabilityReport | null {
   const query = useQuery({
     queryKey: ["drivers", usesDjangoRelay() ? "relay" : "direct"],
     queryFn: () => achernarApi.getDriverCapabilities(),
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
     retry: 1,
     refetchOnWindowFocus: false,
   });

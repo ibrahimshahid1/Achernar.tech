@@ -270,7 +270,7 @@ export function linkReason(ctx: Pick<CapabilityContext, "linkStale">): string {
 }
 
 /** Transport, link, interlock and registry: everything before the device's own state. */
-function commandGate(ctx: CapabilityContext, action: string): Capability {
+export function commandGate(ctx: CapabilityContext, action: string): Capability {
   if (ctx.transport === null) return no(REASONS.noTransport);
   if (!ctx.linkLive) return no(linkReason(ctx));
   if (!ctx.preferences.controlEnabled) return no(REASONS.viewOnly);

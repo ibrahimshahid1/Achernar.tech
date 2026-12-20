@@ -4,10 +4,10 @@
  */
 
 import { lazy, type ReactNode } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { WorkspaceBoundary } from "@/components/instrument";
 import { usePrefs } from "@/lib/theme/prefs";
-import { NotYetMigrated } from "./WorkspacePanes";
+
 import { resolveHome } from "./workspaces";
 
 /** Observe (the other M4 workstream): mode "live" at /observe, "focus" at /observe/focus. */
@@ -22,10 +22,7 @@ export function HomeRedirect() {
   return <Navigate to={resolveHome(last)} replace />;
 }
 
-export function EquipmentDevice() {
-  const { kind } = useParams();
-  return <NotYetMigrated id="equipment" kind={kind} />;
-}
+export const EquipmentDevice = lazy(() => import("@/features/equipment/EquipmentPage"));
 
 /**
  * One workspace's error boundary and Suspense (D22): "Loading Observe…" as
