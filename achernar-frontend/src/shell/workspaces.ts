@@ -82,6 +82,8 @@ const EQUIPMENT_KIND_LABEL: Readonly<Record<string, string>> = {
   focuser: "Focuser",
   "filter-wheel": "Filter wheel",
   guider: "Guider",
+  weather: "Weather",
+  "safety-monitor": "Safety monitor",
 };
 
 export function equipmentKindLabel(kind: string | undefined): string | null {
