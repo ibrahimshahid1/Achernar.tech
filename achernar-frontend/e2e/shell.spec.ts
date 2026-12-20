@@ -166,6 +166,7 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
   test("the palette opens with Ctrl/Cmd+K and runs a navigation action", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/observe");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await expect(palette).toBeVisible();
@@ -220,6 +221,7 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
   test("first Night use shows the calibration line", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/settings");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("Shift+N");
     const prompt = page.locator('[data-slot="night-calibration"]');
     await expect(prompt).toContainText("Set screen brightness to minimum, then adjust the dimmer until text is just readable.");
@@ -230,6 +232,7 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
   test('typing "NGC 7000" in a text field triggers no shortcut', async ({ page }) => {
     await freshStorage(page);
     await page.goto("/settings");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("Control+k");
     const input = page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox");
     await expect(input).toBeFocused();
@@ -243,6 +246,7 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
   test("? opens the shortcut help; the character-key setting turns single keys off", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/settings");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("?");
     const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(help).toBeVisible();
@@ -339,6 +343,7 @@ test.describe("link and Stop", () => {
   test("the skip link focuses the workspace", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/settings");
+    await expect(page.getByRole("main")).toBeVisible();
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "Skip to workspace" });
     await expect(skip).toBeFocused();

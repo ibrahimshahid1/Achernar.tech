@@ -5,14 +5,18 @@
  * shown before then. `[` and `]` step through the tabs (ObservePage).
  */
 
+import { lazy, Suspense } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FOCUS_RING } from "@/components/instrument/tones";
 import { cn } from "@/lib/utils";
 import { FocusTab } from "./focus/FocusTab";
 import { CameraTab } from "./inspector/CameraTab";
-import { CaptureTab } from "./inspector/CaptureTab";
 import { inspectorPanels, type InspectorPanel } from "./inspectorPanels";
 import { useInspectorPanel } from "./useInspectorPanel";
+
+// Equipment shares the camera session and command UI. Keep the archive
+// rendering and capture form off the default live-view path.
+const CaptureTab = lazy(() => import("./inspector/CaptureTab").then((m) => ({ default: m.CaptureTab })));
 
 const LABELS: Record<InspectorPanel, string> = { camera: "Camera", capture: "Capture", focus: "Focus" };
 
@@ -41,7 +45,9 @@ export function ObserveInspector({ mode }: { mode: "live" | "focus" }) {
         <CameraTab />
       </TabsContent>
       <TabsContent value="capture" className="min-h-0 flex-1 overflow-auto">
-        <CaptureTab />
+        <Suspense fallback={<p className="p-3">Loading capture controls…</p>}>
+          <CaptureTab />
+        </Suspense>
       </TabsContent>
       {mode === "focus" ? (
         <TabsContent value="focus" className="min-h-0 flex-1 overflow-auto">

@@ -1,0 +1,332 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { idleScenario, r50Scenario, loadRecording, installScenario, type Scenario } from "./fixtures/scenarios";
+
+const equipment = (page: Page) => page.locator('[data-slot="equipment"]');
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+function sim(): Scenario {
+  const { responses: r } = loadRecording("omnisim-phd2-mock");
+  return {
+    name: "Six OmniSim devices and mock PHD2",
+    derived: [],
+    status: r.status.body as Record<string, unknown>,
+    replies: {
+      commands: r.commands,
+      "camera.descriptor": r.camera,
+      "drivers.capabilities": r.drivers,
+      "mount.descriptor": r.mount,
+      "safety.status": r.safety,
+      "equipment.events": r.events,
+      "equipment.discover": r.discovery,
+    },
+  };
+}
+async function open(p: Page, s: Scenario, path = "") {
+  const ctl = await installScenario(p, s);
+  await p.goto("/equipment" + path);
+  await expect(equipment(p)).toBeVisible();
+  return ctl;
+}
+test("S1 · real R50 recording, one row and one absent line", async ({ page }) => {
+  await open(page, r50Scenario());
+  const rig = equipment(page);
+  await expect(rig.locator("[data-device]")).toHaveCount(1);
+  await expect(rig.getByText(/^Not configured:/)).toHaveCount(1);
+  await expect(rig.getByText(/^Not configured:/)).toContainText(
+    "Mount · Focuser · Filter wheel · Guider · Weather · Safety monitor",
+  );
+  await expect(rig.getByRole("link", { name: "Observe › Camera" })).toHaveAttribute("href", "/observe?panel=camera");
+  await expect(button(page, "Scan for cameras")).toBeDisabled();
+});
+test("S2 · offline never reports absent equipment", async ({ page }) => {
+  await open(page, { ...idleScenario(), status: "fail" });
+  await expect(equipment(page)).toContainText("Hardware state unknown");
+  await expect(equipment(page)).not.toContainText("Not configured");
+  await expect(button(page, "Add device")).toBeDisabled();
+});
+test("S3 · disabled focuser drivers stay distinct from discovery", async ({ page }) => {
+  await open(page, idleScenario(), "/focuser");
+  await button(page, "Add Focuser").click();
+  await expect(button(page, "MoonLite")).toBeDisabled();
+  await expect(button(page, "USB Serial")).toBeDisabled();
+  await expect(page.getByRole("dialog")).toContainText("Not compiled in this build");
+  await expect(button(page, "Connect")).toHaveCount(0);
+});
+test("Alpaca selection expires on server edits and uses the reported device option", async ({ page }) => {
+  const idle = idleScenario();
+  idle.replies["equipment.discover"] = sim().replies["equipment.discover"];
+  const ctl = await open(page, idle, "/mount");
+  await button(page, "Add Mount").click();
+  const url = page.getByLabel("Alpaca server URL");
+  await url.fill("http://127.0.0.1:32323");
+  await button(page, "Query Alpaca server").click();
+  await expect(button(page, "Connect")).toBeVisible();
+  await url.fill("http://example.invalid");
+  await expect(button(page, "Connect")).toHaveCount(0);
+  await url.fill("http://127.0.0.1:32323");
+  await button(page, "Query Alpaca server").click();
+  await button(page, "Connect").click();
+  await expect
+    .poll(() => ctl.sent.find((x) => x.action === "equipment.connect")?.payload)
+    .toEqual({ equipment_type: "mount", driver: "alpaca", index: 0, option: "http://127.0.0.1:32323#device=0" });
+});
+for (const [kind, label] of [
+  ["mount", "Abort mount motion"],
+  ["focuser", "Halt focuser"],
+]) {
+  test("S6 · stale " + kind + " retains abort", async ({ page }) => {
+    const s = sim(),
+      ctl = await open(page, s, "/" + kind);
+    await expect(button(page, label)).toBeEnabled();
+    ctl.set({ ...s, statusDelayMs: 6000 });
+    await expect(equipment(page)).toContainText("Status stale", { timeout: 10000 });
+    await expect(button(page, label)).toBeEnabled();
+    await expect(button(page, "Add device")).toBeDisabled();
+    await expect(button(page, "E-stop")).toBeEnabled();
+    await expect(equipment(page)).not.toContainText("25000");
+    await button(page, label).click();
+    await expect.poll(() => ctl.sent.some((x) => x.action === kind + ".abort")).toBe(true);
+  });
+}
+test("S11 · lost moving focuser retains reconnect and announces loss", async ({ page }) => {
+  const s = sim();
+  if (s.status === "fail") throw Error();
+  const data = s.status;
+  const health = data.device_health as Record<string, unknown>;
+  const ctl = await open(
+    page,
+    { ...s, status: { ...data, focuser: { ...(data.focuser as object), moving: true } } },
+    "/focuser",
+  );
+  const row = equipment(page).locator('[data-device="focuser"]');
+  await expect(row).toContainText("Moving");
+  ctl.set({
+    ...s,
+    status: {
+      ...data,
+      focuser: null,
+      device_health: { ...health, focuser: { connected: false, state: "lost", last_error: "timed out" } },
+    },
+  });
+  await expect(row).toContainText("Lost");
+  await expect(page.getByText(/Focuser lost while moving/i).first()).toBeVisible();
+  await row.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Alpaca server URL");
+});
+test("S13 · a missing relay reply verifies late without repeating connect", async ({ page }) => {
+  const ctl = await open(page, idleScenario());
+  let sends = 0;
+  await page.route("**/api/equipment/command/", async (route) => {
+    if (route.request().postDataJSON().action !== "equipment.connect") return route.fallback();
+    sends++;
+    await route.fulfill({ status: 503, json: { error: "Local daemon is not reachable from Django." } });
+  });
+  await button(page, "Add device").click();
+  await button(page, "DSLR (gphoto2)").click();
+  await button(page, "Connect manually").click();
+  await expect(page.getByRole("dialog")).toContainText("The relay lost the reply");
+  ctl.set(r50Scenario({ streaming: false }));
+  await expect(equipment(page)).toContainText("Verified · late");
+  expect(sends).toBe(1);
+});
+test("S16 · uncertain stream has a reconnect action", async ({ page }) => {
+  await open(page, r50Scenario({ streaming: false, activity: "error", lastError: "PTP I/O error" }));
+  const row = equipment(page).locator('[data-device="camera"]');
+  await expect(row).toContainText("Stream state uncertain: reconnect required");
+  await expect(row.getByRole("button", { name: "Reconnect" })).toBeVisible();
+});
+test("Emergency stop palette is distinct from software Stop, Clear requires confirmation", async ({ page }) => {
+  const s = sim(),
+    ctl = await open(page, s);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder("Go to, theme, stop…").fill("estop");
+  await expect(page.locator("[cmdk-item]")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Emergency stop" });
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "E-stop" }).click();
+  await expect
+    .poll(() => ctl.sent.find((x) => x.action === "equipment.estop")?.payload)
+    .toEqual({ abort_exposure: true });
+  await page.keyboard.press("Escape");
+  ctl.set({
+    ...s,
+    status: {
+      ...(s.status as object),
+      resume_blocks: [{ id: "b1", kind: { kind: "estop" }, reason: "emergency stop" }],
+    },
+  });
+  await button(page, "Clear").click();
+  expect(ctl.sent.some((x) => x.action === "equipment.clear_resume_block")).toBe(false);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Clear" }).click();
+  await expect
+    .poll(() => ctl.sent.find((x) => x.action === "equipment.clear_resume_block")?.payload)
+    .toEqual({ id: "b1" });
+});
+test("Seven connected devices, mobile detail navigation and Night keyboard access", async ({ page }) => {
+  await open(page, sim());
+  await expect(equipment(page).locator("[data-device]")).toHaveCount(7);
+  await page.keyboard.press("Shift+n");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+  for (const width of [1440, 1200, 840, 780, 600, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const row = equipment(page).locator('[data-device="mount"] a');
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(equipment(page)).toContainText("RA · J2000");
+    expect(await equipment(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    if (width < 840) {
+      await expect(row).toBeHidden();
+      await page.getByRole("link", { name: "Rig", exact: true }).click();
+    }
+  }
+});
+for (const theme of ["graphite", "daylight"]) {
+  test("Equipment accessibility · " + theme, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem("achernar.prefs.v1", JSON.stringify({ theme: t })), theme);
+    await open(page, sim(), "/mount");
+    await expect(button(page, "Slew")).toBeVisible();
+    const result = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+  });
+}
+
+test("Mount guards unknown frames, names center exposures and confirms sync", async ({ page }) => {
+  const s = sim();
+  const ctl = await open(page, s, "/mount");
+  await page.getByLabel("RA · J2000", { exact: true }).fill("06:00:00");
+  await page.getByLabel("Dec · J2000", { exact: true }).fill("-5");
+  await button(page, "Center").click();
+  await expect(page.getByRole("alertdialog")).toContainText("three 5 s");
+  await button(page, "Cancel").click();
+  await button(page, "Sync").click();
+  await expect(page.getByRole("alertdialog")).toContainText("J2000");
+  await button(page, "Cancel").click();
+  expect(ctl.sent.filter((x) => ["mount.center", "mount.sync"].includes(x.action))).toHaveLength(0);
+  if (s.status === "fail") throw Error();
+  ctl.set({ ...s, status: { ...s.status, mount: { ...(s.status.mount as object), frame: "unknown" } } });
+  await expect(button(page, "Slew")).toBeDisabled();
+  await expect(button(page, "Sync")).toBeDisabled();
+  await expect(button(page, "Abort mount motion")).toBeEnabled();
+});
+test("Wheel owns the guider and focuser until the offset settles", async ({ page }) => {
+  const s = sim();
+  if (s.status === "fail") throw Error();
+  const ctl = await open(
+    page,
+    { ...s, status: { ...s.status, busy: { ...(s.status.busy as object), filter_changing: true } } },
+    "/filter-wheel",
+  );
+  await expect(button(page, "Change to Green")).toBeDisabled();
+  await expect(button(page, "Abort change")).toBeEnabled();
+  await equipment(page).locator("[data-device=guider] a").click();
+  await expect(button(page, "Start guiding")).toBeDisabled();
+  await expect(button(page, "Stop guiding")).toBeEnabled();
+  await equipment(page).locator("[data-device=focuser] a").click();
+  await expect(button(page, "+10 steps")).toBeDisabled();
+  await expect(button(page, "Halt focuser")).toBeEnabled();
+  ctl.set(s);
+  await expect(button(page, "+10 steps")).toBeEnabled();
+});
+test("Safety gate and missing sensor data remain explicit", async ({ page }) => {
+  const s = sim();
+  if (s.status === "fail") throw Error();
+  const ctl = await open(page, s, "/safety-monitor");
+  const detail = equipment(page).locator("section").first();
+  await expect(detail).toContainText("SAFE");
+  ctl.set({
+    ...s,
+    status: {
+      ...s.status,
+      safety: { state: "unknown" },
+      safety_monitor: { ...(s.status.safety_monitor as object), is_safe: null, level: null },
+    },
+  });
+  await expect(detail).toContainText("UNKNOWN");
+  ctl.set({
+    ...s,
+    status: {
+      ...s.status,
+      safety: { state: "unsafe" },
+      safety_monitor: { ...(s.status.safety_monitor as object), is_safe: false, level: "unsafe" },
+      weather: { ...(s.status.weather as object), fields: { humidity_pct: { state: "stale", value: 99 } } },
+    },
+  });
+  await expect(detail).toContainText("UNSAFE");
+  await equipment(page).locator("[data-device=weather] a").click();
+  await expect(detail).toContainText("stale");
+  await expect(detail).not.toContainText("99 %");
+});
+test("Exposure abort targets the active bulb, disconnect requires explicit approval", async ({ page }) => {
+  const s = r50Scenario({ streaming: false, activity: "exposing", exposureS: 60 });
+  // The original November recording predates IBR-19.
+  const descriptor = s.replies["camera.descriptor"];
+  if (!descriptor || descriptor === "fail") throw Error();
+  const body = descriptor.body as { capabilities: { supports_exposure_abort: boolean } };
+  body.capabilities.supports_exposure_abort = true;
+  if (s.status === "fail") throw Error();
+  const ctl = await open(
+    page,
+    {
+      ...s,
+      status: {
+        ...s.status,
+        camera: {
+          ...(s.status.camera as object),
+          capture_actions: ["camera.abort_exposure"],
+          exposure_abortable: true,
+          operation_id: "bulb-test",
+        },
+      },
+    },
+    "/camera",
+  );
+  await button(page, "Disconnect").click();
+  await expect(page.getByRole("alertdialog")).toContainText("abandons the exposure");
+  await button(page, "Cancel").click();
+  expect(ctl.sent.some((x) => x.action === "equipment.disconnect")).toBe(false);
+  await button(page, "Abort exposure").click();
+  await expect
+    .poll(() => ctl.sent.find((x) => x.action === "camera.abort_exposure")?.payload)
+    .toEqual({ capture_id: "bulb-test" });
+});
+
+test("Filter seed import needs approval and abort remains available during motion", async ({ page }) => {
+  const s = sim();
+  const ctl = await open(page, s, "/filter-wheel");
+  await button(page, "Import TOML seeds").click();
+  await expect(page.getByRole("alertdialog")).toContainText("offsets");
+  expect(ctl.sent.some((x) => x.action === "filter_wheel.import_seed")).toBe(false);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Import TOML seeds" }).click();
+  await expect.poll(() => ctl.sent.some((x) => x.action === "filter_wheel.import_seed")).toBe(true);
+  if (s.status === "fail") throw Error();
+  ctl.set({ ...s, status: { ...s.status, filter_wheel: { ...(s.status.filter_wheel as object), moving: true } } });
+  await expect(button(page, "Change to Green")).toBeDisabled();
+  await button(page, "Abort change").click();
+  await expect.poll(() => ctl.sent.some((x) => x.action === "filter_wheel.abort")).toBe(true);
+});
+
+test("PHD2 recalibration is opt-in and invalid dither amounts are blocked", async ({ page }) => {
+  const s = sim();
+  const ctl = await open(page, s, "/guider");
+  const check = page.getByRole("checkbox", { name: "Recalibrate on start" });
+  await expect(check).not.toBeChecked();
+  await check.check();
+  await button(page, "Start guiding").click();
+  await expect.poll(() => ctl.sent.find((x) => x.action === "guider.start")?.payload).toEqual({ recalibrate: true });
+  if (s.status === "fail") throw Error();
+  const guiding = { ...(s.status.guiding as object), state: "guiding", settling: false };
+  ctl.set({ ...s, status: { ...s.status, guiding } });
+  await expect(button(page, "Dither")).toBeEnabled();
+  const amount = page.getByLabel("Dither amount (guide pixels)");
+  await amount.fill("-1");
+  await expect(button(page, "Dither")).toBeDisabled();
+  await amount.fill("3.5");
+  await page.getByRole("checkbox", { name: "RA only" }).check();
+  await button(page, "Dither").click();
+  await expect
+    .poll(() => ctl.sent.find((x) => x.action === "guider.dither")?.payload)
+    .toEqual({ amount_px: 3.5, ra_only: true });
+});

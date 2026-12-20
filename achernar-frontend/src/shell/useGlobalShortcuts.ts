@@ -6,7 +6,7 @@
  * stops hardware.
  */
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { shortcuts } from "@/lib/keyboard/shortcuts";
 import { toggleNavigation } from "./navModel";
@@ -17,13 +17,14 @@ import { WORKSPACES } from "./workspaces";
 export function useGlobalShortcuts(): void {
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
-  useEffect(() => {
+  useLayoutEffect(() => {
     navigateRef.current = navigate;
   }, [navigate]);
 
-  useEffect(() => shortcuts.attach(window), []);
+  // The first painted shell must already accept palette, Night and Stop keys.
+  useLayoutEffect(() => shortcuts.attach(window), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ui = () => useShellUi.getState();
     const offs = [
       shortcuts.register({ id: "palette", keys: "Mod+K", label: "Command palette", group: "Global", run: () => ui().toggle("palette") }),
