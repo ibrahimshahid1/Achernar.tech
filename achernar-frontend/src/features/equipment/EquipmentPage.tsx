@@ -31,6 +31,8 @@ import { rememberConnection, reconnectPayload, forgetConnection } from "./connec
 import { RECONNECT_ACTIONS, reconnectCamera } from "@/features/observe/inspector/reconnect";
 import { runAction } from "@/lib/commands/runner";
 import { EmergencyStop } from "./EmergencyStop";
+import { MountDetail } from "./MountDetail";
+import { FocuserDetail } from "./FocuserDetail";
 import { CameraDetail } from "./CameraDetail";
 
 const icons: Partial<Record<Kind, typeof Camera>> = {
@@ -289,6 +291,15 @@ function Detail({ device: d, add }: DeviceProps) {
             </div>
           )}
           {!d.lost && kind === "camera" && <CameraDetail />}
+          {!d.lost && kind === "mount" && data.mount?.connected && (
+            <MountDetail mount={data.mount} camera={!!data.camera?.connected} />
+          )}
+          {!d.lost && kind === "focuser" && data.focuser?.connected && (
+            <FocuserDetail
+              focuser={data.focuser}
+              busy={!!(data.busy?.exposing || data.busy?.filter_changing || data.busy?.autofocus)}
+            />
+          )}
           <Section title="Health">
             <Facts
               rows={{
