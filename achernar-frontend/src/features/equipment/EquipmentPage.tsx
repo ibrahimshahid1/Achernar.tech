@@ -30,6 +30,7 @@ import { Action, Facts, Section } from "./Controls";
 import { rememberConnection, reconnectPayload, forgetConnection } from "./connections";
 import { RECONNECT_ACTIONS, reconnectCamera } from "@/features/observe/inspector/reconnect";
 import { runAction } from "@/lib/commands/runner";
+import { EmergencyStop } from "./EmergencyStop";
 import { CameraDetail } from "./CameraDetail";
 
 const icons: Partial<Record<Kind, typeof Camera>> = {
@@ -64,6 +65,7 @@ export default function EquipmentPage() {
     <div className="flex h-full min-w-0 flex-col bg-surface-1" data-slot="equipment">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <h1 className="me-auto text-base font-semibold">Equipment</h1>
+        <EmergencyStop />
         {busy.length > 0 && <span className="text-sm text-fg-secondary">{busy.join(" · ")}</span>}
         <CapabilityGate requires={canScanDevices(ctx)}>
           <Button variant="outline" onClick={() => add("camera")}>

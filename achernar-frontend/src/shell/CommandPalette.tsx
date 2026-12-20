@@ -4,6 +4,7 @@
  * and Stop motion; disabled actions are listed with their reason.
  */
 
+import { defaultFilter } from "cmdk";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Command,
@@ -84,6 +85,9 @@ export function CommandPalette() {
       case "ui.sidebar":
         toggleNavigation();
         break;
+      case "equipment.estop":
+        useShellUi.getState().open("estop");
+        break;
       case "motion.stop":
         sendStopMotion();
         break;
@@ -98,7 +102,11 @@ export function CommandPalette() {
       description="Search for a place to go or an action to run."
       className="sm:max-w-lg"
     >
-      <Command loop data-slot="command-palette">
+      <Command loop data-slot="command-palette" filter={(value, search, keywords) =>
+        /^(?:e-?stop|emergency stop)$/i.test(search.trim())
+          ? Number(keywords?.includes("equipment.estop") === true)
+          : defaultFilter(value, search, keywords)
+      }>
         <CommandInput placeholder="Go to, theme, stop…" autoComplete="off" aria-label="Search actions" />
         <CommandList className="max-h-[min(24rem,60dvh)]">
           <CommandEmpty>No matching action.</CommandEmpty>

@@ -12,7 +12,7 @@ import { usePrefs } from "@/lib/theme/prefs";
 
 // ── Overlays ─────────────────────────────────────────────────────────────
 
-export type ShellOverlay = "palette" | "help" | "alerts" | "nav" | "more";
+export type ShellOverlay = "palette" | "estop" | "help" | "alerts" | "nav" | "more";
 
 interface ShellUiState {
   overlay: ShellOverlay | null;

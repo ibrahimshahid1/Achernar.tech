@@ -4,7 +4,7 @@
  *
  * The registry's M3 shape has no `run` or `availability`, so the shell keeps
  * them here, keyed by id. Hardware actions stay the registry's; the palette
- * lists only Stop motion from them in M4.
+ * lists Stop motion and the separate emergency stop dialog.
  */
 
 import { actionRegistry, type ActionDef, type NavigationActionDef } from "@/lib/commands/registry";
@@ -86,11 +86,11 @@ export function paletteAvailability(def: ActionDef, ctx: PaletteContext): Availa
 }
 
 /** The ids the palette lists, in group order. */
-export const PALETTE_GROUP_ORDER = ["Navigate", "Theme", "View", "System"] as const;
+export const PALETTE_GROUP_ORDER = ["Navigate", "Theme", "View", "System", "Equipment"] as const;
 
 export function paletteActions(): ActionDef[] {
   registerShellActions();
   const shell = new Set(SHELL_ACTIONS.map((def) => def.id));
-  return actionRegistry.list().filter((def) => shell.has(def.id) || def.id === "motion.stop");
+  return actionRegistry.list().filter((def) => shell.has(def.id) || def.id === "motion.stop" || def.id === "equipment.estop");
 }
 

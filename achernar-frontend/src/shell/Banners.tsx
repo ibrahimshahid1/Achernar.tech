@@ -5,7 +5,8 @@
  * then one alert banner. Nothing here takes focus.
  */
 
-import { useEffect } from "react";
+import { useStatusStore } from "@/lib/telemetry/statusStore";
+import { lazy, Suspense, useEffect } from "react";
 import { StatusChip } from "@/components/instrument";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/theme/prefs";
@@ -53,12 +54,16 @@ function NightCalibration() {
   );
 }
 
+const ResumeBlocks = lazy(() => import("@/features/equipment/ResumeBlocks"));
+
 export function Banners() {
+  const blocked = useStatusStore((s) => Boolean(s.data?.resume_blocks?.length));
   return (
     <div data-slot="banner-slot" className="flex shrink-0 flex-col">
       <NightCalibration />
       <Notice />
       <StoppedBanner />
+      {blocked && <Suspense fallback={<p role="alert">Automatic captures blocked</p>}><ResumeBlocks /></Suspense>}
       <AlertBanner />
     </div>
   );

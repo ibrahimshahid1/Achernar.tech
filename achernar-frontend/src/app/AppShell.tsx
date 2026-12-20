@@ -38,6 +38,7 @@ import { useGlobalShortcuts } from "@/shell/useGlobalShortcuts";
 import { useLinkAnnouncements } from "@/shell/useShellStatus";
 import { isWorkspacePath } from "@/shell/workspaces";
 
+const EmergencyDialog = onDemand("estop", () => import("@/features/equipment/EmergencyStop"));
 const CommandPalette = onDemand("palette", () => import("@/shell/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 const ShortcutHelp = onDemand("help", () => import("@/shell/ShortcutHelp").then((m) => ({ default: m.ShortcutHelp })));
 const AlertCenter = onDemand("alerts", () => import("@/shell/AlertCenter").then((m) => ({ default: m.AlertCenter })));
@@ -170,6 +171,7 @@ export default function AppShell() {
       {bottomNav ? <BottomNav /> : null}
       {immersive ? <FloatingStop /> : null}
       <LiveRegions />
+      <EmergencyDialog />
       <CommandPalette />
       <ShortcutHelp />
       <AlertCenter />
