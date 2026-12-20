@@ -345,14 +345,17 @@ const sync: Verifier = {
       readDec = num(mount.dec);
     }
     if (readRa === null || readDec === null) return pending();
+    const epoch = frame === "j2000" || mount.frame === "j2000" ? "J2000"
+      : mount.frame === "jnow_apparent" ? "JNow (apparent)"
+      : mount.frame === "jnow_mean" ? "JNow (mean)" : "mount native · unknown epoch";
     const dRa = Math.abs(((readRa - ra + 36) % 24) - 12);
     // "Equals the target at display precision": within one display unit, so
     // a value on a rounding boundary is not reported as a mismatch.
     if (dRa <= RA_UNIT_H + 1e-12 && Math.abs(readDec - dec) <= DEC_UNIT_DEG + 1e-12) {
-      return { kind: "verified", label: `At ${formatRA(readRa)} ${formatDec(readDec)}` };
+      return { kind: "verified", label: `At ${epoch} · ${formatRA(readRa)} ${formatDec(readDec)}` };
     }
     return settled(ctx)
-      ? { kind: "applied-differently", label: `Reads ${formatRA(readRa)} ${formatDec(readDec)} (asked ${formatRA(ra)} ${formatDec(dec)})` }
+      ? { kind: "applied-differently", label: `Reads ${epoch} · ${formatRA(readRa)} ${formatDec(readDec)} (asked ${formatRA(ra)} ${formatDec(dec)})` }
       : pending();
   },
 };
@@ -454,7 +457,8 @@ const filterChange = statusField(
   60_000,
   (state, ctx) => {
     const wheel = state.filter_wheel;
-    if (!wheel || wheel.moving !== false || wheel.verified === false) return null;
+    if (!wheel || wheel.moving !== false || wheel.verified !== true || state.busy?.filter_changing
+      || state.focuser?.moving || state.focuser?.settling) return null;
     const slot = num(ctx.payload.slot);
     const name = str(ctx.payload.name);
     const hit = slot !== null ? wheel.slot === slot : name !== null && wheel.filter?.toLowerCase() === name.trim().toLowerCase();

@@ -257,6 +257,10 @@ describe("filter wheel, guider, e-stop, resume blocks, autofocus", () => {
     const wheel = (extra: Record<string, unknown>) => status({ filter_wheel: { connected: true, ...extra } });
     expect(run("filter_wheel.change", ctx({ payload: { slot: 2 }, state: wheel({ moving: true }) }))).toEqual({ kind: "pending", progress: "Changing filter" });
     expect(run("filter_wheel.change", ctx({ payload: { slot: 2 }, state: wheel({ moving: false, slot: 2, filter: "Ha", verified: true }) }))).toEqual({ kind: "verified", label: "Filter Ha" });
+    const arrived = wheel({ moving: false, slot: 2, filter: "Ha", verified: true });
+    expect(run("filter_wheel.change", ctx({ payload: { slot: 2 }, state: {
+      ...arrived, focuser: { moving: true, position: 25001 },
+    } }))).toEqual({ kind: "pending", progress: null });
     expect(run("filter_wheel.change", ctx({ payload: { name: "ha" }, state: wheel({ moving: false, slot: 2, filter: "Ha", verified: false }) }))).toEqual({ kind: "pending", progress: null });
   });
 

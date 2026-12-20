@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use super::api_error::ApiError;
 use super::equipment::{self as eq, source};
+use crate::equipment::busy::BusyFlag;
 use crate::equipment::commands::{FilterTarget, GatedCommand, GatedOp};
 use crate::equipment::filter::change::{HandshakeRequest, Peers};
 use crate::equipment::handle::GuiderHandle;
@@ -108,7 +109,11 @@ pub fn change_value(state: &AppState, req: ChangeRequest, relay: bool) -> Result
     };
     let gate = std::sync::Arc::clone(state.equipment.gate());
     let audited = cmd.clone();
+    // At the selected slot the wheel can already report idle while the
+    // handshake still owns the focuser and guider for offsets and settling.
+    let handshake = state.equipment.busy_flags().claim(BusyFlag::FilterChanging);
     tokio::spawn(async move {
+        let _handshake = handshake;
         let report = changer
             .change(peers, HandshakeRequest::new(target), permit)
             .await;

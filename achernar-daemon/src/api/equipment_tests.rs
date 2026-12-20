@@ -598,8 +598,11 @@ async fn the_sim_filter_wheel_changes_through_the_handshake() {
     )
     .unwrap();
     assert_eq!(accepted["status"], "changing");
-    wait_status(&state, "slot 2 verified", |v| {
-        v["filter_wheel"]["slot"] == 2 && v["filter_wheel"]["verified"] == true
+    assert!(state.equipment.busy_flags().current().filter_changing);
+    wait_status(&state, "slot 2 verified and handshake released", |v| {
+        v["filter_wheel"]["slot"] == 2
+            && v["filter_wheel"]["verified"] == true
+            && v["busy"]["filter_changing"] == false
     })
     .await;
     let names = event_names(&state);
