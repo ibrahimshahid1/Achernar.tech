@@ -15,7 +15,7 @@ import {
   type TargetFrame,
 } from "@/lib/equipmentView";
 import type { MountBlock } from "@/types/achernar";
-import { Action, Choice, Field, Section, Facts } from "./Controls";
+import { GroupResult, Action, Choice, Field, Section, Facts } from "./Controls";
 
 export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: boolean }) {
   const query = useQuery({
@@ -32,7 +32,7 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
     [raGuide, setRaGuide] = useState(""),
     [decGuide, setDecGuide] = useState("");
   const native = mountNativeFrame(m, descriptor);
-  const label = frameLabel(native);
+  const label = native ? frameLabel(native) : "Unknown epoch";
   const caps = descriptor?.capabilities;
   const rates = caps?.tracking_rates?.length ? caps.tracking_rates : ["sidereal", "lunar", "solar", "king"];
   const selected = rate || rates[0];
@@ -94,10 +94,13 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
         )}
         <div className="grid grid-cols-2 gap-2">
           <Field label={"RA · " + name} value={ra} set={setRa} placeholder="05:35:17.3" />
-          <Field label={"Dec · " + name} value={dec} set={setDec} placeholder="−05:23:28" />
+          <Field label={"Dec · " + name} value={dec} set={setDec} placeholder="-05:23:28" />
         </div>
         {!problem && <p className="font-mono text-sm">{preview}</p>}
-        <div className="flex flex-wrap gap-2">
+        {problem && <p className="text-sm text-fg-secondary">{problem}</p>}
+        <div
+          className={problem ? "flex flex-wrap gap-2 [&_[data-slot=disabled-reason]]:sr-only" : "flex flex-wrap gap-2"}
+        >
           <Action action="mount.slew" label="Slew" payload={target} reason={problem ?? g.goto.reason} />
           <Action
             action="mount.sync"
@@ -177,6 +180,7 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
         <div className="flex flex-wrap gap-2">
           <Action
             action="mount.site_sync"
+            showStatus={false}
             label="Write site to mount"
             payload={{ direction: "to_mount" }}
             reason={idle ?? g.siteSync.reason}
@@ -184,12 +188,14 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
           />
           <Action
             action="mount.site_sync"
+            showStatus={false}
             label="Adopt mount site"
             payload={{ direction: "from_mount" }}
             reason={idle ?? g.siteSync.reason}
             confirmation="Use the mount’s location for this session. Check the coordinates before changing the site."
           />
         </div>
+        <GroupResult action="mount.site_sync" target="mount" />
       </Section>
     </>
   );

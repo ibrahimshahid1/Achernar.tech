@@ -10,7 +10,6 @@ import { PlannedNotice, Pane, StatusChip } from "@/components/instrument";
 import { Button } from "@/components/ui/button";
 import { useSessionCaptures } from "@/lib/captures/sessionCaptures";
 import { cn } from "@/lib/utils";
-import { equipmentKindLabel } from "./workspaces";
 
 /** A workspace page body: scrolls inside itself; the document never scrolls (plan 6.0). */
 export function PageScroll({ children, className }: { children: ReactNode; className?: string }) {
@@ -21,21 +20,15 @@ export function PageScroll({ children, className }: { children: ReactNode; class
   );
 }
 
-export type NotYetMigratedId = "overview" | "equipment" | "intelligence" | "diagnostics";
+export type NotYetMigratedId = "overview" | "intelligence" | "diagnostics";
 
 const NOT_YET: Readonly<Record<NotYetMigratedId, { title: string; moves: string; when: string; meanwhile: string; observe?: boolean }>> = {
   overview: {
     title: "Overview",
     moves: "what is happening on the rig and whether anything is wrong: the link, each device, active alerts and this session's captures, at a glance.",
     when: "Planned for milestone M6. Until then, / opens Observe.",
-    meanwhile: "Live view and camera control are in Observe. Devices are still connected in the legacy console.",
+    meanwhile: "Live view and camera control are in Observe. Connect and manage devices in Equipment.",
     observe: true,
-  },
-  equipment: {
-    title: "Equipment",
-    moves: "the rig list, device discovery, adding and connecting devices, device details, and mount and focuser controls.",
-    when: "Planned for milestone M5.",
-    meanwhile: "Connect, disconnect and control devices in the legacy console.",
   },
   intelligence: {
     title: "Intelligence",
@@ -51,16 +44,15 @@ const NOT_YET: Readonly<Record<NotYetMigratedId, { title: string; moves: string;
   },
 };
 
-export function NotYetMigrated({ id, kind }: { id: NotYetMigratedId; kind?: string }) {
+export function NotYetMigrated({ id }: { id: NotYetMigratedId }) {
   const copy = NOT_YET[id];
-  const device = id === "equipment" ? equipmentKindLabel(kind) ?? kind ?? null : null;
   return (
     <PageScroll>
-      <Pane title={device ? `${copy.title} › ${device}` : copy.title} data-page="not-yet-migrated" data-workspace={id}>
+      <Pane title={copy.title} data-page="not-yet-migrated" data-workspace={id}>
         <div className="flex max-w-prose flex-col gap-3 p-4 text-base">
           <StatusChip level="not-configured" label="Not built yet" size="md" />
           <p className="text-fg">
-            {device ? `Device details for the ${device.toLowerCase()} move here, with ` : `${copy.title} moves here: `}
+            {copy.title} moves here:{" "}
             {copy.moves}
           </p>
           <p className="text-fg-secondary">{copy.when}</p>

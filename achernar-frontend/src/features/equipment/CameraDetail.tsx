@@ -3,9 +3,20 @@ import { useCameraDescriptor } from "@/lib/camera/cameraSession";
 import { Section, Facts } from "./Controls";
 import { yesNo } from "@/lib/equipmentView";
 
+const labels: Record<string, string> = {
+  supports_stream: "Live view stream",
+  supports_dedicated_still: "Dedicated still capture",
+  supports_exposure_abort: "Exposure abort",
+  supports_cooling: "Cooling",
+  supports_temperature: "Sensor temperature",
+  supports_hardware_binning: "Hardware binning",
+  supports_roi: "Region of interest",
+};
+
 export function CameraDetail() {
   const { descriptor: d, error } = useCameraDescriptor();
-  if (!d) return <p>{error ?? "Reading camera descriptor…"}</p>;
+  if (!d || !d.capabilities || !Array.isArray(d.controls) || !Array.isArray(d.formats))
+    return <p>{error ?? "Reading camera descriptor…"}</p>;
   const groups: Record<string, number> = {};
   for (const c of d.controls) {
     const g = c.group ?? "acquisition";
@@ -17,8 +28,14 @@ export function CameraDetail() {
         <Facts
           rows={Object.fromEntries(
             Object.entries(d.capabilities).map(([key, v]) => [
-              key.replace("supports_", "").replaceAll("_", " "),
-              v ? (key === "supports_exposure_abort" ? "Bulb only" : "Supported") : "Unsupported by driver",
+              labels[key] ?? key.replace("supports_", "").replaceAll("_", " "),
+              v == null
+                ? "Unknown"
+                : v
+                  ? key === "supports_exposure_abort" && d.driver_id === "gphoto2"
+                    ? "Bulb only"
+                    : "Supported"
+                  : "Unsupported by driver",
             ]),
           )}
         />

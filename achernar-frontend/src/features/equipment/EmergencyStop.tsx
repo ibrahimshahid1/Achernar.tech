@@ -21,10 +21,12 @@ export function EmergencyStop() {
         label="E-stop"
         variant="destructive"
         payload={{ abort_exposure: exposure }}
+        onSettled={() => setExposure(false)}
         statusSince={0}
       />
-      {report?.result && (
+      {report?.result && (report.result.status === "stopped" || report.result.status === "partial") && (
         <span role="status" className="max-w-md text-sm wrap-anywhere">
+          Last request · {new Date(report.createdAt).toLocaleTimeString()} ·{" "}
           {estopSummary(report.result as unknown as EstopReport)}
         </span>
       )}

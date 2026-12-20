@@ -27,6 +27,7 @@ import { rememberConnection } from "./connections";
 
 export function AddDevice({ initial, close }: { initial: Kind; close: () => void }) {
   const [kind, setKind] = useState(initial);
+  const client = useQueryClient();
   const drivers = useDriverCapabilities();
   const ctx = useCapabilityContext({ drivers });
   const spec = devices.find((s) => s.kind === kind)!;
@@ -52,7 +53,17 @@ export function AddDevice({ initial, close }: { initial: Kind; close: () => void
             options={Object.fromEntries(devices.map((s) => [s.kind, s.label]))}
           />
           {deviceBlock(ctx.status, spec)?.connected ? (
-            <p>{spec.label} connected. Disconnect it before adding another.</p>
+            <>
+              <p>{spec.label} connected. Disconnect it before adding another.</p>
+              {kind === "camera" && ctx.camera?.reconnectRequired && (
+                <Action
+                  action="equipment.disconnect"
+                  label="Disconnect to reconnect"
+                  payload={{ equipment_type: kind }}
+                  onSettled={() => void client.invalidateQueries({ queryKey: ["drivers"] })}
+                />
+              )}
+            </>
           ) : (
             <div key={kind + key} className="grid min-w-0 gap-2">
               {spec.discovery === "alpaca" && (

@@ -17,7 +17,8 @@ export function projectDevice(spec: DeviceKindSpec, data: EquipmentState | undef
   const link = deviceLinkState(block, health);
   const lost =
     !!data &&
-    (link === "lost" || (facts.connected[kind] && !block?.connected && !health?.connected && link !== "connecting"));
+    (link === "lost" ||
+      (facts.connected[kind] === true && !block?.connected && !health?.connected && link !== "connecting"));
   const present = !!(
     block?.connected ||
     health?.connected ||
@@ -40,7 +41,7 @@ export function summary(kind: Kind, s: EquipmentState, descriptor: CameraDescrip
     g = s.guiding ?? s.guider;
   switch (kind) {
     case "camera": {
-      const fmt = descriptor?.formats.find((x) => x.index === descriptor.active_format_index);
+      const fmt = descriptor?.formats?.find((x) => x.index === descriptor.active_format_index);
       const frame = c?.latest_frame ?? fmt;
       return c?.streaming
         ? frame
@@ -53,7 +54,15 @@ export function summary(kind: Kind, s: EquipmentState, descriptor: CameraDescrip
         : "Live view off";
     }
     case "mount":
-      return m ? frameLabel(m.frame) + " · " + hms(m.ra) + " " + dms(m.dec) + " · Tracking " + yesNo(m.tracking) : null;
+      return m
+        ? (m.frame ? frameLabel(m.frame) : "Unknown epoch") +
+            " · " +
+            hms(m.ra) +
+            " " +
+            dms(m.dec) +
+            " · Tracking " +
+            yesNo(m.tracking)
+        : null;
     case "focuser":
       return f?.position != null && (f.absolute || f.position_source === "device")
         ? f.position + " steps"
@@ -65,6 +74,8 @@ export function summary(kind: Kind, s: EquipmentState, descriptor: CameraDescrip
     case "weather":
       return num(s.weather?.temperature, 1, "°C") + " · " + num(s.weather?.humidity, 0, "%");
     case "safety_monitor":
+      if (s.safety?.state === "unsafe") return "Unsafe";
+      if (s.safety?.state !== "safe") return "Safety unknown";
       return s.safety_monitor?.is_safe == null ? "Safety unknown" : s.safety_monitor.is_safe ? "Safe" : "Unsafe";
   }
 }

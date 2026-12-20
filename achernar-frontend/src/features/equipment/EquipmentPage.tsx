@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { DiscoverableEquipment as Kind } from "@/api/achernar";
 import { Button } from "@/components/ui/button";
-import { CommandButton, StatusChip, CapabilityGate } from "@/components/instrument";
+import { CommandButton, CommandStatusChip, latestRecord, StatusChip, CapabilityGate } from "@/components/instrument";
 import { useCameraDescriptor } from "@/lib/camera/cameraSession";
 import { canScanDevices, linkReason, canAbortExposure } from "@/lib/capabilities";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
@@ -29,8 +29,11 @@ import { AddDevice } from "./AddDevice";
 import { Action, Facts, Section } from "./Controls";
 import { rememberConnection, reconnectPayload, forgetConnection } from "./connections";
 import { RECONNECT_ACTIONS, reconnectCamera } from "@/features/observe/inspector/reconnect";
+import { useCommandStore } from "@/lib/commands/lifecycle";
 import { runAction } from "@/lib/commands/runner";
 import { EmergencyStop } from "./EmergencyStop";
+import { FilterDetail, GuiderDetail, WeatherDetail, SafetyDetail } from "./Auxiliary";
+import { RecentEvents } from "./RecentEvents";
 import { MountDetail } from "./MountDetail";
 import { FocuserDetail } from "./FocuserDetail";
 import { CameraDetail } from "./CameraDetail";
@@ -63,11 +66,16 @@ export default function EquipmentPage() {
   const absent = all.filter((d) => !d.present);
   const current = route ? all.find((d) => slug(d.kind) === route) : rows[0];
   const busy = busyLabels(data?.busy);
+  const [since] = useState(() => Date.now());
+  const transition = useCommandStore((s) =>
+    latestRecord(s, ["equipment.connect", "equipment.disconnect"], current?.kind ?? "", since),
+  );
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface-1" data-slot="equipment">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+      <div className="flex max-h-[38dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-border px-4 py-2">
         <h1 className="me-auto text-base font-semibold">Equipment</h1>
         <EmergencyStop />
+        {transition?.state === "indeterminate" && <CommandStatusChip record={transition} />}
         {busy.length > 0 && <span className="text-sm text-fg-secondary">{busy.join(" · ")}</span>}
         <CapabilityGate requires={canScanDevices(ctx)}>
           <Button variant="outline" onClick={() => add("camera")}>
@@ -105,7 +113,7 @@ export default function EquipmentPage() {
                 <Link
                   to={devicePath(kind)}
                   aria-current={selected ? "page" : undefined}
-                  className="flex min-h-11 items-center gap-3 px-4 py-2 hover:bg-surface-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                  className="flex min-h-11 items-center gap-3 px-4 py-1 hover:bg-surface-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 >
                   <Icon aria-hidden className="size-5 shrink-0 text-fg-secondary" />
                   <div className="min-w-0 flex-1">
@@ -149,7 +157,7 @@ export default function EquipmentPage() {
             Open legacy console
           </Link>
         </div>
-        <div className={cn("min-w-0 overflow-auto px-4 py-3", !route && "hidden min-[840px]:block")}>
+        <div key={route} className={cn("min-w-0 overflow-auto px-4 py-3", !route && "hidden min-[840px]:block")}>
           <Link to="/equipment" className="mb-3 flex items-center gap-1 text-link min-[840px]:hidden">
             <ArrowLeft className="size-4" />
             Rig
@@ -224,13 +232,16 @@ function Reconnect({ device: d, add }: DeviceProps) {
 }
 function Detail({ device: d, add }: DeviceProps) {
   const { kind, block, driver, id, health, view } = d;
-  const ctx = useCapabilityContext();
+  const { descriptor } = useCameraDescriptor();
+  const ctx = useCapabilityContext({ camera: descriptor });
   const data = ctx.status;
   const client = useQueryClient(),
     navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const now = useStatusStore((s) => s.now);
-  const abort = aborts[kind];
+  const abort = d.present ? aborts[kind] : undefined;
+  const recent = useCommandStore((s) => latestRecord(s, ["equipment.connect", "equipment.disconnect"], kind, 0));
+  const guide = data?.guiding ?? data?.guider;
   const exposing = ctx.camera?.exposing;
   if (data && !d.present)
     return (
@@ -261,7 +272,12 @@ function Detail({ device: d, add }: DeviceProps) {
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => void navigator.clipboard.writeText(id).then(() => setCopied(true))}
+                onClick={() =>
+                  void navigator.clipboard
+                    ?.writeText(id)
+                    .then(() => setCopied(true))
+                    .catch(() => setCopied(false))
+                }
               >
                 <Copy />
                 {copied ? "Copied" : "Copy ID"}
@@ -272,13 +288,14 @@ function Detail({ device: d, add }: DeviceProps) {
       ) : (
         <p>Hardware state unknown · {linkReason(ctx)}</p>
       )}
+      {recent?.state === "verified-late" && !d.lost && !!block?.connected && <CommandStatusChip record={recent} />}
       {d.error && <p className="text-sm text-fg-secondary">{d.error}</p>}
       {abort && <CommandButton action={abort[0]} label={abort[1]} variant="destructive" />}
-      {kind === "camera" && exposing && (
+      {kind === "camera" && exposing && data?.camera?.operation_id && (
         <CommandButton
           action="camera.abort_exposure"
           label="Abort exposure"
-          payload={{ capture_id: data?.camera?.operation_id }}
+          payload={{ capture_id: data.camera.operation_id }}
           capability={canAbortExposure(ctx)}
           variant="destructive"
         />
@@ -300,6 +317,26 @@ function Detail({ device: d, add }: DeviceProps) {
               busy={!!(data.busy?.exposing || data.busy?.filter_changing || data.busy?.autofocus)}
             />
           )}
+          {!d.lost && kind === "filter_wheel" && data.filter_wheel?.connected && (
+            <FilterDetail
+              wheel={data.filter_wheel}
+              busy={
+                !!(
+                  data.busy?.exposing ||
+                  data.busy?.filter_changing ||
+                  data.busy?.autofocus ||
+                  data.focuser?.moving ||
+                  data.focuser?.settling
+                )
+              }
+            />
+          )}
+          {!d.lost && kind === "guider" && guide?.connected && (
+            <GuiderDetail guider={guide} busy={!!(data.busy?.exposing || data.busy?.dithering)} />
+          )}
+          {!d.lost && kind === "weather" && data.weather?.connected && <WeatherDetail weather={data.weather} />}
+          {!d.lost && kind === "safety_monitor" && data.safety_monitor?.connected && <SafetyDetail data={data} />}
+          <RecentEvents kind={kind} rig={JSON.stringify([data.daemon_id, data.hardware_id])} />
           <Section title="Health">
             <Facts
               rows={{

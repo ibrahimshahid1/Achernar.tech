@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ageText, num, yesNo } from "@/lib/equipmentView";
 import type { FocuserBlock } from "@/types/achernar";
-import { Action, Facts, Field, Section } from "./Controls";
+import { Action, GroupResult, Facts, Field, Section } from "./Controls";
 
 export function FocuserDetail({ focuser: f, busy }: { focuser: FocuserBlock; busy: boolean }) {
   const [value, set] = useState("");
@@ -55,6 +55,7 @@ export function FocuserDetail({ focuser: f, busy }: { focuser: FocuserBlock; bus
         )}
       </Section>
       <Section title="Move">
+        <GroupResult action="focuser.move_relative" target="focuser" />
         {relative && !trusted && (
           <p>Re-establish the origin after connecting. A restored relative position may be out of date.</p>
         )}
@@ -63,6 +64,7 @@ export function FocuserDetail({ focuser: f, busy }: { focuser: FocuserBlock; bus
             <Action
               key={steps}
               action="focuser.move_relative"
+              showStatus={false}
               payload={{ steps }}
               label={(steps > 0 ? "+" : "") + steps + " steps"}
               reason={

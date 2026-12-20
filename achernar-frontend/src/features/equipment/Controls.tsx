@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
-import { CommandButton, type CommandButtonProps } from "@/components/instrument";
+import { useState, type ReactNode } from "react";
+import { CommandButton, CommandStatusChip, latestRecord, type CommandButtonProps } from "@/components/instrument";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectItem, SelectContent } from "@/components/ui/select";
+import { useCommandStore } from "@/lib/commands/lifecycle";
 import { commandGate } from "@/lib/capabilities";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
 
@@ -72,8 +73,32 @@ export function Choice({
     </div>
   );
 }
+/** A single outcome for actions with several payload choices (e.g. slots). */
+export function GroupResult({ action, target }: { action: string; target: string }) {
+  const [since] = useState(() => Date.now());
+  const record = useCommandStore((s) => latestRecord(s, [action], target, since));
+  return record ? <CommandStatusChip record={record} /> : null;
+}
 export function Action({ reason, ...props }: CommandButtonProps & { reason?: string }) {
   const ctx = useCapabilityContext();
   const gate = commandGate(ctx, props.action);
-  return <CommandButton {...props} capability={!gate.ok ? gate : reason ? { ok: false, reason } : props.capability} />;
+  // If the driver later changes a switch independently (e.g. the mount
+  // stops tracking at a limit), retire the old successful switch readback.
+  const switchRecord = useCommandStore((s) =>
+    props.action === "mount.set_tracking" || props.action === "focuser.set_tempcomp"
+      ? latestRecord(s, [props.action], props.action.split(".")[0], 0)
+      : null,
+  );
+  const current = props.action === "mount.set_tracking" ? ctx.status?.mount?.tracking : ctx.status?.focuser?.temp_comp;
+  const outdated = switchRecord?.state === "verified" && switchRecord.payload.enabled !== current;
+  const changing = ctx.status?.busy?.filter_changing || ctx.inFlight.some((c) => c.action === "filter_wheel.change");
+  const held = changing && /^(guider|focuser|filter_wheel)\./.test(props.action);
+  const disabled = held ? "Filter change in progress. Wait for the focuser and guider to settle." : reason;
+  return (
+    <CommandButton
+      {...props}
+      showStatus={outdated ? false : props.showStatus}
+      capability={!gate.ok ? gate : disabled ? { ok: false, reason: disabled } : props.capability}
+    />
+  );
 }

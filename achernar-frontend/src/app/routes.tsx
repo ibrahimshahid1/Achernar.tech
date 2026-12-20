@@ -4,8 +4,8 @@
  *
  *   /                      → the last workspace on this device, else /observe (until Overview ships in M6)
  *   /observe, /observe/focus  Observe, Live and Focus modes (?panel= belongs to Observe)
- *   /overview, /equipment[/:kind], /intelligence[/*], /diagnostics[/*]
- *                            not built until M5 to M7: an honest pane with [Open legacy console]
+ *   /equipment[/:kind]     Rig list and device details
+ *   /overview, /intelligence[/*], /diagnostics[/*]    Planned for M6 and M7
  *   /plan, /library        Planned notices
  *   /settings              Settings
  *   /legacy                the old HardwareConsole inside the shell (Night: a notice)

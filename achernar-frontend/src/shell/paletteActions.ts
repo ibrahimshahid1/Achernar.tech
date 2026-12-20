@@ -30,12 +30,12 @@ export const NAV_TARGETS: Readonly<Record<string, string>> = {
 
 export const SHELL_ACTIONS: readonly NavigationActionDef[] = [
   ...WORKSPACES.map((ws) => nav(`nav.${ws.id}`, ws.planned ? `Go to ${ws.label} (Planned)` : `Go to ${ws.label}`, {
-    aliases: [ws.label.toLowerCase(), ...(ws.subtitle ? [ws.subtitle.toLowerCase()] : [])],
+    aliases: [ws.label.toLowerCase(), ...(ws.id === "equipment" ? ["connect devices", "add device"] : []), ...(ws.subtitle ? [ws.subtitle.toLowerCase()] : [])],
     shortcut: `G ${ws.chord}`,
   })),
   nav("nav.observe.focus", "Go to Observe › Focus", { aliases: ["focus", "loupe"] }),
   nav("nav.settings", "Open Settings", { aliases: ["settings", "preferences"] }),
-  nav("nav.legacy", "Open legacy console", { aliases: ["legacy", "dashboard", "hardware console", "connect devices"] }),
+  nav("nav.legacy", "Open legacy console", { aliases: ["legacy", "dashboard", "hardware console"] }),
   ui("theme.night.enter", "Enter Night", "Theme", { aliases: ["red", "dark adaptation"], shortcut: "Shift+N" }),
   ui("theme.night.leave", "Leave Night", "Theme"),
   ui("theme.graphite", "Use Graphite theme", "Theme", { aliases: ["graphite", "dark"] }),
