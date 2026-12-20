@@ -234,6 +234,55 @@ describe("Capture tab: routing and result", () => {
 });
 
 describe("Capture tab: S4 long exposure", () => {
+  it("recovers the one shorter frame when the relay wait ends before Abort", async () => {
+    vi.mocked(usesDjangoRelay).mockReturnValue(true);
+    const capture_actions = ["camera.capture_result", "camera.abort_exposure"];
+    api.getCameraDescriptor.mockResolvedValue(descriptor({
+      capabilities: { ...descriptor().capabilities, supports_exposure_abort: true },
+    }));
+    let requestId = "";
+    let released = false;
+    api.command.mockImplementation(async (action, payload) => {
+      if (action === "camera.capture") {
+        requestId = String(payload?.client_request_id ?? "");
+        return { ok: null, pending: true };
+      }
+      if (action === "camera.abort_exposure") {
+        released = true;
+        return ok({ status: "aborting", capture_id: "cap-1" });
+      }
+      if (action === "camera.capture_result") {
+        const result = captureResult({
+          shutter: "bulb", exposure: 8.54, requested_exposure: 60, aborted: true,
+          warnings: ["Exposure ended early by Abort after 8.54 s of 60 s."],
+        }, { client_request_id: requestId });
+        return ok({
+          client_request_id: requestId, capture_id: result.capture_id,
+          status: released ? "committed" : "exposing",
+          frame_id: released ? result.id : null, result: released ? result : null,
+        });
+      }
+      return ok();
+    });
+    setStatus(liveCamera({ capture_actions }));
+    await renderTab();
+    await enterNumber(screen.getByLabelText("Exposure"), "60");
+    await click(button("Capture"));
+    expect(requestId).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    setStatus(liveCamera({ capture_actions, exposing: true, status: "exposing",
+      exposure_s: 60, exposure_abortable: true, operation_id: "cap-1" }));
+    await advance(2000);
+    expect(api.command).toHaveBeenCalledWith("camera.capture_result", { client_request_id: requestId });
+    await click(button("Abort exposure"));
+    expect(api.command).toHaveBeenCalledWith("camera.abort_exposure", { capture_id: "cap-1" });
+    setStatus(liveCamera({ capture_actions }));
+    await advance(2000);
+    expect(captureCalls()).toHaveLength(1);
+    expect(text(tab())).toContain("Verified · late");
+    expect(text(screen.getByLabelText("Latest capture"))).toContain("Ended early by Abort · Applied 8.54 s · asked 60 s");
+    expect(api.getCameraParameters).toHaveBeenCalledTimes(1);
+  });
+
   it("sends an abort for the current open bulb and keeps stream stop disabled", async () => {
     api.getCameraDescriptor.mockResolvedValue(descriptor({
       capabilities: { ...descriptor().capabilities, supports_exposure_abort: true },
