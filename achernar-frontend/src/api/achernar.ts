@@ -534,6 +534,8 @@ export interface FocusRunResponse {
     best_position: number | null;
     best_hfr: number | null;
     samples_count: number;
+    verified?: boolean;
+    warnings?: string[];
 }
 
 export interface StartFocusRunRequest {
@@ -544,6 +546,29 @@ export interface StartFocusRunRequest {
     sweep_pattern?: string;
     /** Positions either side of start. 3 = seven-point; campaign nights use 12. */
     sweep_radius_points?: number;
+}
+
+export interface FocusDriftResponse {
+    status: "disabled" | "uninitialized" | "unavailable" | "ok";
+    detail?: string;
+    update_count?: number;
+    horizon_s?: number;
+    predicted_drift_steps?: number;
+    confidence_interval_steps?: number;
+    temperature_coefficient_steps_per_c?: number;
+    temperature_coefficient_sigma?: number;
+    drift_rate_steps_per_s?: number;
+    temperature_c?: number | null;
+    temperature_state?: string;
+    temperature_source?: string | null;
+    temperature_age_ms?: number | null;
+    camera_sensor_fallback?: boolean;
+    exceed_probability?: number | null;
+    refocus_recommended?: boolean | null;
+    time_to_refocus_s?: number | null;
+    refocus_threshold_steps?: number | null;
+    threshold_source?: string | null;
+    advice_detail?: string;
 }
 
 /** One entry of the daemon's published registry (GET /api/v1/commands). */
@@ -1059,12 +1084,16 @@ export const achernarApi = {
         await httpJson(`${env.daemonApiBase}/focus/abort`, { method: "POST" });
     },
 
-    async getFocusStatus(): Promise<FocusRunResponse> {
-        return httpJson(`${env.daemonApiBase}/focus/status`);
+    async getFocusStatus(signal?: AbortSignal): Promise<FocusRunResponse> {
+        return httpJson(`${env.daemonApiBase}/focus/status`, { signal });
     },
 
-    async getFocusHistory(): Promise<FocusRunResponse[]> {
-        return httpJson(`${env.daemonApiBase}/focus/history`);
+    async getFocusHistory(signal?: AbortSignal): Promise<FocusRunResponse[]> {
+        return httpJson(`${env.daemonApiBase}/focus/history`, { signal });
+    },
+
+    async getFocusDrift(signal?: AbortSignal): Promise<FocusDriftResponse> {
+        return httpJson(`${env.daemonApiBase}/focus/drift`, { signal });
     },
 
     // ── Cloud only ───────────────────────────────────────────────────────

@@ -27,14 +27,14 @@ import { PlannedNotice } from "@/components/instrument/PlannedNotice";
 import { StatusChip } from "@/components/instrument/StatusChip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { stopLiveView, useCameraDescriptor, useSelectedFormat, type CameraSession } from "@/lib/camera/cameraSession";
-import { canAbortExposure, canCapture, canStopLiveView, type CapabilityContext } from "@/lib/capabilities";
+import { canAbortExposure, canStopLiveView, type CapabilityContext } from "@/lib/capabilities";
 import { useSessionCaptures, type SessionCapture } from "@/lib/captures/sessionCaptures";
 import { captureProgress } from "@/lib/commands/verify";
 import { epochMs } from "@/lib/status/statusView";
 import { formatExposure, formatNumber, formatTimestamp, MIDDOT } from "@/lib/format";
 import { useNow } from "@/lib/telemetry/statusStore";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
-import { captureGain, capturePayload, runCapture } from "../capture/captureCommand";
+import { CaptureButton } from "./CaptureButton";
 import { captureRetentionSummary } from "../capture/captureRetention";
 import { useCaptureSettings } from "../capture/captureSettings";
 import { CameraGate } from "./CameraGate";
@@ -42,7 +42,6 @@ import { formatOptionLabel } from "./cameraTabModel";
 import {
   appliedExposure,
   assetRole,
-  DEDICATED_STILL_SECONDARY,
   exposingLine,
   exposureComparison,
   formatBytes,
@@ -60,14 +59,14 @@ import { PlateSolve } from "./PlateSolve";
 import { CopyValue } from "./CopyValue";
 import { useInFlightCommand } from "./useLatestCommand";
 
-export function CaptureTab() {
+export function CaptureTab({ showCapture = true }: { showCapture?: boolean }) {
   const session = useCameraDescriptor();
   const ctx = useCapabilityContext({ camera: session.descriptor });
   const [shownAt] = useState(() => Date.now());
   return (
     <div data-slot="capture-tab" className="@container flex h-full min-h-0 min-w-0 flex-col overflow-y-auto bg-surface-1 text-fg">
       <CameraGate ctx={ctx} since={shownAt}>
-        <CaptureSection key={ctx.camera?.connectionId ?? "?"} ctx={ctx} session={session} />
+        <CaptureSection key={ctx.camera?.connectionId ?? "?"} ctx={ctx} session={session} showCapture={showCapture} />
       </CameraGate>
       <LatestResult />
       <SessionList />
@@ -80,14 +79,11 @@ export function CaptureTab() {
 
 // ── Capture ──────────────────────────────────────────────────────────────
 
-function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: CameraSession }) {
-  const client = useQueryClient();
+function CaptureSection({ ctx, session, showCapture }: { ctx: CapabilityContext; session: CameraSession; showCapture: boolean }) {
   const descriptor = session.descriptor;
   const selected = useSelectedFormat(descriptor);
   const exposure = useCaptureSettings((s) => s.exposure);
   const setExposure = useCaptureSettings((s) => s.setExposure);
-  const [since] = useState(() => Date.now());
-  const gain = captureGain(descriptor?.controls);
   const dedicated = descriptor?.capabilities.supports_dedicated_still === true;
   const shutter = dedicated && descriptor?.controls.find((control) => control.name === "shutter" && !control.read_only);
   const driverId = ctx.status?.camera?.driver_id ?? descriptor?.driver_id ?? null;
@@ -115,19 +111,7 @@ function CaptureSection({ ctx, session }: { ctx: CapabilityContext; session: Cam
             {selected.format ? `From the live-view stream: ${formatOptionLabel(selected.format, driverId)}` : "No stream format selected"}
           </p>
         ) : null}
-        <CommandButton
-          action="camera.capture"
-          label="Capture"
-          variant="default"
-          secondary={dedicated ? DEDICATED_STILL_SECONDARY : undefined}
-          payload={capturePayload(exposure, gain)}
-          capability={canCapture(ctx, selected.format)}
-          run={(confirmed) => runCapture({
-            client, descriptor, format: selected.format, exposure, gain, confirmed,
-            recoverable: ctx.commands?.has("camera.capture_result") ?? ctx.status?.camera?.capture_actions?.includes("camera.capture_result"),
-          })}
-          statusSince={since}
-        />
+        {showCapture && <CaptureButton ctx={ctx} descriptor={descriptor} />}
         <p role="note" aria-label="Capture retention policy" className="text-sm text-fg-secondary">
           <strong className="font-semibold text-fg">{RETENTION_POLICY_NAME}</strong>.{RETENTION_NOTE}
         </p>

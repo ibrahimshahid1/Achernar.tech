@@ -1,15 +1,14 @@
-/*
- * The vision feed's verdict for the focus assist (plan 6.1.9): reachability
- * of the telemetry socket (plan 4.6) plus the latest observation.
- */
-
-import { useMemo } from "react";
 import { defaultTelemetrySocketUrl } from "@/lib/telemetry/daemonSocket";
+import { useStatusStore } from "@/lib/telemetry/statusStore";
 import { useVisionFeed } from "@/lib/telemetry/visionObservation";
-import { focusAnalysis, type FocusAnalysis } from "./focusAnalysis";
+import { qualityState } from "../inspector/qualityModel";
+import { focusAnalysis } from "./focusAnalysis";
 
-export function useFocusAnalysis(): FocusAnalysis {
-  const reachable = useMemo(() => defaultTelemetrySocketUrl() !== null, []);
+export function useFocusAnalysis() {
+  const camera = useStatusStore((s) => s.data?.camera);
   const feed = useVisionFeed();
-  return focusAnalysis({ reachable, observation: feed.observation, last: feed.last, ageMs: feed.ageMs });
+  const direct = defaultTelemetrySocketUrl() !== null;
+  const { chip, obs } = qualityState(feed, direct, camera?.streaming === true, camera?.latest_frame?.format);
+  const { measured } = focusAnalysis({ reachable: direct, ...feed, observation: obs });
+  return { chip, measured, observation: obs };
 }

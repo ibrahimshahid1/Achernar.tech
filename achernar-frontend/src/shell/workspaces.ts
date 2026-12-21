@@ -50,8 +50,8 @@ export const SETTINGS_ENTRY = { label: "Settings", path: "/settings", icon: Sett
 
 export const LEGACY_PATH = "/legacy";
 
-/** Where `/` goes when nothing was stored (plan 5.2). Becomes /overview in M6. */
-export const DEFAULT_WORKSPACE = "/observe";
+/** Where `/` goes when nothing was stored (plan 5.2). */
+export const DEFAULT_WORKSPACE = "/overview";
 
 export function workspaceById(id: WorkspaceId): WorkspaceDef {
   return WORKSPACES.find((w) => w.id === id)!;

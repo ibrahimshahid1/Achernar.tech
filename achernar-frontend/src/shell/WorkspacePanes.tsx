@@ -20,16 +20,9 @@ export function PageScroll({ children, className }: { children: ReactNode; class
   );
 }
 
-export type NotYetMigratedId = "overview" | "intelligence" | "diagnostics";
+export type NotYetMigratedId = "intelligence" | "diagnostics";
 
-const NOT_YET: Readonly<Record<NotYetMigratedId, { title: string; moves: string; when: string; meanwhile: string; observe?: boolean }>> = {
-  overview: {
-    title: "Overview",
-    moves: "what is happening on the rig and whether anything is wrong: the link, each device, active alerts and this session's captures, at a glance.",
-    when: "Planned for milestone M6. Until then, / opens Observe.",
-    meanwhile: "Live view and camera control are in Observe. Connect and manage devices in Equipment.",
-    observe: true,
-  },
+const NOT_YET: Readonly<Record<NotYetMigratedId, { title: string; moves: string; when: string; meanwhile: string }>> = {
   intelligence: {
     title: "Intelligence",
     moves: "the automation annunciator, the autonomy ladder, model states, COC cloud validation and the drift advisory (Automation & models).",
@@ -61,11 +54,6 @@ export function NotYetMigrated({ id }: { id: NotYetMigratedId }) {
             <Button asChild variant="outline">
               <Link to="/legacy">Open legacy console</Link>
             </Button>
-            {copy.observe ? (
-              <Button asChild variant="outline">
-                <Link to="/observe">Open Observe</Link>
-              </Button>
-            ) : null}
           </div>
         </div>
       </Pane>

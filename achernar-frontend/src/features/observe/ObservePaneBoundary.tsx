@@ -7,12 +7,15 @@
 
 import type { ErrorInfo, ReactNode } from "react";
 import { PaneBoundary } from "@/components/instrument";
+import { describeError } from "@/components/instrument/describeError";
 import { cn } from "@/lib/utils";
+import { recordPaneError } from "./history/activityModel";
 import { noteFixtureCrash } from "./fixtureCrash";
 
 export function ObservePaneBoundary({ name, children, className }: { name: string; children: ReactNode; className?: string }) {
   const onError = (error: unknown, info: ErrorInfo) => {
     noteFixtureCrash(error, name.toLowerCase());
+    recordPaneError(name, describeError(error));
     console.error(`${name} failed to render`, error, info.componentStack);
   };
   return (

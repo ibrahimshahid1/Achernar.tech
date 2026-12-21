@@ -26,6 +26,8 @@ export interface SeriesSpec {
   /** Fixed categorical slot (plan 3.5): never cycled, never recoloured on filter. */
   slot: VizSlot;
   unit?: string;
+  /** Dashed in every theme for shadow comparisons. */
+  dashed?: boolean;
 }
 
 /** Column-aligned data: x in epoch seconds, then one array per series. null is a gap. */
@@ -100,7 +102,7 @@ export function visibleSeries(series: readonly SeriesSpec[], night: boolean): { 
 
 /** Changes that need a new uPlot instance (series set, slots). */
 export function seriesStructureKey(series: readonly SeriesSpec[]): string {
-  return series.map((s) => `${s.id}:${s.slot}`).join("|");
+  return series.map((s) => `${s.id}:${s.slot}:${s.dashed ?? false}`).join("|");
 }
 
 export type ThemeChangeAction = "redraw" | "recreate";
@@ -273,6 +275,7 @@ export interface BuildOptionsInput {
   zone?: TickZone;
   tzDate?: (ts: number) => Date;
   now?: () => number;
+  syncKey?: string;
 }
 
 /** The complete uPlot options for a chart. Pure: no uPlot runtime is needed to build or test them. */
@@ -296,6 +299,7 @@ export function buildChartOptions(input: BuildOptionsInput): uPlot.Options {
     legend: { show: false },
     cursor: {
       y: false,
+      sync: input.syncKey ? { key: input.syncKey, scales: ["x", null] } : undefined,
       points: { show: false },
       drag: { x: false, y: false, setScale: false },
     },
@@ -320,7 +324,7 @@ export function buildChartOptions(input: BuildOptionsInput): uPlot.Options {
           label: s.label,
           stroke: () => seriesStroke(getTokens(), s.slot),
           width: LINE_WIDTH,
-          dash: seriesDash(s.slot, night),
+          dash: s.dashed ? [...DASH_PATTERN.dash!] : seriesDash(s.slot, night),
           spanGaps: false,
           points: {
             size: MARKER_SIZE,

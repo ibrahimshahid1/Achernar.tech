@@ -2,14 +2,15 @@
  * Routes (redesign plan 5.2). The shell's routes render inside AppShell;
  * /label/coc and /__lab stay outside it (App.tsx).
  *
- *   /                      → the last workspace on this device, else /observe (until Overview ships in M6)
+ *   /                      → the last workspace on this device, else /overview
  *   /observe, /observe/focus  Observe, Live and Focus modes (?panel= belongs to Observe)
  *   /equipment[/:kind]     Rig list and device details
- *   /overview, /intelligence[/*], /diagnostics[/*]    Planned for M6 and M7
+ *   /overview                Session, rig, measurements, alerts and activity
+ *   /intelligence[/*], /diagnostics[/*]    Planned for M7
  *   /plan, /library        Planned notices
  *   /settings              Settings
  *   /legacy                the old HardwareConsole inside the shell (Night: a notice)
- *   /dashboard             → /legacy (→ /overview after M6)
+ *   /dashboard             → /overview
  *   /run                   → /observe (RUN_REDIRECT_TARGET)
  *   *                      Not found, with links
  *
@@ -21,7 +22,7 @@
 
 import { Navigate, type RouteObject } from "react-router-dom";
 import { LegacyRoute } from "@/shell/LegacyRoute";
-import { EquipmentDevice, HomeRedirect, ObservePage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
+import { EquipmentDevice, HomeRedirect, ObservePage, OverviewPage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
 import { LibraryPlanned, NotYetMigrated, PlanPlanned } from "@/shell/WorkspacePanes";
 import AppShell from "./AppShell";
 import NotFound from "./NotFound";
@@ -35,8 +36,8 @@ export { DEFAULT_WORKSPACE } from "@/shell/workspaces";
  */
 export const RUN_REDIRECT_TARGET = "/observe";
 
-/** /dashboard → /legacy until M6, then /overview. */
-export const DASHBOARD_REDIRECT_TARGET = "/legacy";
+/** Overview replaces the former dashboard landing page. */
+export const DASHBOARD_REDIRECT_TARGET = "/overview";
 
 // A route table, not a component module: Fast Refresh reloads it whole.
 // eslint-disable-next-line react-refresh/only-export-components
@@ -48,7 +49,7 @@ export const SHELL_ROUTES: RouteObject[] = [
       { index: true, element: <HomeRedirect /> },
       { path: "observe", element: <WorkspaceRoute key="observe" name="Observe"><ObservePage mode="live" /></WorkspaceRoute> },
       { path: "observe/focus", element: <WorkspaceRoute key="observe" name="Observe"><ObservePage mode="focus" /></WorkspaceRoute> },
-      { path: "overview", element: <WorkspaceRoute key="overview" name="Overview"><NotYetMigrated id="overview" /></WorkspaceRoute> },
+      { path: "overview", element: <WorkspaceRoute key="overview" name="Overview"><OverviewPage /></WorkspaceRoute> },
       { path: "equipment", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
       { path: "equipment/:kind", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
       { path: "intelligence/*", element: <WorkspaceRoute key="intelligence" name="Intelligence"><NotYetMigrated id="intelligence" /></WorkspaceRoute> },

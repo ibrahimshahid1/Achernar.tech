@@ -36,6 +36,7 @@ export interface Prefs {
   characterShortcuts: boolean;
   /** The first Night use showed the calibration line (plan 3.4). */
   nightCalibrated: boolean;
+  keepScreenAwake: boolean;
   /** Sidebar collapsed to its 48 px rail (large class only). */
   sidebarCollapsed: boolean;
   /** The last workspace route, for `/` (plan 5.2). */
@@ -49,6 +50,7 @@ export const DEFAULT_PREFS: Readonly<Prefs> = {
   density: "regular",
   characterShortcuts: true,
   nightCalibrated: false,
+  keepScreenAwake: true,
   sidebarCollapsed: false,
   lastWorkspace: null,
 };
@@ -78,6 +80,7 @@ export function parsePrefs(raw: unknown): Prefs {
     density: p.density === "compact" ? "compact" : "regular",
     characterShortcuts: typeof p.characterShortcuts === "boolean" ? p.characterShortcuts : DEFAULT_PREFS.characterShortcuts,
     nightCalibrated: p.nightCalibrated === true,
+    keepScreenAwake: p.keepScreenAwake !== false,
     sidebarCollapsed: p.sidebarCollapsed === true,
     lastWorkspace: typeof p.lastWorkspace === "string" && p.lastWorkspace.startsWith("/") ? p.lastWorkspace : null,
   };
@@ -165,6 +168,7 @@ export function pickPrefs(state: Prefs): Prefs {
     density: state.density,
     characterShortcuts: state.characterShortcuts,
     nightCalibrated: state.nightCalibrated,
+    keepScreenAwake: state.keepScreenAwake,
     sidebarCollapsed: state.sidebarCollapsed,
     lastWorkspace: state.lastWorkspace,
   };

@@ -70,9 +70,9 @@ export function liveStretchOf(controls: readonly CamParam[] | null | undefined):
 }
 
 /** Focus mode's provenance (plan 6.1.9): "Preview JPEG 960×640 · display-referred · not measured". */
-export function focusProvenance(encoding: string | null, width: number | null, height: number | null): string {
+export function focusProvenance(encoding: string | null, width: number | null, height: number | null, measured = false): string {
   const size = width && height ? ` ${width}×${height}` : "";
-  return `Preview ${encoding ?? "JPEG"}${size} · display-referred · not measured`;
+  return `Preview ${encoding ?? "JPEG"}${size} · display-referred · ${measured ? "measurements from sensor stream" : "not measured"}`;
 }
 
 /** The download name: achernar-preview-<UTC>.jpg, e.g. achernar-preview-20261124T051230Z.jpg. */

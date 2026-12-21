@@ -13,11 +13,10 @@
  *   own. Fullscreen is only ever requested on document.documentElement.
  *
  * The viewer and the inspector each have their own error boundary (D22).
- * The bottom panel (Timeline, Trends, Activity) arrives in M6.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { usePanelRef, type PanelSize } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -27,7 +26,8 @@ import { usePrefs } from "@/lib/theme/prefs";
 import { acquireStatusPump } from "@/lib/telemetry/statusStore";
 import { cn } from "@/lib/utils";
 import { FocusLoupeHud } from "./focus/FocusLoupe";
-import { PAGE_KEYSHORTCUTS, pageKey } from "./keys";
+import { useFocusJog } from "./focus/useFocusJog";
+import { PAGE_KEYSHORTCUTS, focusJogSteps, pageKey } from "./keys";
 import {
   INSPECTOR_SPECS,
   inspectorClass,
@@ -37,6 +37,7 @@ import {
   viewportTooNarrow,
   type InspectorClass,
 } from "./layout/observeLayout";
+import { DesktopHistoryLayout, MobileHistory } from "./history/ObserveHistoryLayout";
 import { stepPanel } from "./inspectorPanels";
 import { ObserveInspector } from "./ObserveInspector";
 import { useInspectorPanel } from "./useInspectorPanel";
@@ -44,6 +45,8 @@ import { ObservePaneBoundary } from "./ObservePaneBoundary";
 import { ObserveToolbar } from "./ObserveToolbar";
 import { useObserveStore } from "./observeStore";
 import { ImageViewport } from "./viewer/ImageViewport";
+
+const MobileObserveActions = lazy(() => import("./inspector/MobileObserveControls"));
 
 export interface ObservePageProps {
   mode: "live" | "focus";
@@ -96,29 +99,37 @@ function useAutoHide(active: boolean) {
 }
 
 export default function ObservePage({ mode }: ObservePageProps) {
+  const jogFocus = useFocusJog();
   const client = useQueryClient();
   useEffect(() => acquireStatusPump(client), [client]);
 
   const windowClass = useWindowClass();
   const extraLarge = useExtraLarge();
   const cls: InspectorClass = inspectorClass(windowClass.width, extraLarge);
+  const phone = windowClass.width === "compact" && !windowClass.compactHeight;
   const sheet = cls === "sheet";
   const characterShortcuts = usePrefs((p) => p.characterShortcuts);
 
-  const immersive = useShellStore((s) => s.immersive);
+  const [manualImmersive, setManualImmersive] = useState(false);
+  const immersive = windowClass.compactHeight || manualImmersive;
+  const inline = phone && !immersive;
   const setImmersive = useShellStore((s) => s.setImmersive);
   const inspectorOpen = useObserveStore((s) => s.inspectorOpen);
   const setInspectorOpen = useObserveStore((s) => s.setInspectorOpen);
   const { panel, setPanel } = useInspectorPanel(mode);
   const autoHide = useAutoHide(immersive);
   const requestedFullscreen = useRef(false);
+  useEffect(() => {
+    if (immersive) setInspectorOpen(false);
+  }, [immersive, setInspectorOpen]);
 
   // ── Immersive ─────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (windowClass.compactHeight) setImmersive(true);
-  }, [windowClass.compactHeight, setImmersive]);
-
-  useEffect(() => () => setImmersive(false), [setImmersive]);
+  // Publish the derived layout before paint. Rotating back ends automatic
+  // immersive mode while preserving an explicit fullscreen choice.
+  useLayoutEffect(() => {
+    setImmersive(immersive);
+    return () => setImmersive(false);
+  }, [immersive, setImmersive]);
 
   const leaveFullscreen = useCallback(() => {
     if (requestedFullscreen.current && document.fullscreenElement === document.documentElement) {
@@ -130,10 +141,10 @@ export default function ObservePage({ mode }: ObservePageProps) {
   const toggleImmersive = useCallback(() => {
     if (immersive) {
       leaveFullscreen();
-      if (!windowClass.compactHeight) setImmersive(false);
+      setManualImmersive(false);
       return;
     }
-    setImmersive(true);
+    setManualImmersive(true);
     if (fullscreenAvailable() && !document.fullscreenElement) {
       requestedFullscreen.current = true;
       // Only <html>: the Night guard, dimmer, banners and Stop stay above the page (plan 3.4).
@@ -141,7 +152,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
         requestedFullscreen.current = false;
       });
     }
-  }, [immersive, leaveFullscreen, setImmersive, windowClass.compactHeight]);
+  }, [immersive, leaveFullscreen]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -149,12 +160,12 @@ export default function ObservePage({ mode }: ObservePageProps) {
       // The browser's own exit (Esc) also leaves immersive, unless the window is compact-height.
       if (requestedFullscreen.current && !document.fullscreenElement) {
         requestedFullscreen.current = false;
-        if (!windowClass.compactHeight) setImmersive(false);
+        setManualImmersive(false);
       }
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
-  }, [setImmersive, windowClass.compactHeight]);
+  }, []);
 
   useEffect(() => () => leaveFullscreen(), [leaveFullscreen]);
 
@@ -214,13 +225,21 @@ export default function ObservePage({ mode }: ObservePageProps) {
     autoHide.poke();
     if (event.key === "Escape" && immersive && !windowClass.compactHeight && !event.defaultPrevented) {
       leaveFullscreen();
-      setImmersive(false);
+      setManualImmersive(false);
+      return;
+    }
+    const jog = mode === "focus" && !event.defaultPrevented ? focusJogSteps(event, characterShortcuts) : null;
+    if (jog !== null) {
+      event.preventDefault();
+      jogFocus(jog);
       return;
     }
     const key = pageKey(event, characterShortcuts);
     if (!key) return;
     event.preventDefault();
-    if (key === "inspector") toggleInspector();
+    if (key === "inspector") {
+      if (!inline) toggleInspector();
+    }
     else setPanel(stepPanel(mode, panel, key === "next-tab" ? 1 : -1));
   };
 
@@ -232,7 +251,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
 
   const inspector = (
     <ObservePaneBoundary name="Inspector" className="h-full">
-      <ObserveInspector mode={mode} />
+      <ObserveInspector mode={mode} compact={inline} />
     </ObservePaneBoundary>
   );
 
@@ -241,14 +260,14 @@ export default function ObservePage({ mode }: ObservePageProps) {
       data-slot="observe-toolbar"
       className={cn(
         "shrink-0 border-b border-border",
-        immersive && "absolute inset-x-0 top-0 z-10",
+        immersive && "absolute inset-x-0 top-0 z-10 pe-16 ps-14",
         !autoHide.visible && "invisible",
       )}
     >
       <ObserveToolbar
         mode={mode}
-        inspectorOpen={sheet ? inspectorOpen : expanded}
-        onToggleInspector={toggleInspector}
+        inspectorOpen={sheet || immersive ? inspectorOpen : expanded}
+        onToggleInspector={inline ? undefined : toggleInspector}
         onToggleImmersive={toggleImmersive}
       />
     </div>
@@ -261,7 +280,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
       data-slot="observe-page"
       data-mode={mode}
       data-immersive={immersive || undefined}
-      aria-keyshortcuts={PAGE_KEYSHORTCUTS}
+      aria-keyshortcuts={mode === "focus" ? PAGE_KEYSHORTCUTS + " J K Shift+J Shift+K" : PAGE_KEYSHORTCUTS}
       onKeyDown={onKeyDown}
       onPointerMove={autoHide.poke}
       onPointerDown={autoHide.poke}
@@ -269,11 +288,20 @@ export default function ObservePage({ mode }: ObservePageProps) {
     >
       <h1 className="sr-only">{mode === "focus" ? "Observe · Focus" : "Observe · Live"}</h1>
       {toolbar}
-      <div className="flex min-h-0 flex-1">
-        {sheet || !spec || !layout ? (
+      <div className={cn("flex min-h-0 flex-1", inline && "flex-col overflow-y-auto")} data-slot={inline ? "observe-phone" : undefined}>
+        {inline ? (
           <>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{viewer}</div>
-            <Sheet open={sheet && inspectorOpen && !immersive} onOpenChange={setInspectorOpen}>
+            <div className="flex aspect-[3/2] max-h-[55dvh] min-w-0 shrink-0 flex-col">{viewer}</div>
+            <aside aria-label="Inspector" className="min-w-0 border-t border-border">{inspector}</aside>
+            <MobileHistory mode={mode} inline />
+          </>
+        ) : immersive || sheet || !spec || !layout ? (
+          <>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {viewer}
+              {!immersive && <MobileHistory mode={mode} inline={false} />}
+            </div>
+            <Sheet open={(sheet || immersive) && inspectorOpen} onOpenChange={setInspectorOpen}>
               <SheetContent side="right" className="w-full gap-0 p-0" style={{ maxWidth: SHEET_MAX_PX }}>
                 <SheetHeader className="sr-only">
                   <SheetTitle>Inspector</SheetTitle>
@@ -295,7 +323,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
             }}
           >
             <ResizablePanel id="viewer" onResize={onViewerResize} className="flex min-h-0 min-w-0 flex-col">
-              {viewer}
+              <DesktopHistoryLayout mode={mode} cls={cls}>{viewer}</DesktopHistoryLayout>
             </ResizablePanel>
             <ResizableHandle aria-label="Resize inspector" className={cn(immersive && "hidden")} />
             <ResizablePanel
@@ -316,6 +344,11 @@ export default function ObservePage({ mode }: ObservePageProps) {
           </ResizablePanelGroup>
         )}
       </div>
+      {inline && (
+        <Suspense fallback={null}>
+          <MobileObserveActions />
+        </Suspense>
+      )}
     </div>
   );
 }

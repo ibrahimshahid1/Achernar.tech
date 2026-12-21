@@ -33,7 +33,7 @@ export interface FocusAnalysis {
   measured: boolean;
 }
 
-const MEASURED = new Set(["Valid", "NoUsableStars", "NoSources", "EmptyFrame"]);
+const MEASURED = new Set(["Valid", "NoUsableStars", "NoSources", "EmptyFrame", "BackgroundUnavailable", "DetectionUnavailable"]);
 
 export function focusAnalysis(input: FocusAnalysisInput): FocusAnalysis {
   if (!input.reachable) {

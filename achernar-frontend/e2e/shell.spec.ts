@@ -268,21 +268,22 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
 });
 
 test.describe("routes (plan 5.2)", () => {
-  test("/ goes to /observe on a fresh device, then to the last workspace", async ({ page }) => {
+  test("/ goes to /overview on a fresh device, then to the last workspace", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/");
-    await expect(page).toHaveURL(/\/observe$/);
+    await expect(page).toHaveURL(/\/overview$/);
+    await expect(page.locator('[data-slot="overview"]')).toBeVisible();
     await page.goto("/equipment");
     await expect(page.getByRole("link", { name: "Open legacy console" })).toBeVisible();
     await page.goto("/");
     await expect(page).toHaveURL(/\/equipment$/);
   });
 
-  test("/dashboard goes to /legacy, /run to /observe; unknown paths show Not found", async ({ page }) => {
+  test("/dashboard goes to /overview, /run to /observe; unknown paths show Not found", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/dashboard");
-    await expect(page).toHaveURL(/\/legacy$/);
-    await expect(page.locator(".legacy-root .app-root")).toBeVisible();
+    await expect(page).toHaveURL(/\/overview$/);
+    await expect(page.locator('[data-slot="overview"]')).toBeVisible();
     await page.goto("/run");
     await expect(page).toHaveURL(/\/observe$/);
     await page.goto("/no-such-page");

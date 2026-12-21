@@ -13,7 +13,9 @@ import { resolveHome } from "./workspaces";
 /** Observe (the other M4 workstream): mode "live" at /observe, "focus" at /observe/focus. */
 export const ObservePage = lazy(() => import("@/features/observe/ObservePage"));
 
-/** Settings: its own chunk, like every workspace but the default. */
+export const OverviewPage = lazy(() => import("@/features/overview/OverviewPage"));
+
+/** Settings loads when first opened. */
 export const SettingsPage = lazy(() => import("@/shell/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 /** `/`: the last workspace on this device, else the default (plan 5.2). */

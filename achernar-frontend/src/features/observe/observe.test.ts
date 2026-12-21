@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { focusAnalysis, MEASUREMENTS_NEED_DIRECT } from "./focus/focusAnalysis";
-import { isEditableTarget, pageKey, viewportKey } from "./keys";
+import { focusJogSteps, isEditableTarget, pageKey, viewportKey } from "./keys";
 import { INSPECTOR_SPECS, inspectorClass, LAYOUT_KEY, loadInspectorLayout, saveInspectorLayout, viewportTooNarrow } from "./layout/observeLayout";
 import { resolvePanel, stepPanel } from "./inspectorPanels";
 import { nextStretch } from "./observeStore";
@@ -40,6 +40,12 @@ describe("Observe keys (plan 5.7)", () => {
     expect(viewportKey(key("f", document.body, { metaKey: true }), true)).toBeNull();
     expect(viewportKey(key("f"), false)).toBeNull();
     expect(pageKey(key("]"), false)).toBeNull();
+  });
+
+  it("uses 100-step focus jogs only when Shift is held", () => {
+    expect(focusJogSteps(key("K"), true)).toBe(10);
+    expect(focusJogSteps({ ...key("K"), shiftKey: true }, true)).toBe(100);
+    expect(focusJogSteps({ ...key("j"), repeat: true }, true)).toBeNull();
   });
 
   it("S cycles Off → Boost → Manual → Off", () => {

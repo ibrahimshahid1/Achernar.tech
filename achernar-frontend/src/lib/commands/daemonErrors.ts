@@ -166,6 +166,7 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
   focus_safety_violation: "Refused by an autofocus safety limit",
   focus_measurement_unavailable: "Autofocus could not measure the frames",
   focus_device_not_connected: "A device autofocus needs is not connected",
+  focus_busy: "Wait for the current camera operation before starting autofocus",
   focus_unqualified: "Autofocus is not qualified for this camera and focuser",
   focus_timeout: "Autofocus timed out",
   focus_hardware_error: "A device reported an error during autofocus",

@@ -16,6 +16,7 @@ import { useAmbientTheme, useThemeTokens, wellThemeFor, type ThemeTokens } from 
 import { cn } from "@/lib/utils";
 import {
   buildChartOptions,
+  DASH_PATTERN,
   createRedrawScheduler,
   isEmptyData,
   seriesDash,
@@ -28,6 +29,11 @@ import {
   type VizSlot,
 } from "./timeSeriesModel";
 
+export interface TimeSeriesMarkers {
+  transitions: readonly number[];
+  best?: { atSeconds: number; value: number } | null;
+}
+
 export interface TimeSeriesProps {
   source: TimeSeriesSource;
   series: readonly SeriesSpec[];
@@ -39,6 +45,8 @@ export interface TimeSeriesProps {
   height?: number;
   zone?: TickZone;
   className?: string;
+  syncKey?: string;
+  markers?: TimeSeriesMarkers;
 }
 
 /* Legend swatches use the shadcn chart-N colours (= viz-N). Labels stay well-fg-muted. */
@@ -63,7 +71,7 @@ const UPLOT_LAYOUT = cn(
   "[&_.u-cursor-y]:hidden [&_.u-select]:hidden [&_.u-legend]:hidden [&_.u-off]:hidden",
 );
 
-export function TimeSeries({ source, series, label, windowSeconds, height = 160, zone = "local", className }: TimeSeriesProps) {
+export function TimeSeries({ source, series, label, windowSeconds, height = 160, zone = "local", className, syncKey, markers }: TimeSeriesProps) {
   const wellRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<uPlot | null>(null);
@@ -71,18 +79,24 @@ export function TimeSeries({ source, series, label, windowSeconds, height = 160,
   const wellTheme = ambient === null ? undefined : wellThemeFor(ambient);
   const { tokens, theme, version } = useThemeTokens(wellRef);
   const tokensRef = useRef<ThemeTokens | null>(tokens);
+  const markersRef = useRef(markers);
   const [empty, setEmpty] = useState(false);
 
   // Ready once the well has its own theme and the tokens were read under it.
   const ready = tokens !== null && wellTheme !== undefined && theme === wellTheme;
   const night = theme === "night";
   const { shown, hiddenCount } = visibleSeries(series, night);
-  const structure = `${seriesStructureKey(shown)}/${windowSeconds ?? ""}/${zone}/${height}`;
+  const structure = `${seriesStructureKey(shown)}/${windowSeconds ?? ""}/${zone}/${height}/${syncKey ?? ""}`;
   const shownCount = shown.length;
 
   useLayoutEffect(() => {
     tokensRef.current = tokens;
   }, [tokens]);
+
+  useLayoutEffect(() => {
+    markersRef.current = markers;
+    if (markers) chartRef.current?.redraw(false);
+  }, [markers]);
 
   // Create; recreate when Night flips or the series structure changes.
   useEffect(() => {
@@ -98,8 +112,42 @@ export function TimeSeries({ source, series, label, windowSeconds, height = 160,
       height,
       windowSeconds,
       zone,
+      syncKey,
       tzDate: (ts) => uPlot.tzDate(new Date(ts * 1000), "Etc/UTC"),
     });
+    options.hooks = {
+      draw: [(plot) => {
+        const visibleMarkers = markersRef.current;
+        const colors = tokensRef.current;
+        if (!visibleMarkers || !colors) return;
+        const { ctx, bbox } = plot;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height);
+        ctx.clip();
+        ctx.strokeStyle = colors.vizCursor;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        for (const at of visibleMarkers.transitions) {
+          const x = plot.valToPos(at, "x", true);
+          if (x < bbox.left || x > bbox.left + bbox.width) continue;
+          ctx.moveTo(x, bbox.top);
+          ctx.lineTo(x, bbox.top + bbox.height);
+        }
+        ctx.stroke();
+        if (visibleMarkers.best) {
+          const x = plot.valToPos(visibleMarkers.best.atSeconds, "x", true);
+          const y = plot.valToPos(visibleMarkers.best.value, "y", true);
+          if (Number.isFinite(x) && Number.isFinite(y)) {
+            ctx.fillStyle = colors.vizCursor;
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, 2 * Math.PI);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }],
+    };
     const data = toGapAware(source.read(), shown.length);
     const chart = new uPlot(options, data, el);
     // An authored canvas: Night tokens already; the luma filter must skip it.
@@ -182,7 +230,7 @@ export function TimeSeries({ source, series, label, windowSeconds, height = 160,
       {shown.length > 0 ? (
         <ul className="flex flex-wrap gap-x-3 gap-y-1 px-2 py-1 text-xs text-well-fg-muted" aria-label="Series">
           {shown.map((s) => {
-            const dash = seriesDash(s.slot, night);
+            const dash = s.dashed ? DASH_PATTERN.dash : seriesDash(s.slot, night);
             return (
               <li key={s.id} className="inline-flex items-center gap-1">
                 <svg width="16" height="8" aria-hidden="true" focusable="false" className={SLOT_TEXT[s.slot]}>

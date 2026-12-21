@@ -30,6 +30,7 @@ function Row({ label, htmlFor, labelId, hint, children }: { label: string; htmlF
 }
 
 export function SettingsPage() {
+  const keepScreenAwake = usePrefs((s) => s.keepScreenAwake);
   const characterShortcuts = usePrefs((s) => s.characterShortcuts);
   return (
     <PageScroll>
@@ -46,6 +47,19 @@ export function SettingsPage() {
           <div role="group" aria-labelledby="settings-density-label">
             <DensityChoice />
           </div>
+        </Row>
+      </Pane>
+      <Pane title="Display" bodyClassName="@container">
+        <Row
+          label="Keep screen awake"
+          htmlFor="settings-keep-screen-awake"
+          hint="On touch devices while Observe is streaming or exposing. Where available, this uses the browser's screen wake lock."
+        >
+          <Switch
+            id="settings-keep-screen-awake"
+            checked={keepScreenAwake}
+            onCheckedChange={(checked) => usePrefs.getState().set({ keepScreenAwake: checked })}
+          />
         </Row>
       </Pane>
       <Pane title="Keyboard" data-page="settings-keyboard" bodyClassName="@container">

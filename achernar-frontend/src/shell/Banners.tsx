@@ -13,7 +13,7 @@ import { usePrefs } from "@/lib/theme/prefs";
 import { AlertBanner } from "./AlertBanner";
 import { useNotices } from "./shellUi";
 import { StoppedBanner } from "./StoppedBanner";
-import { DimmerSlider } from "./ThemeControls";
+const DimmerSlider = lazy(() => import("./ThemeControls").then((m) => ({ default: m.DimmerSlider })));
 
 export const NIGHT_CALIBRATION = "Set screen brightness to minimum, then adjust the dimmer until text is just readable.";
 
@@ -46,7 +46,9 @@ function NightCalibration() {
   return (
     <div data-slot="night-calibration" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5">
       <p className="min-w-0 flex-1 text-base text-fg">{NIGHT_CALIBRATION}</p>
-      <DimmerSlider className="w-72 max-w-full" showReset={false} />
+      <Suspense fallback={null}>
+        <DimmerSlider className="w-72 max-w-full" showReset={false} />
+      </Suspense>
       <Button type="button" variant="outline" size="sm" onClick={() => usePrefs.getState().set({ nightCalibrated: true })}>
         Done
       </Button>

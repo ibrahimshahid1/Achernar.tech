@@ -1,3 +1,4 @@
+import { appliedExposure } from "@/lib/captures/captureReadout";
 /*
  * Capture tab words (redesign plan 6.1.5, 4.8). Pure.
  *
@@ -6,7 +7,7 @@
  */
 
 import type { CaptureResult } from "@/api/achernar";
-import { formatExposure, formatNumber, formatTemperature, MIDDOT, NO_DATA, TIMES, withUnit } from "@/lib/format";
+import { formatExposure, formatNumber, formatTemperature, MIDDOT, NO_DATA, withUnit } from "@/lib/format";
 
 /** Kept verbatim from CameraControls (plan 4.4, 6.1.5). The first sentence is the policy's name. */
 export const RETENTION_POLICY_NAME = "Keep camera originals";
@@ -69,14 +70,7 @@ export function shortSha(sha256: string): string {
   return sha256.length > 12 ? `${sha256.slice(0, 12)}…` : sha256;
 }
 
-export function frameSize(result: Pick<CaptureResult, "width" | "height">): string {
-  return `${result.width}${TIMES}${result.height}`;
-}
-
-/** The delivered exposure as the camera named it ("1/30 s"), else in seconds. */
-export function appliedExposure(meta: CaptureResult["metadata"]): string {
-  return meta.shutter && meta.shutter.toLowerCase() !== "bulb" ? formatExposure(meta.shutter) : formatExposure(meta.exposure);
-}
+export { appliedExposure, frameSize } from "@/lib/captures/captureReadout";
 
 /** "−0.58 stop": the daemon's signed error between delivered and requested. */
 export function stopsError(stops: number | null | undefined): string {

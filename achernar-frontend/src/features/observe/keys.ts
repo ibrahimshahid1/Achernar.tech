@@ -19,6 +19,7 @@ interface KeyLike {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
   target: EventTarget | null;
   repeat?: boolean;
 }
@@ -76,5 +77,15 @@ export function pageKey(event: KeyLike, characterShortcuts: boolean): PageKey | 
       return "next-tab";
     default:
       return null;
+  }
+}
+
+export function focusJogSteps(event: KeyLike, characterShortcuts: boolean): number | null {
+  if (!guard(event, characterShortcuts) || event.repeat) return null;
+  const step = event.shiftKey ? 100 : 10;
+  switch (event.key.toLowerCase()) {
+    case "j": return -step;
+    case "k": return step;
+    default: return null;
   }
 }

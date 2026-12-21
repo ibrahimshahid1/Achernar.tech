@@ -57,9 +57,9 @@ function at(path: string) {
 }
 
 describe("routes (plan 5.2)", () => {
-  it("/ goes to /observe until Overview ships", () => {
-    expect(DEFAULT_WORKSPACE).toBe("/observe");
-    expect(at("/")).toBe("/observe");
+  it("/ defaults to /overview", () => {
+    expect(DEFAULT_WORKSPACE).toBe("/overview");
+    expect(at("/")).toBe("/overview");
   });
 
   it("/ returns to the last workspace stored on this device", () => {
@@ -68,20 +68,20 @@ describe("routes (plan 5.2)", () => {
   });
 
   it("resolveHome accepts workspace routes only", () => {
-    expect(resolveHome(null)).toBe("/observe");
+    expect(resolveHome(null)).toBe("/overview");
     expect(resolveHome("/observe/focus")).toBe("/observe/focus");
     expect(resolveHome("/equipment/mount")).toBe("/equipment/mount");
     expect(resolveHome("/plan")).toBe("/plan");
     for (const notAWorkspace of ["/legacy", "/settings", "/dashboard", "/nope", "/observe/other", "observe"]) {
-      expect(resolveHome(notAWorkspace), notAWorkspace).toBe("/observe");
+      expect(resolveHome(notAWorkspace), notAWorkspace).toBe("/overview");
     }
   });
 
-  it("/dashboard goes to /legacy and /run to /observe", () => {
-    expect(DASHBOARD_REDIRECT_TARGET).toBe("/legacy");
+  it("/dashboard goes to /overview and /run to /observe", () => {
+    expect(DASHBOARD_REDIRECT_TARGET).toBe("/overview");
     expect(RUN_REDIRECT_TARGET).toBe("/observe");
-    expect(at("/dashboard")).toBe("/legacy");
-    expect(screen.getByText("page:legacy")).toBeTruthy();
+    expect(at("/dashboard")).toBe("/overview");
+    expect(screen.getByText("page:overview")).toBeTruthy();
     cleanup();
     expect(at("/run")).toBe("/observe");
     expect(screen.getByText(/^page:observe/)).toBeTruthy();

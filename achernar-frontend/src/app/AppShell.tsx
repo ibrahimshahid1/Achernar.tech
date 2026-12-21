@@ -16,6 +16,8 @@
  */
 
 import { useEffect, type CSSProperties } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { acquireObserveHistory } from "@/features/observe/history/sessionHistory";
 import { Outlet, useLocation } from "react-router-dom";
 import { FOCUS_RING } from "@/components/instrument/tones";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -24,7 +26,7 @@ import { useWindowClass } from "@/lib/layout/useWindowClass";
 import { applyPrefs, pickPrefs, usePrefs } from "@/lib/theme/prefs";
 import { cn } from "@/lib/utils";
 import { Banners } from "@/shell/Banners";
-import { Header } from "@/shell/Header";
+import { Header, NavMenuButton } from "@/shell/Header";
 import { LiveRegions } from "@/shell/LiveRegions";
 import { onDemand } from "@/shell/OnDemand";
 import { BottomNav, MoreSheet, NavSheet, Rail, ShellSidebar } from "@/shell/NavItems";
@@ -105,6 +107,8 @@ function useNightContextMenu() {
  * else: the alert feed and the polite link announcements.
  */
 function ShellTicker() {
+  const client = useQueryClient();
+  useEffect(() => acquireObserveHistory(client), [client]);
   useAlertFeed();
   useLinkAnnouncements();
   return null;
@@ -169,7 +173,14 @@ export default function AppShell() {
       </div>
       {statusBar ? <StatusBar /> : null}
       {bottomNav ? <BottomNav /> : null}
-      {immersive ? <FloatingStop /> : null}
+      {immersive ? (
+        <>
+          <div className="fixed start-[max(0.25rem,env(safe-area-inset-left))] top-[max(0.25rem,env(safe-area-inset-top))] z-40">
+            <NavMenuButton />
+          </div>
+          <FloatingStop />
+        </>
+      ) : null}
       <LiveRegions />
       <EmergencyDialog />
       <CommandPalette />

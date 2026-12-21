@@ -14,38 +14,27 @@
  * workspace crash.
  */
 
-import { Command, EllipsisVertical, Keyboard, Menu, PanelLeft, Search, Settings } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { EllipsisVertical, Menu, PanelLeft, Search } from "lucide-react";
+import { useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { unacknowledgedCount } from "@/lib/alerts";
+import { lazy, Suspense } from "react";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useWindowClass } from "@/lib/layout/useWindowClass";
 import { ariaKeyShortcuts, formatShortcut } from "@/lib/keyboard/shortcuts";
-import { usePrefs, type ThemePref } from "@/lib/theme/prefs";
+import { usePrefs } from "@/lib/theme/prefs";
 import { cn } from "@/lib/utils";
 import { ActivitySentence } from "./ActivitySentence";
-import { AlertBell } from "./AlertCenter";
+import { AlertBell } from "./AlertBell";
 import { Brand } from "./Brand";
 import { LinkChip } from "./LinkChip";
 import { toggleNavigation } from "./navModel";
 import { NightToggle } from "./NightToggle";
 import { RigChip } from "./RigChip";
-import { resetNightDimmer, useShellUi } from "./shellUi";
+import { useShellUi } from "./shellUi";
 import { StopMotionButton } from "./StopMotionButton";
 import { useStopDecision } from "./stop";
-import { THEME_LABEL, chooseTheme } from "./themeActions";
 import { ThemeMenu } from "./ThemeMenu";
-import { useAlertState } from "./useAlertState";
 import { workspaceTitle } from "./workspaces";
 
 const HEADER = "box-content flex h-11 shrink-0 items-center gap-1.5 border-b border-border bg-background pointer-coarse:h-13";
@@ -97,7 +86,7 @@ function SidebarToggle() {
   );
 }
 
-function NavMenuButton() {
+export function NavMenuButton() {
   return (
     <Button
       type="button"
@@ -113,48 +102,26 @@ function NavMenuButton() {
   );
 }
 
-const THEMES: readonly ThemePref[] = ["graphite", "daylight", "system", "night"];
+const PhoneActions = lazy(() => import("./PhoneActions"));
 
-/** The phone header's overflow menu: palette, alerts, theme, Settings, shortcuts. */
 function OverflowMenu() {
-  const navigate = useNavigate();
-  const theme = usePrefs((s) => s.theme);
-  const { state, now } = useAlertState();
-  const count = unacknowledgedCount(state, now);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Sheet>
+      <SheetTrigger asChild>
         <Button type="button" variant="ghost" size="icon" aria-label="More actions" data-slot="overflow-menu">
           <EllipsisVertical aria-hidden="true" />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuItem onSelect={() => useShellUi.getState().open("palette")}>
-          <Command aria-hidden="true" />
-          Command palette
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => useShellUi.getState().open("alerts")}>
-          {count === 0 ? "Alerts" : `Alerts (${count} not acknowledged)`}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Theme</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={theme} onValueChange={(value) => chooseTheme(value as ThemePref)}>
-          {THEMES.map((t) => (
-            <DropdownMenuRadioItem key={t} value={t}>{THEME_LABEL[t]}</DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuItem onSelect={resetNightDimmer}>Reset Night dimmer</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate("/settings")}>
-          <Settings aria-hidden="true" />
-          Settings
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => useShellUi.getState().open("help")}>
-          <Keyboard aria-hidden="true" />
-          Keyboard shortcuts
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </SheetTrigger>
+      <SheetContent side="bottom" className="max-h-[80dvh] overflow-auto">
+        <SheetHeader className="pb-3">
+          <SheetTitle>More actions</SheetTitle>
+          <SheetDescription className="sr-only">Alerts, theme and workspace settings</SheetDescription>
+        </SheetHeader>
+        <Suspense fallback={<p className="px-4 pb-4">Loading actions…</p>}>
+          <PhoneActions />
+        </Suspense>
+      </SheetContent>
+    </Sheet>
   );
 }
 

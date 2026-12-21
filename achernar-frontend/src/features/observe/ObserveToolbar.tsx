@@ -18,12 +18,13 @@ import { LOUPE_OPTIONS, nextStretch, useObserveStore } from "./observeStore";
 import { useViewerHud } from "./viewer/hudStore";
 import { BASIC_RENDERER } from "./viewer/provenance";
 import { SAVE_PREVIEW_NOTE } from "./viewer/savePreview";
+import { WakeLockStatus } from "./viewer/WakeLockStatus";
 import { StretchControl } from "./viewer/StretchControl";
 
 export interface ObserveToolbarProps {
   mode: "live" | "focus";
   inspectorOpen: boolean;
-  onToggleInspector(): void;
+  onToggleInspector?(): void;
   onToggleImmersive(): void;
 }
 
@@ -164,8 +165,13 @@ export function ObserveToolbar({ mode, inspectorOpen, onToggleInspector, onToggl
         </span>
       ),
     },
-    { id: "inspector", label: "Inspector", pressed: inspectorOpen, pinned: true, onSelect: onToggleInspector },
+    ...(onToggleInspector ? [{ id: "inspector", label: "Inspector", pressed: inspectorOpen, pinned: true, onSelect: onToggleInspector }] : []),
   ];
 
-  return <Toolbar label="Observe display" leading={<ModeSwitch />} items={items} />;
+  return (
+    <>
+      <Toolbar label="Observe display" leading={<ModeSwitch />} items={items} />
+      <WakeLockStatus />
+    </>
+  );
 }
