@@ -138,7 +138,13 @@ test("cloud review retains view, region, prediction, freeze and save behavior", 
   await page.goto("/intelligence/cloud");
   const panel = page.getByRole("region", { name: "Cloud model local validation" });
   await expect(panel).toContainText("Shadow only");
-  await panel.getByRole("combobox", { name: "View", exact: true }).selectOption("wide_field");
+  const view = panel.getByRole("combobox", { name: "View", exact: true });
+  if (await view.evaluate((field) => field instanceof HTMLSelectElement)) {
+    await view.selectOption("wide_field");
+  } else {
+    await view.click();
+    await page.getByRole("option", { name: "Wide-field lens sky", exact: true }).click();
+  }
   await expect(panel.getByRole("button", { name: "Freeze a review frame" })).toBeDisabled();
   await panel.getByRole("button", { name: "Apply camera view" }).click();
   await expect.poll(() => control.sent.filter((x) => x.action === "coc.configure").length).toBe(1);
