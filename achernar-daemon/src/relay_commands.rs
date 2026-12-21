@@ -119,32 +119,9 @@ macro_rules! command_registry {
     };
 }
 
-// ── Why `focus.*` is not here ────────────────────────────────────────────
-//
-// This is a decision, not an oversight. The daemon has six focus endpoints
-// (`/focus/run`, `/abort`, `/status`, `/history`, `/drift`, `/drift/history`)
-// and none of them are relayed, so autofocus cannot be driven through
-// achernar.com. Three things would have to change together, not one:
-//
-//   1. Six arms here, wrapping handlers that already exist. Thin.
-//   2. `cloud_client.rs` would have to forward `FOCUS_*` events upstream.
-//      It sends only HELLO, HEARTBEAT, TELEMETRY_UPDATE and COMMAND_RESULT.
-//   3. Django's `DaemonConsumer` would have to forward them to the browser.
-//      It handles those same four plus FRAME_PREVIEW and drops the rest.
-//
-// Without 2 and 3 you get a sweep you can start from the cloud and cannot
-// watch: a run takes minutes, the relay returns `202 pending` after three
-// seconds, and the V-curve samples never cross the boundary. A start button
-// with no telemetry is worse than no button.
-//
-// The case for doing it anyway was "start a sweep from a laptop indoors while
-// the rig is outside" — but that is a LAN scenario, and the direct API already
-// serves it: the laptop reaches `/focus/run` and `ws://rig:3030/ws/telemetry`
-// without the cloud involved. The relay is only required for *off-site*
-// control, which is not a current requirement.
-//
-// So: focus stays direct-daemon-only until off-site operation is actually
-// needed. Revisit all three layers together when it is.
+// Autofocus start, abort and drift endpoints use the direct daemon. Cloud
+// observation is read-only: the gateway sends FOCUS_* and FOCUS_SNAPSHOT to
+// Django's separate authorized focus stream, outside this command registry.
 
 command_registry! {
     state, payload;
@@ -830,12 +807,8 @@ mod tests {
         }
     }
 
-    /// Autofocus is deliberately absent — see the note above the registry.
-    /// If someone adds `focus.*` arms, they must also wire FOCUS_* forwarding
-    /// through cloud_client.rs and Django's consumer, so this fails loudly to
-    /// make them read why.
     #[test]
-    fn focus_is_not_relayed() {
+    fn focus_observation_has_no_relay_command_authority() {
         let focus: Vec<_> = COMMANDS
             .iter()
             .filter(|s| s.name.starts_with("focus."))
@@ -843,11 +816,7 @@ mod tests {
             .collect();
         assert!(
             focus.is_empty(),
-            "focus commands were added to the relay: {focus:?}. Adding the arms \
-             is only step 1 of 3 — cloud_client.rs must forward FOCUS_* upstream \
-             and Django's DaemonConsumer must forward them to the browser, or a \
-             sweep can be started from the cloud and not watched. See the note \
-             above command_registry!."
+            "focus observation uses the dedicated read-only stream: {focus:?}"
         );
     }
 }

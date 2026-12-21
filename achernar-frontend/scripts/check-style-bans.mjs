@@ -435,8 +435,6 @@ async function main(argv) {
       tests++;
       continue;
     }
-    // The unused full focus-run UI remains reserved for the M9 redesign.
-    if (rel === "src/components/focus/index.tsx") continue;
     scanned++;
     const text = readFileSync(absolute, "utf8");
     violations.push(...(CSS_EXT.test(rel) ? scanCss(rel, text) : scanCode(rel, text)));

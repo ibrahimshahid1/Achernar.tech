@@ -30,8 +30,8 @@ import { selectedRelayDaemonId } from "@/lib/relaySession";
 export type DaemonStreamEventType = "TELEMETRY_UPDATE" | "VISION_UPDATE" | "EQUIPMENT_EVENT";
 
 /**
- * Focus events from the daemon's WsEvent schema (api/websocket.rs). Nothing
- * publishes them yet (backend ask 2); listeners are ready for when it does.
+ * Focus events from the daemon's WsEvent schema (api/websocket.rs). The live
+ * run viewer validates the full snapshot carried by lifecycle events.
  */
 export type FocusEventType =
   | "FOCUS_RUN_STARTED"

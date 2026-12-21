@@ -57,9 +57,10 @@ use crate::equipment::types::{
 };
 use crate::error::{AchernarError, FocusError, HardwareError};
 use crate::focus::focus_agent::{
-    choose_fit_hfr, FitHfrSource, FocusRunContext, FocusRunState, FocusSample, FqeReading,
-    HfrSource, HfrSourceCounts,
+    choose_fit_hfr, hfr_source_counts, sweep_positions, FitHfrSource, FocusRunContext,
+    FocusRunState, FocusSample, FqeReading, HfrSource,
 };
+use crate::focus::runs::{FocusRunDetails, FocusRunResponse, RejectedFocusSample};
 use crate::focus::fop_features::{self, CfzInputs, FopInputs, HistorySample, VerifiedFilter};
 use crate::hardware::ols_ffi::{OlsBayerType, OlsCamOptionId, OlsStreamType};
 use crate::state::{AppState, CameraActivity};
@@ -74,33 +75,12 @@ use crate::vision::observed_frame::ObservedFrame;
 use crate::vision::shared_observation::SharedObservation;
 use axum::{extract::State, http::StatusCode, Json};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{atomic::Ordering, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-
-#[derive(Debug, Serialize)]
-pub struct FocusRunResponse {
-    pub run_id: String,
-    pub state: String,
-    pub best_position: Option<i32>,
-    pub best_hfr: Option<f64>,
-    pub samples_count: u32,
-    /// H4: whether a fresh frame after the move to best focus confirmed it.
-    /// Present only in the response of the run that just finished.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub verified: Option<bool>,
-    /// Things that went wrong around a run that still finished, e.g. guiding
-    /// that could not be resumed.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<String>,
-    /// Curve-fit HFR sources of an `[focus] hfr_source = "fqe_prototype"`
-    /// run (prototype, not qualified for R50/Z114). Omitted on classical runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hfr_source_counts: Option<HfrSourceCounts>,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct StartFocusRunRequest {
@@ -123,11 +103,17 @@ pub async fn start_focus_run(
     State(state): State<AppState>,
     Json(req): Json<StartFocusRunRequest>,
 ) -> Result<Json<FocusRunResponse>, ApiError> {
+    let (method, config) = focus_run_config(state.focus_config.clone(), &req)?;
+    let run = AdmittedFocus::begin(&state, method)?;
     // Like a camera exposure, an autofocus sweep is a hardware transaction,
     // not a browser-request lifetime. Closing the page must not drop the
     // acquisition guard halfway through a focuser move and let another camera
-    // command interleave. The explicit `/focus/abort` signal remains active.
-    tokio::spawn(async move { start_focus_run_owned(state, req).await })
+    // command interleave. Publish admission before spawning so Abort sees a
+    // pending run even while the camera's qualification check is outstanding.
+    tokio::spawn(async move {
+        let result = start_focus_run_owned(&state, config, req.filter_name, run.id).await;
+        run.complete(result).map(Json)
+    })
         .await
         .map_err(|error| {
             tracing::error!("Autofocus task failed: {error}");
@@ -139,10 +125,10 @@ pub async fn start_focus_run(
         })?
 }
 
-async fn start_focus_run_owned(
-    state: AppState,
-    req: StartFocusRunRequest,
-) -> Result<Json<FocusRunResponse>, ApiError> {
+fn focus_run_config(
+    mut config: crate::config::FocusConfig,
+    req: &StartFocusRunRequest,
+) -> Result<(&str, crate::config::FocusConfig), ApiError> {
     let method = req.method.as_deref().unwrap_or("classical");
     if !matches!(method, "classical" | "deterministic" | "hfr") {
         tracing::warn!("Unsupported focus method requested: {method}");
@@ -153,9 +139,8 @@ async fn start_focus_run_owned(
         ));
     }
 
-    let mut config = state.focus_config.clone();
     if let Some(step_size) = req.step_size {
-        config.initial_step_size = step_size.abs().max(1);
+        config.initial_step_size = step_size.saturating_abs().max(1);
     }
     if let Some(radius) = req.sweep_radius_points {
         config.sweep_radius_points = radius.max(1);
@@ -178,26 +163,86 @@ async fn start_focus_run_owned(
         }
     }
 
-    // Autofocus owns camera acquisition for the complete sweep. Parameter
-    // writes, stream stop/restart, capture and disconnect must not interleave
-    // with frames whose HFR labels are being collected. The abort endpoint is
-    // intentionally out-of-band and signals through `focus_abort_requested`.
-    // Reject a concurrent start before clearing the Abort flag. Queued
-    // sweeps could start after the operator thought they had aborted motion.
-    let _acquisition = state.acquisition.try_lock().map_err(|_| {
-        ApiError::new(
-            StatusCode::CONFLICT,
-            "focus_busy",
-            "Wait for the current camera or autofocus operation before starting a sweep",
-        )
-    })?;
-    state.focus_abort_requested.store(false, Ordering::SeqCst);
+    Ok((method, config))
+}
+
+struct AdmittedFocus {
+    id: Uuid,
+    state: AppState,
+    _acquisition: tokio::sync::OwnedMutexGuard<()>,
+    completed: bool,
+}
+
+impl AdmittedFocus {
+    fn begin(state: &AppState, method: &str) -> Result<Self, ApiError> {
+        let _admission = lock(&state.focus_runs.admission);
+        // Refuse a second Start before changing either the current run or its Abort flag.
+        let acquisition = state.acquisition.clone().try_lock_owned().map_err(|_| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "focus_busy",
+                "Wait for the current camera or autofocus operation before starting a sweep",
+            )
+        })?;
+        let id = Uuid::new_v4();
+        state.focus_runs.begin(id, method, &state.focus_abort_requested);
+        Ok(Self { id, state: state.clone(), _acquisition: acquisition, completed: false })
+    }
+
+    fn complete(mut self, result: Result<FocusRunResponse, ApiError>) -> Result<FocusRunResponse, ApiError> {
+        let state = &self.state;
+        let aborted = seal_focus_outcome(state, self.id);
+        let terminal = match &result {
+            _ if aborted => FocusRunState::Aborted,
+            Ok(_) => FocusRunState::Converged,
+            Err(_) => FocusRunState::Failed,
+        };
+        let verified = result.as_ref().ok().and_then(|run| run.verified).filter(|_| !aborted);
+        let warnings = result.as_ref().ok().map(|run| run.warnings.clone()).unwrap_or_default();
+        let failure_reason = if aborted {
+            None
+        } else {
+            match &result {
+                Ok(run) => run.failure_reason.clone(),
+                Err(error) => Some(error.message.clone()),
+            }
+        };
+        state.focus_runs.finish(self.id, terminal, verified, warnings, failure_reason);
+        self.completed = true;
+        if result.is_ok() || aborted {
+            Ok((*state.focus_runs.current()).clone())
+        } else {
+            result
+        }
+    }
+}
+
+impl Drop for AdmittedFocus {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.state.focus_runs.finish(self.id, FocusRunState::Failed, None, Vec::new(), Some("Autofocus task stopped unexpectedly".into()));
+        }
+    }
+}
+
+fn seal_focus_outcome(state: &AppState, id: Uuid) -> bool {
+    let _admission = lock(&state.focus_runs.admission);
+    state.focus_runs.seal(id, &state.focus_abort_requested)
+}
+
+async fn start_focus_run_owned(
+    state: &AppState,
+    config: crate::config::FocusConfig,
+    filter: Option<String>,
+    run_id: Uuid,
+) -> Result<FocusRunResponse, ApiError> {
 
     // Both read the OLS camera (blocking FFI under the camera mutex): off
     // the async threads (D3).
     let camera_state = state.clone();
     tokio::task::spawn_blocking(move || {
         validate_simulation_focus_run(&camera_state)?;
+        abort_if_requested(&camera_state)?;
         ensure_streaming(&camera_state)
     })
     .await
@@ -212,14 +257,13 @@ async fn start_focus_run_owned(
         state: state.clone(),
     });
     let guiding = state.equipment_ctx.configs.guider.guiding_during_autofocus;
-    run_autofocus_session(&state, config, req.filter_name.clone(), camera, guiding)
-        .await
-        .map(Json)
+    run_autofocus_session_owned(state, config, filter, camera, guiding, run_id).await
 }
 
 /// POST /api/v1/focus/abort — abort current focus run
 pub async fn abort_focus_run(State(state): State<AppState>) -> Result<StatusCode, StatusCode> {
-    state.focus_abort_requested.store(true, Ordering::SeqCst);
+    let _admission = lock(&state.focus_runs.admission);
+    state.focus_runs.request_abort(&state.focus_abort_requested);
     // The focuser's audited abort (D19): its out-of-band halt plus a cancel
     // of the running move. The gate's abort epoch also stops the run's later
     // moves. No slot guard is held across the call.
@@ -237,44 +281,14 @@ pub async fn abort_focus_run(State(state): State<AppState>) -> Result<StatusCode
 pub async fn get_focus_status(
     State(state): State<AppState>,
 ) -> Result<Json<FocusRunResponse>, StatusCode> {
-    let agent = state.focus_agent.lock().await;
-    if let Some(run) = agent.current_run() {
-        Ok(Json(response_from_run(run)))
-    } else {
-        Ok(Json(FocusRunResponse {
-            run_id: String::new(),
-            state: format!("{:?}", FocusRunState::Idle),
-            best_position: None,
-            best_hfr: None,
-            samples_count: 0,
-            verified: None,
-            warnings: Vec::new(),
-            hfr_source_counts: None,
-        }))
-    }
+    Ok(Json((*state.focus_runs.current()).clone()))
 }
 
 /// GET /api/v1/focus/history — list past focus runs
 pub async fn get_focus_history(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<FocusRunResponse>>, StatusCode> {
-    let agent = state.focus_agent.lock().await;
-    Ok(Json(
-        agent.history().iter().map(response_from_run).collect(),
-    ))
-}
-
-fn response_from_run(run: &FocusRunContext) -> FocusRunResponse {
-    FocusRunResponse {
-        run_id: run.run_id.to_string(),
-        state: format!("{:?}", run.state),
-        best_position: run.best_position,
-        best_hfr: run.best_hfr,
-        samples_count: run.samples.len() as u32,
-        verified: None,
-        warnings: Vec::new(),
-        hfr_source_counts: run.hfr_source_counts.clone(),
-    }
+    Ok(Json(state.focus_runs.history().into_iter().map(|run| (*run).clone()).collect()))
 }
 
 // ---------------------------------------------------------------------------
@@ -421,13 +435,23 @@ struct AutofocusOp {
 }
 
 impl AutofocusOp {
-    /// Authorise the run (§2.9). The guider domain is claimed only when the
-    /// policy acts on a guiding PHD2; the wheel only when an AF filter is
-    /// configured and a wheel is connected (§2.9 step 1 table).
+    #[cfg(test)]
     fn authorize(
         state: &AppState,
         focuser: FocuserHandle,
         guiding: GuidingDuringAutofocus,
+    ) -> Result<Self, ApiError> {
+        Self::authorize_with_id(state, focuser, guiding, Uuid::new_v4())
+    }
+
+    /// Authorise the run (§2.9). The guider domain is claimed only when the
+    /// policy acts on a guiding PHD2; the wheel only when an AF filter is
+    /// configured and a wheel is connected (§2.9 step 1 table).
+    fn authorize_with_id(
+        state: &AppState,
+        focuser: FocuserHandle,
+        guiding: GuidingDuringAutofocus,
+        run_id: Uuid,
     ) -> Result<Self, ApiError> {
         let guider = state
             .equipment
@@ -445,7 +469,6 @@ impl AutofocusOp {
             .trim()
             .is_empty()
             && crate::api::equipment::wheel_slot(state).is_some_and(|w| !w.is_retired());
-        let run_id = Uuid::new_v4();
         let op = GatedOp::Autofocus {
             run_id: Some(run_id.to_string()),
         };
@@ -869,6 +892,7 @@ async fn run_cfz(state: &AppState) -> Option<CfzInputs> {
 
 /// Run one autofocus sweep end to end: authorise, hold TempComp and guiding,
 /// sweep, move to best, verify (H4), teach the FDF (H5), release, record.
+#[cfg(test)]
 async fn run_autofocus_session(
     state: &AppState,
     config: crate::config::FocusConfig,
@@ -876,6 +900,20 @@ async fn run_autofocus_session(
     camera: Arc<dyn FocusCamera>,
     guiding: GuidingDuringAutofocus,
 ) -> Result<FocusRunResponse, ApiError> {
+    let run = AdmittedFocus::begin(state, "classical")?;
+    let result = run_autofocus_session_owned(state, config, filter_label, camera, guiding, run.id).await;
+    run.complete(result)
+}
+
+async fn run_autofocus_session_owned(
+    state: &AppState,
+    config: crate::config::FocusConfig,
+    filter_label: Option<String>,
+    camera: Arc<dyn FocusCamera>,
+    guiding: GuidingDuringAutofocus,
+    run_id: Uuid,
+) -> Result<FocusRunResponse, ApiError> {
+    abort_if_requested(state).map_err(focus_api_error)?;
     let focuser = crate::api::equipment::focuser_handle(state)
         .map_err(|_| focus_api_error(FocusError::NoFocuser.into()))?;
     let start_position = current_focuser_position(&focuser).map_err(focus_api_error)?;
@@ -895,7 +933,24 @@ async fn run_autofocus_session(
     }
     let cfz = run_cfz(state).await;
 
-    let op = AutofocusOp::authorize(state, focuser, guiding)?;
+    let op = {
+        let _admission = lock(&state.focus_runs.admission);
+        // An Abort just before the hardware permit must carry through admission,
+        // rather than let this operation capture a fresh gate epoch after it.
+        abort_if_requested(state).map_err(focus_api_error)?;
+        AutofocusOp::authorize_with_id(state, focuser, guiding, run_id)?
+    };
+    let rig_id = connected_rig_id(state);
+    state.focus_runs.configure(run_id, FocusRunDetails {
+        rig_id: Some(rig_id.clone()),
+        camera_name: stream.camera_name,
+        camera_driver: stream.driver_id,
+        filter_name: filter.name.clone(),
+        filter_verified: filter.verified.is_some(),
+        hfr_source: config.hfr_source,
+        start_position: Some(start_position),
+        sweep_positions: sweep_positions(&config, start_position),
+    });
     // H20: no model switch during autofocus (v6 §6.7.6).
     let _busy = state.equipment.busy_flags().claim(BusyFlag::Autofocus);
     let mut annotations = vec![
@@ -918,7 +973,7 @@ async fn run_autofocus_session(
         config,
         camera,
         op,
-        rig_id: connected_rig_id(state),
+        rig_id,
         filter,
         simulation,
         start_position,
@@ -937,7 +992,9 @@ async fn run_autofocus_session(
                     reason: reason.clone(),
                 },
             );
-            ctx.op.finish(state, failed_outcome(&reason));
+            let aborted = seal_focus_outcome(state, run_id);
+            let outcome = if aborted { OpOutcome::Aborted { by: None } } else { failed_outcome(&reason) };
+            ctx.op.finish(state, outcome);
             return Err(focus_api_error(err));
         }
     };
@@ -953,7 +1010,9 @@ async fn run_autofocus_session(
                     reason: reason.clone(),
                 },
             );
-            ctx.op.finish(state, failed_outcome(&reason));
+            let aborted = seal_focus_outcome(state, run_id);
+            let outcome = if aborted { OpOutcome::Aborted { by: None } } else { failed_outcome(&reason) };
+            ctx.op.finish(state, outcome);
             return Err(focus_api_error(err));
         }
     };
@@ -964,6 +1023,17 @@ async fn run_autofocus_session(
     release_tempcomp(state, &ctx.op, tempcomp, &mut warnings).await;
     for warning in &warnings[logged..] {
         tracing::warn!("autofocus: {warning}");
+    }
+    if seal_focus_outcome(state, run_id) {
+        let aborted = state.focus_agent.lock().await.mark_current_run_aborted(run_id);
+        if let Some(mut run) = aborted {
+            preserve_published_samples(&ctx, &mut run);
+            persist_run_logged(&ctx, &run).await;
+        }
+        ctx.op.finish(state, OpOutcome::Aborted { by: None });
+        let mut response = (*state.focus_runs.current()).clone();
+        response.warnings = warnings;
+        return Ok(response);
     }
     match result {
         Ok(SweepResult {
@@ -984,25 +1054,20 @@ async fn run_autofocus_session(
             Ok(response)
         }
         Err(err) => {
-            if state.focus_abort_requested.load(Ordering::SeqCst) {
-                let aborted = state
-                    .focus_agent
-                    .lock()
-                    .await
-                    .mark_current_run_aborted(ctx.op.run_id);
-                if let Some(run) = aborted {
-                    persist_run_logged(&ctx, &run).await;
-                    ctx.op.finish(state, OpOutcome::Aborted { by: None });
-                    let mut response = response_from_run(&run);
-                    response.warnings = warnings;
-                    return Ok(response);
-                }
-                ctx.op.finish(state, OpOutcome::Aborted { by: None });
-            } else {
-                ctx.op.finish(state, failed_outcome(&err.to_string()));
-            }
+            ctx.op.finish(state, failed_outcome(&err.to_string()));
             Err(focus_api_error(err))
         }
+    }
+}
+
+/// A move can collect some usable frames before a later frame fails. These are
+/// already in the published run even though the solver never received the batch.
+fn preserve_published_samples(ctx: &RunContext, run: &mut FocusRunContext) {
+    let current = ctx.state.focus_runs.current();
+    if current.run_id == run.run_id.to_string() && current.samples.len() > run.samples.len() {
+        run.samples.clone_from(&current.samples);
+        run.hfr_source_counts = hfr_source_counts(ctx.config.hfr_source, &run.samples);
+        run.temperature = run.samples.iter().rev().find_map(|sample| sample.temperature);
     }
 }
 
@@ -1075,6 +1140,14 @@ async fn sweep_and_verify(
                 let ctx = Arc::clone(&measure_ctx);
                 async move { measure_at_position(&ctx, position).await }
             },
+            |fit| match fit {
+                None => state.focus_runs.transition(ctx.op.run_id, FocusRunState::Evaluating),
+                Some(fit) => {
+                    let best = (fit.optimal_position.round() as i32)
+                        .clamp(ctx.config.safety.min_position, ctx.config.safety.max_position);
+                    state.focus_runs.fit(ctx.op.run_id, fit, best);
+                }
+            },
         )
         .await;
     let run = match run_result {
@@ -1090,7 +1163,8 @@ async fn sweep_and_verify(
             let failed_run = agent.current_run().cloned();
             drop(agent);
             let run_id = match failed_run {
-                Some(failed_run) => {
+                Some(mut failed_run) => {
+                    preserve_published_samples(ctx, &mut failed_run);
                     persist_run_logged(ctx, &failed_run).await;
                     failed_run.run_id.to_string()
                 }
@@ -1117,10 +1191,11 @@ async fn sweep_and_verify(
         // The agent converges only with a best position; nothing was moved
         // to, so there is nothing to verify.
         return Ok(SweepResult {
-            response: response_from_run(&run),
+            response: (*state.focus_runs.current()).clone(),
             not_verified: Some("the run converged without a best-focus position".into()),
         });
     };
+    state.focus_runs.transition(run.run_id, FocusRunState::Moving);
     let from_position = current_focuser_position(&ctx.op.focuser).unwrap_or(run.start_position);
     let final_move = match move_focuser_to_position(ctx, best_position).await {
         Ok(report) => report,
@@ -1237,8 +1312,9 @@ async fn sweep_and_verify(
         }
     }
 
-    let mut response = response_from_run(&run);
+    let mut response = (*state.focus_runs.current()).clone();
     response.verified = Some(verification.verified);
+    response.failure_reason = not_verified.clone();
     Ok(SweepResult {
         response,
         not_verified,
@@ -1977,8 +2053,10 @@ async fn measure_at_position(
     // Storage backpressure must be visible before even a simulator focuser
     // moves. The reservation is released if movement or settling fails.
     let mut first_archive = Some(state.capture_archive.reserve()?);
+    state.focus_runs.transition(ctx.op.run_id, FocusRunState::Moving);
     let moved = move_focuser_to_position(ctx, position).await?;
     abort_if_requested(state)?;
+    state.focus_runs.transition(ctx.op.run_id, FocusRunState::Settling);
     tokio::time::sleep(Duration::from_millis(
         ctx.config.settle_ms.max(ctx.config.safety.settle_ms),
     ))
@@ -1986,6 +2064,7 @@ async fn measure_at_position(
     check_no_position_reset(ctx)?;
     let stream = stream_info(&ctx.camera).await?;
     let mut settle = settle_point(ctx);
+    state.focus_runs.transition(ctx.op.run_id, FocusRunState::Measuring);
 
     // Keep every frame at this position as its own sample with its own preserved
     // frame. Averaging here would destroy the per-position scatter that the FQE
@@ -2011,6 +2090,7 @@ async fn measure_at_position(
             SampleRole::Sweep,
         )
         .await?;
+        state.focus_runs.sample(ctx.op.run_id, &sample);
         samples.push(sample);
     }
 
@@ -2232,8 +2312,22 @@ async fn record_sample(
     let mut plan = finalise;
     plan.input.frame_id = committed.frame_id.clone();
     crate::api::camera::equipment::spawn_finaliser(state, plan);
-    let sample =
-        sample_from_observation(position, observation, &committed, temperature.0, fit_hfr)?;
+    let sample = match sample_from_observation(position, observation, &committed, temperature.0, fit_hfr) {
+        Ok(sample) => sample,
+        Err(err) => {
+            if role == SampleRole::Sweep {
+                state.focus_runs.reject(ctx.op.run_id, RejectedFocusSample {
+                    position,
+                    timestamp: observation.timestamp,
+                    frame_id: Some(committed.frame_id.clone()),
+                    hfr: f64_of(observation.hfr_px),
+                    star_count: observation.star_count,
+                    reason: err.to_string(),
+                });
+            }
+            return Err(err);
+        }
+    };
 
     let age_ms = temperature
         .0
@@ -2371,10 +2465,15 @@ async fn verify_focus(
     if abort_if_requested(&ctx.state).is_err() {
         return failed("aborted".into());
     }
+    ctx.state.focus_runs.transition(ctx.op.run_id, FocusRunState::Settling);
     tokio::time::sleep(Duration::from_millis(
         ctx.config.settle_ms.max(ctx.config.safety.settle_ms),
     ))
     .await;
+    if abort_if_requested(&ctx.state).is_err() {
+        return failed("aborted".into());
+    }
+    ctx.state.focus_runs.transition(ctx.op.run_id, FocusRunState::Measuring);
     if let Err(err) = check_no_position_reset(ctx) {
         return failed(err.to_string());
     }
@@ -4674,6 +4773,11 @@ mod tests {
     // scripted camera stream
     // -----------------------------------------------------------------------
 
+    struct PausedStreamRead {
+        entered: Arc<tokio::sync::Notify>,
+        resume: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
     /// The scripted stream: a frame every `interval_s`, delivered on the wall
     /// clock, its HFR a V-curve around `best` at the focuser's position.
     struct ScriptedCamera {
@@ -4690,6 +4794,7 @@ mod tests {
         /// position: `(fqe_hfr_px, fqe_star_count)`, labelled prototype.
         /// `None` (the default, or per position): no FQE prediction.
         fqe: Option<fn(i32) -> Option<(f32, u32)>>,
+        paused_stream: Option<PausedStreamRead>,
     }
 
     fn v_curve_hfr(position: i32, best: i32) -> f64 {
@@ -4707,6 +4812,7 @@ mod tests {
                 best,
                 degrade_off_grid: false,
                 fqe: None,
+                paused_stream: None,
             }
         }
     }
@@ -4746,6 +4852,12 @@ mod tests {
         }
 
         fn stream(&self) -> crate::error::Result<StreamInfo> {
+            if let Some(pause) = &self.paused_stream {
+                pause.entered.notify_one();
+                lock(&pause.resume)
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("test should resume the pending stream read");
+            }
             Ok(StreamInfo {
                 exposure_s: self.interval_s,
                 frame_interval_s: self.interval_s,
@@ -4778,15 +4890,15 @@ mod tests {
         let _acquisition = fixture.state.acquisition.lock().await;
         let result = tokio::time::timeout(
             Duration::from_millis(250),
-            start_focus_run_owned(
-                fixture.state.clone(),
-                StartFocusRunRequest {
+            start_focus_run(
+                State(fixture.state.clone()),
+                Json(StartFocusRunRequest {
                     method: None,
                     filter_name: None,
                     step_size: None,
                     sweep_pattern: None,
                     sweep_radius_points: None,
-                },
+                }),
             ),
         )
         .await
@@ -4795,6 +4907,76 @@ mod tests {
         assert_eq!(result.status, StatusCode::CONFLICT);
         assert_eq!(result.code, "focus_busy");
         assert!(fixture.state.focus_abort_requested.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn pending_autofocus_can_be_read_and_aborted_without_the_agent_lock() {
+        let fixture = fixture(crate::hardware::focuser::SimFocuser::new(1_000), false).await;
+        let state = &fixture.state;
+        let run = AdmittedFocus::begin(state, "classical").unwrap();
+        let _busy_agent = state.focus_agent.lock().await;
+        let Json(pending) = tokio::time::timeout(Duration::from_millis(100), get_focus_status(State(state.clone())))
+            .await.expect("status must not wait on the agent").unwrap();
+        assert_eq!(pending.state, "Initializing");
+        assert_eq!(pending.run_id, run.id.to_string());
+        let Json(history) = tokio::time::timeout(Duration::from_millis(100), get_focus_history(State(state.clone())))
+            .await.expect("history must not wait on the agent").unwrap();
+        assert!(history.is_empty());
+        abort_focus_run(State(state.clone())).await.unwrap();
+        let concurrent = AdmittedFocus::begin(state, "classical");
+        assert!(matches!(concurrent, Err(ref error) if error.code == "focus_busy"));
+        let status = state.focus_runs.current();
+        assert!(status.abort_requested);
+        assert_eq!(status.run_id, pending.run_id);
+        assert!(status.revision > pending.revision);
+        let final_state = run.complete(Err(focus_api_error(FocusError::RunFailed("Autofocus aborted".into()).into()))).unwrap();
+        assert_eq!(final_state.state, "Aborted");
+        assert!(final_state.finished_at.is_some());
+        assert_eq!(state.focus_runs.history()[0].revision, final_state.revision);
+        assert!(state.acquisition.try_lock().is_ok());
+    }
+
+    #[tokio::test]
+    async fn abort_during_camera_preflight_never_authorizes_autofocus() {
+        let fx = fixture(crate::hardware::focuser::SimFocuser::new(1_000), false).await;
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let (resume, paused) = std::sync::mpsc::channel();
+        let mut camera = ScriptedCamera::new(fx.sim.clone(), 1_050);
+        camera.paused_stream = Some(PausedStreamRead {
+            entered: entered.clone(),
+            resume: Mutex::new(paused),
+        });
+
+        let (result, pending_id) = tokio::join!(
+            run_autofocus_session(
+                &fx.state,
+                fx.config.clone(),
+                None,
+                Arc::new(camera),
+                GuidingDuringAutofocus::Keep,
+            ),
+            async {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified())
+                    .await
+                    .expect("preflight should start the stream read");
+                let pending = fx.state.focus_runs.current();
+                assert_eq!(pending.state, "Initializing");
+                assert!(fx.state.equipment.gate().is_idle());
+                abort_focus_run(State(fx.state.clone())).await.unwrap();
+                resume.send(()).unwrap();
+                pending.run_id.clone()
+            }
+        );
+
+        let response = result.unwrap();
+        assert_eq!(response.run_id, pending_id);
+        assert_eq!(response.state, "Aborted");
+        assert_eq!(response.samples_count, 0);
+        let events = fx.state.equipment.events_since(0, &[], 500);
+        assert!(!events.iter().any(|event| matches!(
+            &event.event, EventKind::AutofocusStarted { run_id } if run_id == &pending_id
+        )));
+        assert!(fx.state.equipment.gate().is_idle());
     }
 
     impl Drop for Fixture {
@@ -5703,8 +5885,11 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn operator_abort_returns_and_persists_an_aborted_sweep() {
-        let fx = fixture(crate::hardware::focuser::SimFocuser::new(1_000), true).await;
+        let mut fx = fixture(crate::hardware::focuser::SimFocuser::new(1_000), true).await;
+        fx.config.samples_per_position = 2;
         let camera = Arc::new(ScriptedCamera::new(fx.sim.clone(), 1_050));
+        let mut events = fx.state.focus_runs.subscribe();
+        let mut published_count = 0;
         let (response, abort) = tokio::join!(
             run_autofocus_session(
                 &fx.state,
@@ -5715,23 +5900,46 @@ mod tests {
             ),
             async {
                 tokio::time::timeout(Duration::from_secs(2), async {
-                    loop {
-                        if fx.state.equipment.busy_flags().current().autofocus
-                            && fx.state.focus_agent.try_lock().is_err()
-                        {
-                            break;
+                    let mut last_revision = 0;
+                    while let Ok(event) = events.recv().await {
+                        match event.as_ref() {
+                            crate::api::websocket::WsEvent::FocusRunStarted { run, .. }
+                            | crate::api::websocket::WsEvent::FocusRunStateChanged { run, .. } => {
+                                assert!(run.revision > last_revision);
+                                last_revision = run.revision;
+                            }
+                            crate::api::websocket::WsEvent::FocusSampleCaptured { run, sample_index, .. } => {
+                                assert!(run.revision > last_revision);
+                                assert_eq!(*sample_index, 0);
+                                assert_eq!(run.samples.len(), 1);
+                                assert!(run.samples[0].frame_id.is_some());
+                                return;
+                            }
+                            _ => panic!("the first sample must arrive before completion"),
                         }
-                        tokio::time::sleep(Duration::from_millis(5)).await;
                     }
+                    panic!("focus event stream closed");
                 })
                 .await
-                .expect("focus sweep should start");
+                .expect("first focus sample should arrive");
+                let Json(active) = tokio::time::timeout(Duration::from_millis(100), get_focus_status(State(fx.state.clone())))
+                    .await.expect("status must not wait on the sweep").unwrap();
+                assert!(active.finished_at.is_none());
+                assert!(active.samples_count >= 1);
+                published_count = active.samples_count;
+                let Json(history) = get_focus_history(State(fx.state.clone())).await.unwrap();
+                assert!(history.is_empty());
                 abort_focus_run(State(fx.state.clone())).await
             }
         );
         assert_eq!(abort.unwrap(), StatusCode::OK);
         let response = response.unwrap_or_else(|err| panic!("{}: {}", err.code, err.message));
         assert_eq!(response.state, "Aborted");
+        assert!(response.samples_count >= published_count);
+        let stored_samples: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM focus_samples WHERE run_id = ?")
+            .bind(&response.run_id)
+            .fetch_one(fx.state.local_store.pool()).await.unwrap();
+        assert_eq!(stored_samples, i64::from(response.samples_count));
         let stored: String = sqlx::query_scalar("SELECT state FROM focus_runs WHERE id = ?")
             .bind(&response.run_id)
             .fetch_one(fx.state.local_store.pool())

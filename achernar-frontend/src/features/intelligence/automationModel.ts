@@ -12,16 +12,20 @@ export interface AutomationCell {
   detail?: string;
 }
 
-type FocusState = Pick<ReturnType<typeof useFocusRunStatus>, "phase" | "reason" | "startedAt">;
+type FocusState = Pick<ReturnType<typeof useFocusRunStatus>, "phase" | "reason" | "startedAt" | "run">;
 
 const UNKNOWN: AutomationCell = { label: "Unknown" };
 const MANUAL: AutomationCell = { label: "MANUAL" };
 const EMPTY: AutomationCell = { label: "—" };
 
 export function engagedModes(data: EquipmentState | undefined, focus: FocusState): Record<Subsystem, AutomationCell> {
+  const active = focus.phase === "running" && focus.run;
+  const activeMode = active
+    ? { label: "CLASSICAL AF", detail: active.abortRequested ? "Abort requested" : active.state }
+    : null;
   if (!data) {
     return {
-      Focus: UNKNOWN,
+      Focus: activeMode ?? UNKNOWN,
       Exposure: UNKNOWN,
       Pointing: UNKNOWN,
       "Cloud / safety": UNKNOWN,
@@ -30,7 +34,9 @@ export function engagedModes(data: EquipmentState | undefined, focus: FocusState
     };
   }
   let focusMode: AutomationCell;
-  if (focus.startedAt != null && data.busy?.autofocus === true) {
+  if (activeMode) {
+    focusMode = activeMode;
+  } else if (focus.phase === "running" && focus.startedAt != null && data.busy?.autofocus === true) {
     focusMode = { label: "CLASSICAL AF" };
   } else if (data.busy?.autofocus === true || focus.phase === "running") {
     focusMode = { label: "Unknown", detail: "A sweep may be running from another client." };

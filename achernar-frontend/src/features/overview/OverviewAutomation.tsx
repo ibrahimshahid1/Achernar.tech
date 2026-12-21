@@ -43,7 +43,7 @@ export default function OverviewAutomation() {
     refetchInterval: 30_000,
   });
   const focusManual = data && (!data.focuser?.connected || focus.phase === "ready");
-  const focusRunning = data && focus.phase === "running";
+  const focusRunning = focus.phase === "running" && (data || focus.run);
   const shadowCoc = data && !isError && coc?.shadow;
   const shadowFqe = obs?.fqeHfrPx != null;
   return (
@@ -53,7 +53,9 @@ export default function OverviewAutomation() {
         <StatusChip
           level={focusRunning ? "active" : focusManual ? "standby" : "unknown"}
           label={focusRunning ? "Sweep in progress" : focusManual ? "MANUAL" : "Unknown"}
-          detail={!focusManual && !focusRunning ? (focus.reason ?? undefined) : undefined}
+          detail={focusRunning && focus.run
+            ? (focus.run.abortRequested ? "Abort requested" : focus.run.state)
+            : !focusManual && !focusRunning ? focus.reason : undefined}
         />
       </div>
       <p className="text-sm text-fg-secondary">

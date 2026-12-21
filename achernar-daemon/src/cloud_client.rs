@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use tokio::time::{interval, sleep, Duration};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-use crate::{relay_commands::RelayCommand, state::AppState};
+use crate::{api::websocket::WsEvent, relay_commands::RelayCommand, state::AppState};
 
 const DEFAULT_RELAY_DEV_TOKEN: &str = "achernar-dev-token";
 
@@ -164,6 +164,14 @@ async fn run_gateway(
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut telemetry = interval(Duration::from_secs(1));
     let mut device_rx = state.device_updates.subscribe();
+    // Subscribe before seeding so no update falls between the snapshot and
+    // the listener. Revisions discard any older queued data.
+    let mut focus_rx = state.focus_runs.subscribe();
+    let (mut focus_revision, focus_snapshot) = focus_snapshot_message(&state);
+    write
+        .send(Message::Text(focus_snapshot.to_string()))
+        .await
+        .map_err(|e| e.to_string())?;
     // EQUIPMENT_EVENT upstream (§2.13); Django forwards it from WP1B-5 on.
     let mut equipment_rx = {
         use crate::equipment::traits::EquipmentReader;
@@ -193,6 +201,30 @@ async fn run_gateway(
             }
             Some(result) = result_rx.recv() => {
                 write.send(Message::Text(result.to_string())).await.map_err(|e|e.to_string())?;
+            }
+            focus_result = focus_rx.recv() => {
+                let refresh = match focus_result {
+                    Ok(event) => {
+                        let Some((revision, terminal)) = focus_event_metadata(&event) else { continue; };
+                        if revision < focus_revision {
+                            continue;
+                        }
+                        focus_revision = revision;
+                        let message = serde_json::to_string(event.as_ref()).map_err(|e| e.to_string())?;
+                        write.send(Message::Text(message)).await.map_err(|e| e.to_string())?;
+                        terminal
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::debug!(skipped, "Reseeding focus state after relay broadcast lag");
+                        true
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
+                };
+                if refresh {
+                    let (revision, snapshot) = focus_snapshot_message(&state);
+                    focus_revision = revision;
+                    write.send(Message::Text(snapshot.to_string())).await.map_err(|e| e.to_string())?;
+                }
             }
             equipment_result = equipment_rx.recv() => {
                 match equipment_result {
@@ -239,6 +271,30 @@ async fn run_gateway(
             }
         }
     }
+}
+
+fn focus_snapshot_message(state: &AppState) -> (u64, Value) {
+    let (status, history) = state.focus_runs.snapshot();
+    (
+        status.revision,
+        json!({
+            "type": "FOCUS_SNAPSHOT",
+            "status": status.as_ref(),
+            "history": history.iter().map(std::sync::Arc::as_ref).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+fn focus_event_metadata(event: &WsEvent) -> Option<(u64, bool)> {
+    let run = match event {
+        WsEvent::FocusRunStarted { run, .. }
+        | WsEvent::FocusRunStateChanged { run, .. }
+        | WsEvent::FocusSampleCaptured { run, .. }
+        | WsEvent::FocusRunConverged { run, .. }
+        | WsEvent::FocusRunFailed { run, .. } => run,
+        _ => return None,
+    };
+    Some((run.revision, run.finished_at.is_some()))
 }
 
 /// True for a gateway COMMAND whose action is an abort, a halt or the e-stop

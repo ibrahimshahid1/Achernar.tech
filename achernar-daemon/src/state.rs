@@ -224,6 +224,9 @@ pub struct AppState {
     /// Deterministic autofocus state machine
     pub focus_agent: Arc<tokio::sync::Mutex<FocusAgent>>,
 
+    /// Published autofocus snapshots and events, independent of hardware locks.
+    pub focus_runs: Arc<crate::focus::runs::FocusRuns>,
+
     /// Cross-task abort signal for a running deterministic autofocus sweep
     pub focus_abort_requested: Arc<AtomicBool>,
 
@@ -406,6 +409,7 @@ impl AppState {
             camera_runtime,
             captures: Default::default(),
             focus_agent: Arc::new(tokio::sync::Mutex::new(FocusAgent::new())),
+            focus_runs: Default::default(),
             focus_abort_requested: Arc::new(AtomicBool::new(false)),
             focus_drift,
             focus_drift_state_path,

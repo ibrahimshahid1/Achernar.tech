@@ -5,11 +5,14 @@ import { CommandButton, PanelHeader, StatusChip } from "@/components/instrument"
 import { Button } from "@/components/ui/button";
 import { canAbort, commandGate, type CapabilityContext } from "@/lib/capabilities";
 import { runAction } from "@/lib/commands/runner";
-import { formatClock, formatNumber } from "@/lib/format";
+import { formatClock, formatNumber, formatTimestamp } from "@/lib/format";
 import { useNow } from "@/lib/telemetry/statusStore";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
 import { trustedPosition } from "./focusMoves";
+import { FocusAcceptanceList } from "./FocusAcceptanceList";
+import { isActiveFocusState, isTerminalFocusState, parseFocusHistory, previousFocusRun, type FocusRunSnapshot } from "./focusRunModel";
 import { focusDaemonReachable, withFocusTimeout, useFocusRunStatus } from "./useFocusRunStatus";
+import { VCurveChart } from "./VCurveChart";
 
 const RADIUS = 3;
 const STEP = 50;
@@ -46,12 +49,13 @@ function sweepReadiness(ctx: CapabilityContext, position: number | null) {
   return undefined;
 }
 
-function RunResult({ result }: { result: FocusRunResponse }) {
+function RunResult({ result, run }: { result: FocusRunResponse; run?: FocusRunSnapshot }) {
   return (
     <div className="grid gap-1 text-sm" data-slot="focus-run-result">
-      <StatusChip level={result.state === "Converged" ? "normal" : "caution"} label={result.state} />
+      <StatusChip level={result.state === "Converged" && result.verified !== false ? "normal" : "caution"} label={result.state} />
       <p className="font-mono">
-        Best · {formatNumber(result.best_position)} steps · HFR {formatNumber(result.best_hfr, { decimals: 2 })} px
+        Best · {formatNumber(result.best_position)} steps · {run?.hfrSource === "fqe_prototype" ? "Fit HFR" : "HFR"}{" "}
+        {formatNumber(result.best_hfr, { decimals: 2 })} px
       </p>
       <p>
         {formatNumber(result.samples_count)} samples
@@ -64,8 +68,50 @@ function RunResult({ result }: { result: FocusRunResponse }) {
       {result.warnings?.map((warning) => (
         <p key={warning}>{warning}</p>
       ))}
-      <p className="text-fg-secondary">RB-2 evaluation requires sweep samples (planned).</p>
+      {run?.failureReason && <p>{run.failureReason}</p>}
+      {!run && <p className="text-fg-secondary">RB-2 evaluation requires sweep samples (planned).</p>}
     </div>
+  );
+}
+
+function SweepHistory({ results, runs }: { results: FocusRunResponse[]; runs: FocusRunSnapshot[] }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  if (!results.length) return null;
+  const recent = results.slice(-10).reverse();
+  return (
+    <details className="grid gap-2 text-sm">
+      <summary className="cursor-pointer">Sweep history · latest {recent.length}</summary>
+      <ul className="grid gap-2 py-2">
+        {recent.map((result) => {
+          const run = runs.find((item) => item.run_id === result.run_id);
+          const showing = run !== undefined && selected === result.run_id;
+          return (
+            <li key={result.run_id} className="grid gap-1 border-t border-border-subtle pt-1">
+              {run && <p className="font-mono text-xs text-fg-secondary">{formatTimestamp(run.finishedAt ?? run.startedAt)}</p>}
+              <RunResult result={result} run={run} />
+              {!!run?.sweepPositions.length && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={showing}
+                  className="justify-self-start"
+                  onClick={() => setSelected(showing ? null : result.run_id)}
+                >
+                  {showing ? "Hide curve" : "View curve"}
+                </Button>
+              )}
+              {showing && (
+                <>
+                  <VCurveChart run={run} previous={previousFocusRun(run, runs)} />
+                  <FocusAcceptanceList run={run} />
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -82,26 +128,35 @@ export default function FocusRunCard() {
   const state = useFocusRunStatus();
   const [reviewAt, review] = useState<number | null>(null);
   const [completed, setCompleted] = useState<{ key: string; result: FocusRunResponse } | null>(null);
-  const rigKey = state.key.join("|");
+  const rigKey = state.rigKey;
+  const run = state.run;
   const now = useNow();
   const position = ctx.status?.focuser ? trustedPosition(ctx.status.focuser) : null;
   const gate = commandGate(ctx, "focus.run");
-  const historyKey = [...state.key, "history"];
+  const historyRevision = run && isTerminalFocusState(run.state) ? run.revision : 0;
   const history = useQuery({
-    queryKey: historyKey,
+    queryKey: [...state.key, "history", historyRevision],
     queryFn: ({ signal }) => withFocusTimeout(signal, 2000, achernarApi.getFocusHistory),
-    enabled: state.phase === "ready",
+    enabled: reachable && (state.phase === "ready" || Boolean(state.liveProtocol && !state.stale)),
     retry: false,
   });
+  const knownRuns = state.relay ? state.relayHistory ?? [] : parseFocusHistory(history.data);
+  const historyResults = state.relay ? knownRuns : history.data ?? [];
+  const previous = run ? previousFocusRun(run, knownRuns) : undefined;
   const reason =
-    state.phase !== "ready"
-      ? (state.reason ?? "Autofocus is running")
-      : !gate.ok
-        ? gate.reason
-        : sweepReadiness(ctx, position);
+    state.relay
+      ? "Autofocus controls need a direct connection to the daemon."
+      : state.phase !== "ready"
+        ? (state.reason ?? "Autofocus is running")
+        : state.httpReady === false
+          ? "Checking the direct autofocus HTTP route"
+          : !gate.ok
+            ? gate.reason
+            : sweepReadiness(ctx, position);
   const reviewing = reviewAt !== null && reviewAt === position && !reason;
-  const visibleResult =
-    completed?.key === rigKey && (!state.result?.run_id || completed.result.run_id === state.result.run_id)
+  const visibleResult = run && isTerminalFocusState(run.state)
+    ? run
+    : !run && completed?.key === rigKey && (!state.result?.run_id || completed.result.run_id === state.result.run_id)
       ? completed.result
       : state.result?.run_id
         ? state.result
@@ -129,25 +184,27 @@ export default function FocusRunCard() {
           </li>
           <li>
             <StatusChip
-              level={
-                state.phase === "ready" || state.phase === "running" ? "normal" : reachable ? "unknown" : "unsupported"
-              }
+              level={state.relay || reachable ? (state.phase === "ready" || state.phase === "running" ? "normal" : "unknown") : "unsupported"}
               label={
-                state.phase === "ready" || state.phase === "running"
-                  ? "Direct daemon HTTP"
+                state.relay
+                  ? "Relay telemetry · read-only"
                   : !reachable
                     ? "Focus needs a direct HTTP connection to the daemon"
-                    : state.phase === "unconfigured"
-                      ? "Status probe requires a focuser"
-                      : (state.reason ?? "Checking direct daemon HTTP")
+                    : state.phase === "ready" || state.phase === "running"
+                      ? "Direct daemon HTTP"
+                      : state.phase === "unconfigured"
+                        ? "Status probe requires a focuser"
+                        : (state.reason ?? "Checking direct daemon HTTP")
               }
             />
           </li>
         </ul>
+        {state.relay && state.reason && <StatusChip level={state.stale ? "stale" : "unknown"} label={state.reason} />}
+        {!state.relay && state.stale && <StatusChip level="stale" label="Last received sweep" />}
         {state.phase === "running" && (
           <StatusChip
             level="active"
-            label="Running"
+            label={run?.abortRequested ? "Abort requested" : run && isActiveFocusState(run.state) ? run.state : "Running"}
             detail={state.startedAt != null ? formatClock(now - state.startedAt) : undefined}
           />
         )}
@@ -156,14 +213,14 @@ export default function FocusRunCard() {
             Start autofocus
           </Button>
         )}
-        {reason && reason !== state.reason && state.phase !== "running" && (
+        {reason && reason !== state.reason && (state.phase !== "running" || state.relay) && (
           <p className="text-sm text-fg-secondary">{reason}</p>
         )}
         {reviewing && (
           <div className="grid gap-2 border border-border p-2 text-sm">
             <p>
-              Sweep ±{RADIUS} points × {STEP} steps around {formatNumber(reviewAt)}. Takes several minutes. The daemon
-              returns the result when the sweep ends.
+              Sweep ±{RADIUS} points × {STEP} steps around {formatNumber(reviewAt)}. Takes several minutes.{" "}
+              {state.liveProtocol ? "Measurements appear as the sweep progresses." : "The daemon returns the result when the sweep ends."}
             </p>
             <Button type="button" size="sm" variant="ghost" className="justify-self-start" onClick={() => review(null)}>
               Cancel
@@ -201,22 +258,14 @@ export default function FocusRunCard() {
             void client.invalidateQueries({ queryKey: state.key, exact: true });
           }}
         />
-        {state.phase === "ready" && visibleResult && <RunResult result={visibleResult} />}
-        {state.phase === "ready" && history.data && history.data.length > 0 && (
-          <details className="grid gap-2 text-sm">
-            <summary className="cursor-pointer">Sweep history · latest {Math.min(history.data.length, 10)}</summary>
-            <ul className="grid gap-2 py-2">
-              {history.data
-                .slice(-10)
-                .reverse()
-                .map((run) => (
-                  <li key={run.run_id}>
-                    <RunResult result={run} />
-                  </li>
-                ))}
-            </ul>
-          </details>
+        {(state.phase === "ready" || run) && visibleResult && <RunResult result={visibleResult} run={run} />}
+        {run?.run_id && (
+          <>
+            <VCurveChart run={run} previous={previous} />
+            <FocusAcceptanceList run={run} />
+          </>
         )}
+        <SweepHistory key={rigKey} results={historyResults} runs={knownRuns} />
       </div>
     </>
   );

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::future::Future;
 
-use super::classical_focus_solver::ClassicalFocusSolver;
+use super::classical_focus_solver::{ClassicalFocusSolver, CurveFitResult};
 
 /// The order a sweep visits its positions in.
 ///
@@ -216,6 +216,23 @@ pub enum FocusRunState {
     Aborted,
 }
 
+impl FocusRunState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "Idle",
+            Self::Initializing => "Initializing",
+            Self::Sweeping => "Sweeping",
+            Self::Measuring => "Measuring",
+            Self::Evaluating => "Evaluating",
+            Self::Moving => "Moving",
+            Self::Settling => "Settling",
+            Self::Converged => "Converged",
+            Self::Failed => "Failed",
+            Self::Aborted => "Aborted",
+        }
+    }
+}
+
 /// Metadata for a focus run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FocusRunContext {
@@ -326,6 +343,7 @@ impl FocusAgent {
             filter_name,
             start_position,
             measure_at,
+            |_| {},
         )
         .await
     }
@@ -341,6 +359,7 @@ impl FocusAgent {
         filter_name: Option<String>,
         start_position: i32,
         mut measure_at: F,
+        mut report_fit: impl FnMut(Option<&CurveFitResult>),
     ) -> crate::error::Result<FocusRunContext>
     where
         F: FnMut(i32) -> Fut,
@@ -424,6 +443,7 @@ impl FocusAgent {
         self.transition(FocusRunState::Evaluating);
         run.state = FocusRunState::Evaluating;
         self.current_run = Some(run.clone());
+        report_fit(None);
 
         // Repeated exposures quantify the distribution at each position. Reduce
         // them with a median before fitting so a position with one bad seeing
@@ -455,6 +475,7 @@ impl FocusAgent {
         .max_by(|a, b| a.r_squared.total_cmp(&b.r_squared));
 
         if let Some(fit) = fit {
+            report_fit(Some(&fit));
             let best_position = fit.optimal_position.round() as i32;
             run.best_position =
                 Some(best_position.clamp(config.safety.min_position, config.safety.max_position));
@@ -554,7 +575,7 @@ fn aggregate_samples_by_position(samples: &[FocusSample]) -> (Vec<i32>, Vec<f64>
     (positions, hfr_values)
 }
 
-fn sweep_positions(config: &crate::config::FocusConfig, start_position: i32) -> Vec<i32> {
+pub(crate) fn sweep_positions(config: &crate::config::FocusConfig, start_position: i32) -> Vec<i32> {
     let ascending = sweep_positions_ascending(config, start_position);
     order_sweep(ascending, start_position, config.sweep_pattern)
 }

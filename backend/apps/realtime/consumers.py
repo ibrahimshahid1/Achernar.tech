@@ -16,6 +16,7 @@ from channels.db import database_sync_to_async
 from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
+from .focus_relay import FOCUS_EVENT_TYPES, focus_cache_keys, focus_group, store_focus_message
 from .state import HARDWARE_FIELDS, connected_hardware, snapshot_payload, status_blocks
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ def clear_snapshot(snapshot):
 
 
 def clear_cached_telemetry(daemon_id):
-    cache.delete_many([frame_preview_key(daemon_id), f'telemetry:{daemon_id}'])
+    cache.delete_many([frame_preview_key(daemon_id), *focus_cache_keys(daemon_id), f'telemetry:{daemon_id}'])
 
 
 class DaemonConsumer(AsyncWebsocketConsumer):
@@ -87,6 +88,7 @@ class DaemonConsumer(AsyncWebsocketConsumer):
         # Mark daemon as connected in database
         payload = await self.mark_daemon_connected()
         if payload is not None:
+            await self.broadcast_focus_reset()
             await self.broadcast_telemetry(payload)
         
         logger.info(f"Daemon {self.daemon_id} connected")
@@ -97,6 +99,7 @@ class DaemonConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
         payload = await self.mark_daemon_disconnected()
         if payload is not None:
+            await self.broadcast_focus_reset()
             await self.broadcast_telemetry(payload)
         logger.info(f"Daemon {self.daemon_id} disconnected with code {close_code}")
     
@@ -105,7 +108,7 @@ class DaemonConsumer(AsyncWebsocketConsumer):
         Receive telemetry updates from daemon.
 
         Handled types: TELEMETRY_UPDATE, HELLO, COMMAND_RESULT, FRAME_PREVIEW,
-        EQUIPMENT_EVENT and HEARTBEAT. Anything else is dropped.
+        EQUIPMENT_EVENT, HEARTBEAT, and focus observations. Other types are dropped.
 
         Expected message format:
         {
@@ -195,8 +198,14 @@ class DaemonConsumer(AsyncWebsocketConsumer):
                     }
                 )
 
+            elif message_type == 'FOCUS_SNAPSHOT' or message_type in FOCUS_EVENT_TYPES:
+                if await store_focus_message(self.daemon_id, self.channel_name, data):
+                    # Read full histories from cache to keep channel-layer messages bounded.
+                    await self.broadcast_focus(None if message_type == 'FOCUS_SNAPSHOT' else data)
+
             elif message_type == 'HEARTBEAT':
-                await self.update_daemon_heartbeat()
+                if await self.update_daemon_heartbeat():
+                    await self.broadcast_focus({'type': 'FOCUS_HEARTBEAT'})
 
         except json.JSONDecodeError:
             logger.error(f"Invalid JSON from daemon {self.daemon_id}")
@@ -210,6 +219,16 @@ class DaemonConsumer(AsyncWebsocketConsumer):
         Called when a web client sends a command that needs to reach the daemon.
         """
         await self.send(text_data=json.dumps(event['data']))
+
+    async def broadcast_focus(self, data):
+        await self.channel_layer.group_send(focus_group(self.daemon_id), {
+            'type': 'focus_broadcast',
+            'gateway': self.channel_name,
+            'data': data,
+        })
+
+    async def broadcast_focus_reset(self):
+        await self.channel_layer.group_send(focus_group(self.daemon_id), {'type': 'focus_gateway_reset'})
 
     async def broadcast_telemetry(self, payload):
         await self.channel_layer.group_send(
@@ -289,7 +308,7 @@ class DaemonConsumer(AsyncWebsocketConsumer):
     def update_daemon_heartbeat(self):
         """Update last heartbeat timestamp"""
         from .models import DaemonConnection
-        DaemonConnection.objects.filter(
+        return DaemonConnection.objects.filter(
             id=self.daemon_id, gateway_channel_name=self.channel_name, is_connected=True,
         ).update(last_heartbeat=timezone.now())
     

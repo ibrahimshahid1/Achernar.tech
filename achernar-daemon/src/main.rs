@@ -413,11 +413,16 @@ async fn handle_telemetry_socket(mut socket: WebSocket, state: AppState) {
     info!("Telemetry stream started");
     let mut ticker = interval(Duration::from_millis(1000));
     let mut vision_rx = state.vision_updates.subscribe();
+    let mut focus_rx = state.focus_runs.subscribe();
     let mut device_rx = state.device_updates.subscribe();
     let mut equipment_rx = {
         use crate::equipment::traits::EquipmentReader;
         state.equipment.subscribe()
     };
+
+    if send_focus_snapshot(&mut socket, &state).await.is_err() {
+        return;
+    }
 
     loop {
         tokio::select! {
@@ -464,8 +469,33 @@ async fn handle_telemetry_socket(mut socket: WebSocket, state: AppState) {
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
+            focus_result = focus_rx.recv() => {
+                match focus_result {
+                    Ok(event) => {
+                        if let Ok(message) = serde_json::to_string(event.as_ref()) {
+                            if socket.send(Message::Text(message)).await.is_err() { break; }
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::debug!(skipped, "Refreshing lagged autofocus telemetry");
+                        if send_focus_snapshot(&mut socket, &state).await.is_err() { break; }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
         }
     }
+}
+
+async fn send_focus_snapshot(socket: &mut WebSocket, state: &AppState) -> Result<(), axum::Error> {
+    let run = state.focus_runs.current();
+    if !run.run_id.is_empty() {
+        let event = crate::api::websocket::WsEvent::focus_snapshot((*run).clone());
+        if let Ok(message) = serde_json::to_string(&event) {
+            socket.send(Message::Text(message)).await?;
+        }
+    }
+    Ok(())
 }
 
 /// WebSocket handler for live view streaming — sends real frame data

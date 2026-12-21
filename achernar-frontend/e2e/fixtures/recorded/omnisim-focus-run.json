@@ -1,0 +1,389 @@
+{
+  "source": "Live qualified OLS simulator camera and Achernar simulator focuser with synthetic focus-dependent mono16 frames. OmniSim weather is connected to the same isolated daemon.",
+  "twoPositionsMeasured": {
+    "type": "FOCUS_SAMPLE_CAPTURED",
+    "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+    "position": 9900,
+    "hfr": 2.5543036460876465,
+    "star_count": 30,
+    "sample_index": 5,
+    "run": {
+      "revision": 24,
+      "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+      "state": "Measuring",
+      "started_at": "2026-12-21T23:36:45.951907Z",
+      "finished_at": null,
+      "rig_id": "Simulation::Simulated focuser",
+      "camera_name": "Simulation",
+      "camera_driver": "sim",
+      "filter_name": null,
+      "filter_verified": false,
+      "hfr_source": "classical",
+      "start_position": 10000,
+      "sweep_positions": [
+        9850,
+        9900,
+        9950,
+        10000,
+        10050,
+        10100,
+        10150
+      ],
+      "best_position": null,
+      "best_hfr": null,
+      "samples_count": 6,
+      "samples": [
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:49.774067Z",
+          "frame_id": "8d2a79d1-7482-4639-aa44-f972f0c1a630"
+        },
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:50.772832Z",
+          "frame_id": "45fead29-1e0a-4e05-91d1-b3a661d4b1a5"
+        },
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:51.779621Z",
+          "frame_id": "bf5d487f-314f-4a67-bc21-78c5ac67c1dc"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:56.794613Z",
+          "frame_id": "d538792c-5ff1-43cb-89d8-34ef6306222b"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:58.797974Z",
+          "frame_id": "06590ab9-ecba-4101-98d5-a1ca3e85743b"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:00.780306Z",
+          "frame_id": "746b74b2-0627-4ef2-b383-a78d73f0d3f6"
+        }
+      ],
+      "rejected_samples": [],
+      "fit": null,
+      "failure_reason": null,
+      "abort_requested": false
+    }
+  },
+  "converged": {
+    "type": "FOCUS_RUN_CONVERGED",
+    "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+    "best_position": 10025,
+    "best_hfr": 1.6372735680083441,
+    "run": {
+      "revision": 60,
+      "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+      "state": "Converged",
+      "started_at": "2026-12-21T23:36:45.951907Z",
+      "finished_at": "2026-12-21T23:37:41.840423Z",
+      "rig_id": "Simulation::Simulated focuser",
+      "camera_name": "Simulation",
+      "camera_driver": "sim",
+      "filter_name": null,
+      "filter_verified": false,
+      "hfr_source": "classical",
+      "start_position": 10000,
+      "sweep_positions": [
+        9850,
+        9900,
+        9950,
+        10000,
+        10050,
+        10100,
+        10150
+      ],
+      "best_position": 10025,
+      "best_hfr": 1.6372735680083441,
+      "samples_count": 21,
+      "samples": [
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:49.774067Z",
+          "frame_id": "8d2a79d1-7482-4639-aa44-f972f0c1a630"
+        },
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:50.772832Z",
+          "frame_id": "45fead29-1e0a-4e05-91d1-b3a661d4b1a5"
+        },
+        {
+          "position": 9850,
+          "hfr": 3.226569175720215,
+          "hfd": 6.45313835144043,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:51.779621Z",
+          "frame_id": "bf5d487f-314f-4a67-bc21-78c5ac67c1dc"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:56.794613Z",
+          "frame_id": "d538792c-5ff1-43cb-89d8-34ef6306222b"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:36:58.797974Z",
+          "frame_id": "06590ab9-ecba-4101-98d5-a1ca3e85743b"
+        },
+        {
+          "position": 9900,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:00.780306Z",
+          "frame_id": "746b74b2-0627-4ef2-b383-a78d73f0d3f6"
+        },
+        {
+          "position": 9950,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:03.772511Z",
+          "frame_id": "29372a72-7739-49a9-97d9-328a7366d490"
+        },
+        {
+          "position": 9950,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:05.781967Z",
+          "frame_id": "06b1ca4a-8c59-4ff9-952c-83059b78a9d4"
+        },
+        {
+          "position": 9950,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:07.774229Z",
+          "frame_id": "917962ac-6c94-45ad-8230-386e93ae74f6"
+        },
+        {
+          "position": 10000,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:10.779481Z",
+          "frame_id": "dcc60b77-5292-496a-a4ac-41e02b7206e2"
+        },
+        {
+          "position": 10000,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:12.777025Z",
+          "frame_id": "7a99d273-17a9-42f4-9a3f-37245a22d151"
+        },
+        {
+          "position": 10000,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:14.774874Z",
+          "frame_id": "7d24c3b5-7de4-4908-933a-40adf738f7d2"
+        },
+        {
+          "position": 10050,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:18.771252Z",
+          "frame_id": "ca4e9c97-0814-4530-8c67-c4e6a44d145e"
+        },
+        {
+          "position": 10050,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:20.772116Z",
+          "frame_id": "7d5c4596-bb6e-449f-94d7-b2034a767142"
+        },
+        {
+          "position": 10050,
+          "hfr": 1.6813137531280518,
+          "hfd": 3.3626275062561035,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:22.773136Z",
+          "frame_id": "18055a77-d6f1-4b2a-9953-24f74027ce4b"
+        },
+        {
+          "position": 10100,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:27.775361Z",
+          "frame_id": "18154e67-6863-4c4c-a988-ce2c22a23512"
+        },
+        {
+          "position": 10100,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:29.773363Z",
+          "frame_id": "1e28a1c5-5023-4265-8583-a9830aa970db"
+        },
+        {
+          "position": 10100,
+          "hfr": 2.0309298038482666,
+          "hfd": 4.061859607696533,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:31.776884Z",
+          "frame_id": "43e76cbf-23df-4990-943f-7d0c584e9025"
+        },
+        {
+          "position": 10150,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:34.774836Z",
+          "frame_id": "856cb3f2-0949-421f-b403-6bd9fb732015"
+        },
+        {
+          "position": 10150,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:36.772192Z",
+          "frame_id": "5b0babdb-33e8-4697-b124-ada0f2d861c1"
+        },
+        {
+          "position": 10150,
+          "hfr": 2.5543036460876465,
+          "hfd": 5.108607292175293,
+          "fwhm": null,
+          "star_count": 30,
+          "quality_score": null,
+          "temperature": null,
+          "timestamp": "2026-12-21T23:37:38.771607Z",
+          "frame_id": "d56fcc3b-0ebb-430d-8326-e2c20123c8c0"
+        }
+      ],
+      "rejected_samples": [],
+      "fit": {
+        "optimal_position": 10025.252851197163,
+        "predicted_hfr": 1.6372735680083441,
+        "r_squared": 0.9996905194317163,
+        "coefficients": [
+          1.6372735680083441,
+          0.015803506383859228,
+          10025.252851197163
+        ],
+        "method": "Hyperbola"
+      },
+      "failure_reason": null,
+      "abort_requested": false,
+      "verified": true
+    }
+  }
+}

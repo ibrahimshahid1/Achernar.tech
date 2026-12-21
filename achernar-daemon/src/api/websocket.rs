@@ -1,11 +1,12 @@
 //! WebSocket handler — Section 7.5.5.
 //! WS telemetry + all FOCUS_* and VisionUpdate events.
 
+use crate::focus::runs::FocusRunResponse;
 use serde::{Deserialize, Serialize};
 
 /// All WebSocket event types emitted by the daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type")]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum WsEvent {
     // Telemetry
     TelemetryUpdate {
@@ -16,17 +17,21 @@ pub enum WsEvent {
     FocusRunStarted {
         run_id: String,
         method: String,
+        run: FocusRunResponse,
     },
     FocusRunStateChanged {
         run_id: String,
         old_state: String,
         new_state: String,
+        run: FocusRunResponse,
     },
     FocusSampleCaptured {
         run_id: String,
         position: i32,
         hfr: f64,
         star_count: u32,
+        sample_index: usize,
+        run: FocusRunResponse,
     },
     FocusPredictionMade {
         run_id: String,
@@ -62,10 +67,12 @@ pub enum WsEvent {
         run_id: String,
         best_position: i32,
         best_hfr: f64,
+        run: FocusRunResponse,
     },
     FocusRunFailed {
         run_id: String,
         error: String,
+        run: FocusRunResponse,
     },
     /// Never emitted yet — no publisher constructs this. Kept in the schema,
     /// but shaped to match `DriftPrediction`: a drift prediction always has a
@@ -86,6 +93,16 @@ pub enum WsEvent {
 }
 
 impl WsEvent {
+    /// A connection or a lagged receiver can resume from the current complete run.
+    pub fn focus_snapshot(run: FocusRunResponse) -> Self {
+        Self::FocusRunStateChanged {
+            run_id: run.run_id.clone(),
+            old_state: run.state.clone(),
+            new_state: run.state.clone(),
+            run,
+        }
+    }
+
     pub fn event_name(&self) -> &'static str {
         match self {
             Self::TelemetryUpdate { .. } => "TELEMETRY_UPDATE",
