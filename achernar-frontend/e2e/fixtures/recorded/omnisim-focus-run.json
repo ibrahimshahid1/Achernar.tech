@@ -1,17 +1,17 @@
 {
-  "source": "Live qualified OLS simulator camera and Achernar simulator focuser with synthetic focus-dependent mono16 frames. OmniSim weather is connected to the same isolated daemon.",
+  "source": "Live qualified OLS simulator camera and Achernar simulator focuser with synthetic focus-dependent mono16 frames and live OmniSim weather. The 412 was recorded from the preceding live OmniSim Alpaca camera and focuser connection.",
   "twoPositionsMeasured": {
     "type": "FOCUS_SAMPLE_CAPTURED",
-    "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+    "run_id": "520565fc-c23c-426e-a99d-6c74dcfc6b11",
     "position": 9900,
     "hfr": 2.5543036460876465,
     "star_count": 30,
     "sample_index": 5,
     "run": {
       "revision": 24,
-      "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+      "run_id": "520565fc-c23c-426e-a99d-6c74dcfc6b11",
       "state": "Measuring",
-      "started_at": "2026-12-21T23:36:45.951907Z",
+      "started_at": "2026-12-21T23:54:33.910293Z",
       "finished_at": null,
       "rig_id": "Simulation::Simulated focuser",
       "camera_name": "Simulation",
@@ -41,8 +41,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:49.774067Z",
-          "frame_id": "8d2a79d1-7482-4639-aa44-f972f0c1a630"
+          "timestamp": "2026-12-21T23:54:38.187112Z",
+          "frame_id": "0bc07c97-e50f-4a87-964c-d63089b0041f"
         },
         {
           "position": 9850,
@@ -52,8 +52,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:50.772832Z",
-          "frame_id": "45fead29-1e0a-4e05-91d1-b3a661d4b1a5"
+          "timestamp": "2026-12-21T23:54:40.174858Z",
+          "frame_id": "bc19ced3-6d2f-4af5-83dd-7dc94b8885fa"
         },
         {
           "position": 9850,
@@ -63,8 +63,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:51.779621Z",
-          "frame_id": "bf5d487f-314f-4a67-bc21-78c5ac67c1dc"
+          "timestamp": "2026-12-21T23:54:42.174296Z",
+          "frame_id": "7cce9b0e-57d8-4fec-85d1-426945da6bd5"
         },
         {
           "position": 9900,
@@ -74,8 +74,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:56.794613Z",
-          "frame_id": "d538792c-5ff1-43cb-89d8-34ef6306222b"
+          "timestamp": "2026-12-21T23:54:45.164686Z",
+          "frame_id": "52a9ce72-e8b5-4335-a3ff-81a4eff97f16"
         },
         {
           "position": 9900,
@@ -85,8 +85,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:58.797974Z",
-          "frame_id": "06590ab9-ecba-4101-98d5-a1ca3e85743b"
+          "timestamp": "2026-12-21T23:54:47.179336Z",
+          "frame_id": "feab4734-cb0f-4b55-bc80-18da2d716ef6"
         },
         {
           "position": 9900,
@@ -96,8 +96,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:00.780306Z",
-          "frame_id": "746b74b2-0627-4ef2-b383-a78d73f0d3f6"
+          "timestamp": "2026-12-21T23:54:49.165075Z",
+          "frame_id": "28dcddb0-efe3-4478-8667-5346fab8db7c"
         }
       ],
       "rejected_samples": [],
@@ -108,15 +108,15 @@
   },
   "converged": {
     "type": "FOCUS_RUN_CONVERGED",
-    "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+    "run_id": "520565fc-c23c-426e-a99d-6c74dcfc6b11",
     "best_position": 10025,
     "best_hfr": 1.6372735680083441,
     "run": {
       "revision": 60,
-      "run_id": "f4791f9e-1c1b-46f1-9460-95154b442b87",
+      "run_id": "520565fc-c23c-426e-a99d-6c74dcfc6b11",
       "state": "Converged",
-      "started_at": "2026-12-21T23:36:45.951907Z",
-      "finished_at": "2026-12-21T23:37:41.840423Z",
+      "started_at": "2026-12-21T23:54:33.910293Z",
+      "finished_at": "2026-12-21T23:55:30.004726Z",
       "rig_id": "Simulation::Simulated focuser",
       "camera_name": "Simulation",
       "camera_driver": "sim",
@@ -145,8 +145,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:49.774067Z",
-          "frame_id": "8d2a79d1-7482-4639-aa44-f972f0c1a630"
+          "timestamp": "2026-12-21T23:54:38.187112Z",
+          "frame_id": "0bc07c97-e50f-4a87-964c-d63089b0041f"
         },
         {
           "position": 9850,
@@ -156,8 +156,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:50.772832Z",
-          "frame_id": "45fead29-1e0a-4e05-91d1-b3a661d4b1a5"
+          "timestamp": "2026-12-21T23:54:40.174858Z",
+          "frame_id": "bc19ced3-6d2f-4af5-83dd-7dc94b8885fa"
         },
         {
           "position": 9850,
@@ -167,8 +167,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:51.779621Z",
-          "frame_id": "bf5d487f-314f-4a67-bc21-78c5ac67c1dc"
+          "timestamp": "2026-12-21T23:54:42.174296Z",
+          "frame_id": "7cce9b0e-57d8-4fec-85d1-426945da6bd5"
         },
         {
           "position": 9900,
@@ -178,8 +178,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:56.794613Z",
-          "frame_id": "d538792c-5ff1-43cb-89d8-34ef6306222b"
+          "timestamp": "2026-12-21T23:54:45.164686Z",
+          "frame_id": "52a9ce72-e8b5-4335-a3ff-81a4eff97f16"
         },
         {
           "position": 9900,
@@ -189,8 +189,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:36:58.797974Z",
-          "frame_id": "06590ab9-ecba-4101-98d5-a1ca3e85743b"
+          "timestamp": "2026-12-21T23:54:47.179336Z",
+          "frame_id": "feab4734-cb0f-4b55-bc80-18da2d716ef6"
         },
         {
           "position": 9900,
@@ -200,8 +200,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:00.780306Z",
-          "frame_id": "746b74b2-0627-4ef2-b383-a78d73f0d3f6"
+          "timestamp": "2026-12-21T23:54:49.165075Z",
+          "frame_id": "28dcddb0-efe3-4478-8667-5346fab8db7c"
         },
         {
           "position": 9950,
@@ -211,8 +211,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:03.772511Z",
-          "frame_id": "29372a72-7739-49a9-97d9-328a7366d490"
+          "timestamp": "2026-12-21T23:54:53.170210Z",
+          "frame_id": "15ebdeed-f8bd-4c76-8eeb-110576d51f4a"
         },
         {
           "position": 9950,
@@ -222,8 +222,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:05.781967Z",
-          "frame_id": "06b1ca4a-8c59-4ff9-952c-83059b78a9d4"
+          "timestamp": "2026-12-21T23:54:54.163776Z",
+          "frame_id": "be051b0f-9f54-4e96-9b9a-11a4781bbf8c"
         },
         {
           "position": 9950,
@@ -233,8 +233,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:07.774229Z",
-          "frame_id": "917962ac-6c94-45ad-8230-386e93ae74f6"
+          "timestamp": "2026-12-21T23:54:55.165093Z",
+          "frame_id": "36065570-0587-41ca-803a-f50409142c4a"
         },
         {
           "position": 10000,
@@ -244,8 +244,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:10.779481Z",
-          "frame_id": "dcc60b77-5292-496a-a4ac-41e02b7206e2"
+          "timestamp": "2026-12-21T23:55:00.167971Z",
+          "frame_id": "7be54a5a-7ffd-40ae-9a49-70f509297205"
         },
         {
           "position": 10000,
@@ -255,8 +255,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:12.777025Z",
-          "frame_id": "7a99d273-17a9-42f4-9a3f-37245a22d151"
+          "timestamp": "2026-12-21T23:55:02.166751Z",
+          "frame_id": "458a5e34-e3c4-4c42-b23f-c40fde45df4e"
         },
         {
           "position": 10000,
@@ -266,8 +266,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:14.774874Z",
-          "frame_id": "7d24c3b5-7de4-4908-933a-40adf738f7d2"
+          "timestamp": "2026-12-21T23:55:04.161355Z",
+          "frame_id": "a1f0bb97-2e2c-4665-b132-704c06b68dce"
         },
         {
           "position": 10050,
@@ -277,8 +277,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:18.771252Z",
-          "frame_id": "ca4e9c97-0814-4530-8c67-c4e6a44d145e"
+          "timestamp": "2026-12-21T23:55:07.168320Z",
+          "frame_id": "c3f0d513-79ac-495b-a4d8-7511cea06c73"
         },
         {
           "position": 10050,
@@ -288,8 +288,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:20.772116Z",
-          "frame_id": "7d5c4596-bb6e-449f-94d7-b2034a767142"
+          "timestamp": "2026-12-21T23:55:09.167580Z",
+          "frame_id": "ee4fb221-2ee9-4089-9d60-1c266ba06b25"
         },
         {
           "position": 10050,
@@ -299,8 +299,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:22.773136Z",
-          "frame_id": "18055a77-d6f1-4b2a-9953-24f74027ce4b"
+          "timestamp": "2026-12-21T23:55:11.173741Z",
+          "frame_id": "3ce8a387-9377-4d29-9417-7899ab65be52"
         },
         {
           "position": 10100,
@@ -310,8 +310,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:27.775361Z",
-          "frame_id": "18154e67-6863-4c4c-a988-ce2c22a23512"
+          "timestamp": "2026-12-21T23:55:14.168645Z",
+          "frame_id": "16621baa-b813-4c34-a1ab-09647aac9a15"
         },
         {
           "position": 10100,
@@ -321,8 +321,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:29.773363Z",
-          "frame_id": "1e28a1c5-5023-4265-8583-a9830aa970db"
+          "timestamp": "2026-12-21T23:55:16.163941Z",
+          "frame_id": "78e4e089-20db-413f-8e26-2bd126ee9ba1"
         },
         {
           "position": 10100,
@@ -332,8 +332,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:31.776884Z",
-          "frame_id": "43e76cbf-23df-4990-943f-7d0c584e9025"
+          "timestamp": "2026-12-21T23:55:18.164236Z",
+          "frame_id": "115d688b-7682-4574-9a7a-53afe978af1c"
         },
         {
           "position": 10150,
@@ -343,8 +343,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:34.774836Z",
-          "frame_id": "856cb3f2-0949-421f-b403-6bd9fb732015"
+          "timestamp": "2026-12-21T23:55:21.353932Z",
+          "frame_id": "9b17cf01-71cc-4de3-b0e5-b86ced1bc086"
         },
         {
           "position": 10150,
@@ -354,8 +354,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:36.772192Z",
-          "frame_id": "5b0babdb-33e8-4697-b124-ada0f2d861c1"
+          "timestamp": "2026-12-21T23:55:22.182074Z",
+          "frame_id": "766f566c-7ad4-4494-b1bc-47f256e8b252"
         },
         {
           "position": 10150,
@@ -365,8 +365,8 @@
           "star_count": 30,
           "quality_score": null,
           "temperature": null,
-          "timestamp": "2026-12-21T23:37:38.771607Z",
-          "frame_id": "d56fcc3b-0ebb-430d-8326-e2c20123c8c0"
+          "timestamp": "2026-12-21T23:55:24.164184Z",
+          "frame_id": "8b5d2834-31f3-4506-bd65-5f59a3ab3258"
         }
       ],
       "rejected_samples": [],
@@ -379,11 +379,25 @@
           0.015803506383859228,
           10025.252851197163
         ],
-        "method": "Hyperbola"
+        "method": "Hyperbola",
+        "position_interval": {
+          "level": 0.95,
+          "lower": 10023.852223703074,
+          "upper": 10026.653478691253
+        }
       },
       "failure_reason": null,
       "abort_requested": false,
       "verified": true
+    }
+  },
+  "qualificationRefusal": {
+    "status": 412,
+    "body": {
+      "error": {
+        "code": "focus_unqualified",
+        "message": "Hardware error: Unsupported operation: Automatic physical autofocus is unavailable pending A03/A06/A13/A15/A23 qualification; this stage permits a simulator camera with a simulator focuser only"
+      }
     }
   }
 }

@@ -575,7 +575,10 @@ fn aggregate_samples_by_position(samples: &[FocusSample]) -> (Vec<i32>, Vec<f64>
     (positions, hfr_values)
 }
 
-pub(crate) fn sweep_positions(config: &crate::config::FocusConfig, start_position: i32) -> Vec<i32> {
+pub(crate) fn sweep_positions(
+    config: &crate::config::FocusConfig,
+    start_position: i32,
+) -> Vec<i32> {
     let ascending = sweep_positions_ascending(config, start_position);
     order_sweep(ascending, start_position, config.sweep_pattern)
 }

@@ -113,6 +113,48 @@ class FocusRelayTests(TransactionTestCase):
         for socket in [late, first, second, legacy, rig_gateway, second_gateway]:
             await socket.disconnect()
 
+    async def test_optional_fit_position_interval_reaches_live_and_late_observers(self):
+        gateway = await self.connect_gateway(self.rig)
+        observer = self.browser(self.rig, self.owner_cookie)
+        self.assertTrue((await observer.connect())[0])
+
+        # A usable fit may not support an interval. Preserve absence as sent.
+        fit = {'method': 'Parabola', 'optimal_position': 10022.125, 'predicted_hfr': 2.4}
+        history = [{**run(1, 'previous', 'Converged'), 'fit': fit}]
+        seed = snapshot({**run(2, state='Evaluating'), 'fit': fit}, history)
+        await gateway.send_json_to(seed)
+        self.assertEqual(await observer.receive_json_from(), seed)
+
+        fitted = {
+            **run(3, state='Evaluating'),
+            'fit': {
+                **fit,
+                'position_interval': {'level': 0.95, 'lower': 10003.25, 'upper': 10036.75},
+            },
+        }
+        update = {
+            'type': 'FOCUS_RUN_STATE_CHANGED',
+            'run_id': fitted['run_id'],
+            'old_state': 'Evaluating',
+            'new_state': 'Evaluating',
+            'run': fitted,
+        }
+        await gateway.send_json_to(update)
+        self.assertEqual(await observer.receive_json_from(), update)
+
+        late = self.browser(self.rig, self.owner_cookie)
+        self.assertTrue((await late.connect())[0])
+        self.assertEqual(await late.receive_json_from(), snapshot(fitted, history))
+
+        terminal = {**fitted, **run(4, state='Converged')}
+        final = snapshot(terminal, [*history, terminal])
+        await gateway.send_json_to(final)
+        self.assertEqual(await observer.receive_json_from(), final)
+        self.assertEqual(await late.receive_json_from(), final)
+
+        for socket in [late, observer, gateway]:
+            await socket.disconnect()
+
     @override_settings(DEBUG=True)
     async def test_anonymous_dev_subscription_cannot_read_owned_rig(self):
         private_gateway = await self.connect_gateway(self.rig)

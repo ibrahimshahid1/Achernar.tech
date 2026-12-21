@@ -11,6 +11,17 @@ pub struct CurveFitResult {
     pub r_squared: f64,
     pub coefficients: Vec<f64>,
     pub method: CurveFitMethod,
+    /// Conditional on this fitted model, using distinct sweep-position medians.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_interval: Option<FocusPositionInterval>,
+}
+
+/// An approximate confidence interval for the fitted optimum in motor steps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FocusPositionInterval {
+    pub level: f64,
+    pub lower: f64,
+    pub upper: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -265,6 +276,14 @@ impl ClassicalFocusSolver {
             r_squared,
             coefficients: vec![a, b, c, origin],
             method: CurveFitMethod::Parabola,
+            position_interval: parabola_position_interval(
+                &samples,
+                origin,
+                a,
+                optimal_position,
+                ss_res,
+                (min_position, max_position),
+            ),
         })
     }
 
@@ -297,7 +316,7 @@ impl ClassicalFocusSolver {
             return None;
         }
 
-        let mut best: Option<CurveFitResult> = None;
+        let mut best: Option<(usize, CurveFitResult)> = None;
         // The sample at `split` belongs to both arms. This anchors both lines at
         // the measured valley while still requiring at least two points per arm.
         for split in 1..samples.len() - 1 {
@@ -346,16 +365,19 @@ impl ClassicalFocusSolver {
                 r_squared,
                 coefficients: vec![left_slope, left_intercept, right_slope, right_intercept],
                 method: CurveFitMethod::VCurve,
+                position_interval: None,
             };
             if best
                 .as_ref()
-                .map(|current| candidate.r_squared > current.r_squared)
+                .map(|(_, current)| candidate.r_squared > current.r_squared)
                 .unwrap_or(true)
             {
-                best = Some(candidate);
+                best = Some((split, candidate));
             }
         }
-        best
+        let (split, mut fit) = best?;
+        fit.position_interval = v_position_interval(&samples, split, &fit);
+        Some(fit)
     }
 
     /// Fit a hyperbola to position-HFR samples.
@@ -441,12 +463,29 @@ impl ClassicalFocusSolver {
             .iter()
             .map(|(x, y)| (y - hyperbola([p, a, c], *x)).powi(2))
             .sum::<f64>();
+        let position_variance_factor = delta_variance_factor(
+            normalised.iter().map(|(x, _)| {
+                let theta = [p, a, c];
+                hyperbola_jacobian(theta, *x, hyperbola(theta, *x))
+            }),
+            [1.0, 0.0, 0.0],
+        );
         Some(CurveFitResult {
             optimal_position,
             predicted_hfr: a,
             r_squared: (1.0 - ss_res / ss_tot).clamp(0.0, 1.0),
             coefficients: vec![a, slope, optimal_position],
             method: CurveFitMethod::Hyperbola,
+            position_interval: position_variance_factor.and_then(|factor| {
+                position_interval(
+                    &samples,
+                    optimal_position,
+                    (min_position, max_position),
+                    ss_res,
+                    3,
+                    factor * scale * scale,
+                )
+            }),
         })
     }
 }
@@ -455,6 +494,12 @@ impl ClassicalFocusSolver {
 fn hyperbola(theta: [f64; 3], x: f64) -> f64 {
     let [p, a, c] = theta;
     (a * a + c * c * (x - p) * (x - p)).sqrt()
+}
+
+/// d/dp, d/da, d/dc of `sqrt(a² + c²(x − p)²)` in the fitted coordinate.
+fn hyperbola_jacobian([p, a, c]: [f64; 3], x: f64, predicted: f64) -> [f64; 3] {
+    let u = x - p;
+    [-c * c * u / predicted, a / predicted, c * u * u / predicted]
 }
 
 /// Closed-form start: least-squares parabola through `(x, HFR²)`.
@@ -499,7 +544,7 @@ fn hyperbola_start(samples: &[(f64, f64)]) -> Option<[f64; 3]> {
     Some([p, a, curvature.sqrt()])
 }
 
-/// Levenberg–Marquardt on the squared HFR residuals, keeping `a, c > 0`.
+/// Levenberg–Marquardt on ordinary HFR residuals, keeping `a, c > 0`.
 fn refine_hyperbola(samples: &[(f64, f64)], start: [f64; 3]) -> Option<[f64; 3]> {
     let cost = |theta: [f64; 3]| -> f64 {
         samples
@@ -515,17 +560,14 @@ fn refine_hyperbola(samples: &[(f64, f64)], start: [f64; 3]) -> Option<[f64; 3]>
     let mut lambda = 1e-3;
 
     for _ in 0..200 {
-        let [p, a, c] = theta;
         let mut jtj = [[0.0_f64; 3]; 3];
         let mut jtr = [0.0_f64; 3];
         for (x, y) in samples {
-            let u = x - p;
             let f = hyperbola(theta, *x);
             if !(f.is_finite() && f > 0.0) {
                 return None;
             }
-            // d/dp, d/da, d/dc of sqrt(a² + c²u²).
-            let gradient = [-c * c * u / f, a / f, c * u * u / f];
+            let gradient = hyperbola_jacobian(theta, *x, f);
             let residual = y - f;
             for i in 0..3 {
                 jtr[i] += gradient[i] * residual;
@@ -597,6 +639,202 @@ fn fit_line(samples: &[(f64, f64)]) -> Option<(f64, f64)> {
         .sum::<f64>()
         / denominator;
     Some((slope, mean_y - slope * mean_x))
+}
+
+fn parabola_position_interval(
+    samples: &[(f64, f64)],
+    origin: f64,
+    curvature: f64,
+    optimum: f64,
+    residual_sum: f64,
+    support: (f64, f64),
+) -> Option<FocusPositionInterval> {
+    let scale = (support.0 - origin).abs().max((support.1 - origin).abs());
+    let curvature = curvature * scale * scale;
+    let vertex = (optimum - origin) / scale;
+    // In normalized coordinates the vertex is -b/(2a).
+    let derivative = [-vertex / curvature, -0.5 / curvature, 0.0];
+    let factor = delta_variance_factor(
+        samples.iter().map(|(x, _)| {
+            let x = (x - origin) / scale;
+            [x * x, x, 1.0]
+        }),
+        derivative,
+    )?;
+    position_interval(
+        samples,
+        optimum,
+        support,
+        residual_sum,
+        3,
+        factor * scale * scale,
+    )
+}
+
+/// The position delta variance in the fitted coordinate, per unit residual
+/// variance. Equilibrating the columns keeps a tiny unit or a large motor
+/// offset from deciding whether the local fit is genuinely singular.
+fn delta_variance_factor(
+    jacobian: impl Iterator<Item = [f64; 3]>,
+    derivative: [f64; 3],
+) -> Option<f64> {
+    let mut normal = [[0.0; 3]; 3];
+    for row in jacobian {
+        for (i, value) in row.iter().enumerate() {
+            for (j, other) in row.iter().enumerate() {
+                normal[i][j] += value * other;
+            }
+        }
+    }
+    let norms = std::array::from_fn::<_, 3, _>(|i| normal[i][i].sqrt());
+    if norms.iter().any(|norm| !norm.is_finite() || *norm <= 0.0) {
+        return None;
+    }
+    for (i, row) in normal.iter_mut().enumerate() {
+        for (j, value) in row.iter_mut().enumerate() {
+            *value /= norms[i] * norms[j];
+        }
+    }
+    let (a, b, c) = (normal[0][1], normal[0][2], normal[1][2]);
+    let determinant = 1.0 + 2.0 * a * b * c - a * a - b * b - c * c;
+    if !determinant.is_finite() || determinant <= f64::EPSILON.sqrt() {
+        return None;
+    }
+    let derivative = std::array::from_fn(|i| derivative[i] / norms[i]);
+    let solved = solve_3x3(normal, derivative)?;
+    Some(derivative.into_iter().zip(solved).map(|(a, b)| a * b).sum())
+}
+
+/// Weights of the fitted line's prediction at the normalized origin.
+struct ArmDesign {
+    count: f64,
+    mean_x: f64,
+    spread: f64,
+}
+
+impl ArmDesign {
+    fn new(samples: &[(f64, f64)]) -> Option<Self> {
+        let count = samples.len() as f64;
+        let mean_x = samples.iter().map(|(x, _)| *x).sum::<f64>() / count;
+        let spread = samples.iter().map(|(x, _)| (x - mean_x).powi(2)).sum();
+        (spread > f64::EPSILON).then_some(Self {
+            count,
+            mean_x,
+            spread,
+        })
+    }
+
+    fn prediction_weight(&self, x: f64) -> f64 {
+        1.0 / self.count - self.mean_x * (x - self.mean_x) / self.spread
+    }
+}
+
+fn v_position_interval(
+    samples: &[(f64, f64)],
+    split: usize,
+    fit: &CurveFitResult,
+) -> Option<FocusPositionInterval> {
+    let &[left_slope, _, right_slope, _] = fit.coefficients.as_slice() else {
+        return None;
+    };
+    let optimum = fit.optimal_position;
+    // The split sample is shared by the original fits. The adjacent exclusive
+    // measurements bound the region that supports this particular split.
+    let support = (samples[split - 1].0, samples[split + 1].0);
+    if optimum <= support.0 || optimum >= support.1 {
+        return None;
+    }
+    let scale = (samples.first()?.0 - optimum)
+        .abs()
+        .max((samples.last()?.0 - optimum).abs());
+    let normalized: Vec<_> = samples
+        .iter()
+        .map(|(x, y)| ((x - optimum) / scale, *y))
+        .collect();
+    let left = ArmDesign::new(&normalized[..=split])?;
+    let right = ArmDesign::new(&normalized[split..])?;
+    let left_slope = left_slope * scale;
+    let right_slope = right_slope * scale;
+    let mut residual_sum = 0.0;
+    let mut squared_weights = 0.0;
+    for (index, &(x, y)) in normalized.iter().enumerate() {
+        let mut difference_weight = 0.0;
+        // Pool within-arm residuals, counting the shared observation once by
+        // averaging its two squared residuals. Use n-4 df for the two lines.
+        let weight = if index == split { 0.5 } else { 1.0 };
+        if index <= split {
+            difference_weight -= left.prediction_weight(x);
+            residual_sum += weight * (y - (fit.predicted_hfr + left_slope * x)).powi(2);
+        }
+        if index >= split {
+            difference_weight += right.prediction_weight(x);
+            residual_sum += weight * (y - (fit.predicted_hfr + right_slope * x)).powi(2);
+        }
+        // Combine the shared observation's two sensitivities before squaring.
+        squared_weights += difference_weight.powi(2);
+    }
+    let factor = squared_weights * (scale / (left_slope - right_slope)).powi(2);
+    position_interval(samples, optimum, support, residual_sum, 4, factor)
+}
+
+/// Approximate Student-t delta interval for independent, equal-variance
+/// observations, conditional on the selected model and (for a V) its split.
+fn position_interval(
+    samples: &[(f64, f64)],
+    optimum: f64,
+    support: (f64, f64),
+    residual_sum: f64,
+    parameters: usize,
+    variance_factor: f64,
+) -> Option<FocusPositionInterval> {
+    let df = samples.len().checked_sub(parameters)?;
+    let critical = t_975(df)?;
+    // The run fitter supplies one median per position. Do not interpret a
+    // repeated position from another caller as an independent median.
+    let distinct: std::collections::BTreeSet<_> = samples.iter().map(|(x, _)| *x as i32).collect();
+    if distinct.len() != samples.len() {
+        return None;
+    }
+    let (min_y, max_y) = samples
+        .iter()
+        .map(|(_, y)| *y)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| {
+            (lo.min(y), hi.max(y))
+        });
+    let resolution = min_y.abs().max(max_y.abs()) * f64::EPSILON.sqrt();
+    let residual_variance = residual_sum / df as f64;
+    if max_y - min_y <= resolution || residual_variance <= resolution.powi(2) {
+        return None;
+    }
+    let half_width = critical * (residual_variance * variance_factor).sqrt();
+    let (lower, upper) = (optimum - half_width, optimum + half_width);
+    (support.0 < lower && lower < optimum && optimum < upper && upper < support.1).then_some(
+        FocusPositionInterval {
+            level: 0.95,
+            lower,
+            upper,
+        },
+    )
+}
+
+fn t_975(df: usize) -> Option<f64> {
+    // 0.975 column of the NIST/SEMATECH Engineering Statistics Handbook:
+    // https://www.itl.nist.gov/div898/handbook/eda/section3/eda3672.htm
+    const T: [f64; 30] = [
+        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160,
+        2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056,
+        2.052, 2.048, 2.045, 2.042,
+    ];
+    if df <= T.len() {
+        return T.get(df.checked_sub(1)?).copied();
+    }
+    // Cornish–Fisher expansion around the normal 0.975 quantile.
+    let z: f64 = 1.959_963_984_54;
+    let n = df as f64;
+    Some(
+        z + (z.powi(3) + z) / (4.0 * n)
+            + (5.0 * z.powi(5) + 16.0 * z.powi(3) + 3.0 * z) / (96.0 * n.powi(2)),
+    )
 }
 
 /// A focus minimum is actionable only when the sweep genuinely brackets it.
@@ -705,7 +943,7 @@ fn solve_3x3(mut matrix: [[f64; 3]; 3], mut rhs: [f64; 3]) -> Option<[f64; 3]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClassicalFocusSolver, CropSky, CurveFitMethod};
+    use super::{ClassicalFocusSolver, CropSky, CurveFitMethod, CurveFitResult};
 
     #[test]
     fn hfr_is_finite_for_centered_star_crop() {
@@ -877,6 +1115,56 @@ mod tests {
         assert!((fit.optimal_position - 1000.0).abs() < 0.001);
         assert!((fit.predicted_hfr - 1.0).abs() < 0.001);
         assert!(fit.r_squared > 0.999);
+        assert!(fit.position_interval.is_none());
+    }
+
+    #[test]
+    fn parabola_interval_matches_independent_linear_covariance() {
+        let positions = [9700, 9800, 9900, 10_000, 10_100, 10_200, 10_300];
+        let hfr = [4.03, 3.06, 2.44, 2.17, 2.47, 3.10, 4.08];
+        let fit = ClassicalFocusSolver::fit_parabola(&positions, &hfr).unwrap();
+        let interval = fit.position_interval.unwrap();
+
+        // NumPy least squares on [x², x, 1], covariance s²(XᵀX)⁻¹, t(4)=2.776.
+        assert_eq!(interval.level, 0.95);
+        assert!(
+            (interval.lower - 9992.341389614).abs() < 1e-7,
+            "{interval:?}"
+        );
+        assert!(
+            (interval.upper - 10_003.107851926).abs() < 1e-7,
+            "{interval:?}"
+        );
+
+        let mut payload = serde_json::to_value(&fit).unwrap();
+        let decoded: CurveFitResult = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(decoded.position_interval, Some(interval));
+        payload.as_object_mut().unwrap().remove("position_interval");
+        let legacy: CurveFitResult = serde_json::from_value(payload).unwrap();
+        assert!(legacy.position_interval.is_none());
+        assert!(serde_json::to_value(legacy)
+            .unwrap()
+            .get("position_interval")
+            .is_none());
+    }
+
+    #[test]
+    fn parabola_omits_intervals_for_unbracketed_flat_and_repeated_measurements() {
+        let positions = [9800, 9900, 10_000, 10_100, 10_200];
+        // These quadratic minima are inside the sweep. The first interval
+        // exceeds its span and the second fit is effectively flat.
+        for hfr in [
+            [5.0, 5.0, 1.0, 5.0, 5.0],
+            [4.000000002, 4.000000001, 4.0, 4.000000001, 4.000000002],
+        ] {
+            let fit = ClassicalFocusSolver::fit_parabola(&positions, &hfr).unwrap();
+            assert!(fit.position_interval.is_none());
+        }
+
+        let repeated = [9800, 9900, 10_000, 10_000, 10_100, 10_200];
+        let hfr = [4.0, 2.5, 1.9, 2.1, 2.54, 4.04];
+        let fit = ClassicalFocusSolver::fit_parabola(&repeated, &hfr).unwrap();
+        assert!(fit.position_interval.is_none());
     }
 
     #[test]
@@ -905,6 +1193,35 @@ mod tests {
         assert!((fit.optimal_position - 1000.0).abs() < 1e-6);
         assert!((fit.predicted_hfr - 1.0).abs() < 1e-6);
         assert!(fit.r_squared > 0.999);
+        assert!(fit.position_interval.is_none());
+    }
+
+    #[test]
+    fn v_interval_matches_independent_covariance_with_shared_anchor() {
+        let positions = [9700, 9800, 9900, 10_000, 10_100, 10_200, 10_300];
+        let hfr = [5.06, 3.73, 2.39, 1.14, 2.71, 4.32, 5.45];
+        let fit = ClassicalFocusSolver::fit_v_curve(&positions, &hfr).unwrap();
+        let interval = fit.position_interval.unwrap();
+
+        // The selected NumPy least-squares arms both include position 10000.
+        // Their difference uses one weight for that observation, t(3)=3.182.
+        assert!((fit.optimal_position - 9996.056439942).abs() < 1e-7);
+        assert!(
+            (interval.lower - 9985.478129948).abs() < 1e-7,
+            "{interval:?}"
+        );
+        assert!(
+            (interval.upper - 10_006.634749937).abs() < 1e-7,
+            "{interval:?}"
+        );
+    }
+
+    #[test]
+    fn v_interval_omits_sweep_without_residual_degrees_of_freedom() {
+        let fit =
+            ClassicalFocusSolver::fit_v_curve(&[900, 1000, 1100, 1200], &[3.0, 1.1, 1.3, 3.4])
+                .unwrap();
+        assert!(fit.position_interval.is_none());
     }
 
     #[test]
@@ -939,6 +1256,7 @@ mod tests {
         assert!((fit.predicted_hfr - 1.8).abs() < 1e-6);
         assert!((fit.coefficients[1] - 0.02).abs() < 1e-9);
         assert!(fit.r_squared > 0.999_999);
+        assert!(fit.position_interval.is_none());
     }
 
     #[test]
@@ -975,6 +1293,11 @@ mod tests {
             fit.optimal_position
         );
         assert!(fit.r_squared > 0.98, "{}", fit.r_squared);
+        let interval = fit.position_interval.unwrap();
+        assert!(
+            interval.lower < 10_020.0 && 10_020.0 < interval.upper,
+            "{interval:?}"
+        );
     }
 
     #[test]

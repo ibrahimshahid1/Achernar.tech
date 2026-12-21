@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { parseNumberInput } from "../src/lib/format/number";
 import { seedNight } from "./fixtures/night";
 import { channelMax } from "./fixtures/png";
 import { installScenario, r50Scenario, TELEMETRY_WS } from "./fixtures/scenarios";
@@ -59,6 +60,20 @@ const updated = (revision: number, changes = {}) => sweep("live", revision, "Mea
 const event = (type: string, run: Snapshot) => JSON.stringify({ type, run_id: run.run_id, run, new_state: run.state });
 const card = (page: Page) => page.locator("[data-slot=focus-run-card]");
 const chart = (page: Page) => card(page).locator("[data-slot=focus-v-curve]").first();
+
+type RecordedEvent = {
+  run: { fit?: { position_interval?: { level: number; lower: number; upper: number } } | null };
+};
+
+function recordedFocusRun() {
+  return JSON.parse(
+    readFileSync(new URL("./fixtures/recorded/omnisim-focus-run.json", import.meta.url), "utf8"),
+  ) as {
+    twoPositionsMeasured: RecordedEvent;
+    converged: RecordedEvent;
+    qualificationRefusal: { status: number; body: { error: { code: string; message: string } } };
+  };
+}
 
 async function simulator(page: Page) {
   const scenario = r50Scenario({ streaming: false, focuser: true, driverId: "sim" });
@@ -159,6 +174,13 @@ test("M9 · a selected relay rig renders a Night-safe read-only curve and recove
   await page.addInitScript((rig) => sessionStorage.setItem("achernar.relay-rig", rig), RIG);
   const directCalls: string[] = [];
   const focusSockets: string[] = [];
+  const fit = {
+    method: "Parabola",
+    optimal_position: 12375.5,
+    predicted_hfr: 2.1,
+    coefficients: [0.0003, 0, 2.1, 12375.5],
+    position_interval: { level: 0.95, lower: 12275.25, upper: 12487.75 },
+  };
   page.on("request", (request) => {
     if (request.url().startsWith(DIRECT)) directCalls.push(request.url());
   });
@@ -171,9 +193,7 @@ test("M9 · a selected relay rig renders a Night-safe read-only curve and recove
       first = socket;
       socket.send(JSON.stringify({
         type: "FOCUS_SNAPSHOT",
-        status: updated(25, {
-          fit: { method: "Parabola", optimal_position: 12400, predicted_hfr: 2.1, coefficients: [0.0003, 0, 2.1, 12400] },
-        }),
+        status: updated(25, { fit, best_position: 12376 }),
         history: [previous],
       }));
       return;
@@ -194,9 +214,31 @@ test("M9 · a selected relay rig renders a Night-safe read-only curve and recove
     await expect(chart(page)).toContainText("Parabola fit");
     await expect(chart(page).locator("[data-focus-mark=fit]")).toHaveCount(1);
     await expect(chart(page).locator("[data-focus-mark=rejected]")).toHaveCount(1);
+    const interval = chart(page).locator("[data-focus-mark=position-interval]");
+    await expect(interval.locator("line").first()).toHaveAttribute("x1", "42");
+    // Only the in-range endpoint gets a tick. The label still shows both reported bounds.
+    await expect(interval.locator("line")).toHaveCount(2);
+    await expect(chart(page).getByRole("img")).toHaveAccessibleDescription(
+      /approximate 95% confidence interval · 12\s275\.25 to 12\s487\.75 steps/,
+    );
     const channels = channelMax(await chart(page).screenshot({ path: info.outputPath("night-focus-curve.png") }));
     expect(channels.r).toBeGreaterThan(0);
     expect([channels.g, channels.b]).toEqual([0, 0]);
+
+    first!.send(event("FOCUS_RUN_STATE_CHANGED", updated(26, {
+      fit: { ...fit, position_interval: { level: 0.95, lower: 12375.4999, upper: 12375.5001 } },
+    })));
+    const bounds = chart(page).locator("[data-slot=focus-position-interval]");
+    await expect(bounds).toContainText(/12\s375\.4999 to 12\s375\.5001 steps/);
+
+    first!.send(event("FOCUS_RUN_STATE_CHANGED", updated(27, {
+      fit: { ...fit, optimal_position: 12470, coefficients: [0.0003, 0, 2.1, 12470] },
+    })));
+    // The model still reaches the active plot, but its optimum is outside this run's measured support.
+    await expect(interval).toHaveCount(0);
+    await expect(bounds).toHaveCount(0);
+    await expect(chart(page).getByRole("img")).not.toHaveAttribute("aria-describedby");
+    await expect(chart(page).locator("[data-focus-mark=fit]")).toHaveCount(1);
 
     await first!.close({ code: 1012, reason: "Relay reconnected" });
     await expect(card(page)).toContainText("Autofocus telemetry is stale");
@@ -212,6 +254,11 @@ test("M9 · a selected relay rig renders a Night-safe read-only curve and recove
 });
 
 test("M9 · the annunciator follows authoritative sweep state and renders the daemon 412 detail", async ({ page }) => {
+  const { qualificationRefusal } = recordedFocusRun();
+  expect(qualificationRefusal).toMatchObject({
+    status: 412,
+    body: { error: { code: "focus_unqualified", message: expect.any(String) } },
+  });
   let current = updated(23);
   let socket: WebSocketRoute | undefined;
   await simulator(page);
@@ -225,20 +272,23 @@ test("M9 · the annunciator follows authoritative sweep state and renders the da
   socket!.send(event("FOCUS_RUN_FAILED", current));
   await expect(focus).toContainText("MANUAL");
   await page.route(DIRECT + "run", (route) => route.fulfill({
-    status: 412,
-    json: { error: { code: "focus_unqualified", message: "This camera and focuser pair is not qualified for autofocus." } },
+    status: qualificationRefusal.status,
+    json: qualificationRefusal.body,
   }));
   await page.goto("/observe/focus");
   await expect(card(page)).toContainText("No accepted focus fit");
   await card(page).getByRole("button", { name: "Start autofocus" }).click();
   await card(page).getByRole("button", { name: "Begin sweep" }).click();
-  await expect(card(page)).toContainText("This camera and focuser pair is not qualified for autofocus.");
+  await expect(card(page).locator('[data-action="focus.run"] [data-slot="command-detail"]')).toHaveJSProperty(
+    "textContent", qualificationRefusal.body.error.message,
+  );
 });
 
 test("M9 · recorded simulator frames stay provisional until the sweep brackets focus", async ({ page }) => {
-  const { twoPositionsMeasured, converged } = JSON.parse(
-    readFileSync(new URL("./fixtures/recorded/omnisim-focus-run.json", import.meta.url), "utf8"),
-  ) as { twoPositionsMeasured: { run: Snapshot }; converged: { run: Snapshot } };
+  const { twoPositionsMeasured, converged } = recordedFocusRun();
+  const interval = converged.run.fit?.position_interval;
+  if (!interval) throw new Error("Recorded convergence is missing its fitted-position confidence interval");
+  expect(interval.level).toBe(0.95);
   let snapshot = twoPositionsMeasured.run;
   let socket: WebSocketRoute | undefined;
   await simulator(page);
@@ -250,8 +300,12 @@ test("M9 · recorded simulator frames stay provisional until the sweep brackets 
   });
   await page.goto("/observe/focus");
   const acceptance = card(page).getByRole("region", { name: "RB-2 acceptance" });
+  const range = chart(page).locator("[data-focus-mark=position-interval]");
+  const bounds = chart(page).locator("[data-slot=focus-position-interval]");
   await expect(chart(page).getByRole("img")).toHaveAttribute("aria-label", /6 measured and 0 rejected/);
   await expect(chart(page).locator("[data-focus-tier]")).toHaveCount(6);
+  await expect(range).toHaveCount(0);
+  await expect(bounds).toHaveCount(0);
   await expect(acceptance).toContainText("provisional");
   await expect(acceptance.getByText("Not enough samples yet", { exact: true })).toHaveCount(4);
   await expect(card(page).getByRole("button", { name: "Abort autofocus" })).toBeEnabled();
@@ -261,6 +315,12 @@ test("M9 · recorded simulator frames stay provisional until the sweep brackets 
   socket!.send(JSON.stringify(converged));
   await expect(chart(page).getByRole("img")).toHaveAttribute("aria-label", /21 measured and 0 rejected/);
   await expect(chart(page).locator("[data-focus-mark=fit]")).toHaveCount(1);
+  await expect(range).toHaveCount(1);
+  await expect(bounds).toContainText("approximate 95% confidence interval");
+  const reportedBounds = (await bounds.innerText()).split(" · ").at(-1)?.replace(/ steps$/, "");
+  const [lower = "", upper = ""] = reportedBounds?.split(" to ") ?? [];
+  expect(parseNumberInput(lower)).toBeCloseTo(interval.lower, 2);
+  expect(parseNumberInput(upper)).toBeCloseTo(interval.upper, 2);
   await expect(chart(page)).toContainText(/Best position · 10\s025 steps/);
   await expect(chart(page)).toContainText("Hyperbola fit · predicted HFR 1.64 px");
   await expect(card(page).locator("[data-slot=focus-run-result]").first()).toContainText("confirmed by a verification frame");

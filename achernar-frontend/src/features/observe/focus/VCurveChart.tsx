@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { MIN_STARS_AT_ENDS, MIN_STARS_AT_MINIMUM } from "@/components/focus/rb2";
 import { formatNumber } from "@/lib/format";
 import { fitHfrAt, fitLabel, type FocusRunSnapshot } from "./focusRunModel";
@@ -35,7 +36,17 @@ function Glyph({ cx, cy, stars }: { cx: number; cy: number; stars: number }) {
 
 const sorted = <T extends Point>(points: T[]) => [...points].sort((a, b) => a.position - b.position);
 
+function formatIntervalBounds(lower: number, upper: number): [string, string] {
+  for (let decimals = 2; decimals <= 12; decimals += 1) {
+    const start = formatNumber(lower, { decimals });
+    const end = formatNumber(upper, { decimals });
+    if (start !== end) return [start, end];
+  }
+  return [String(lower), String(upper)];
+}
+
 export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous?: FocusRunSnapshot }) {
+  const intervalDescription = useId();
   const accepted = sorted(run.samples);
   const ghost = previous ? sorted(previous.samples) : [];
   const positions = [...run.sweepPositions, ...accepted.map((sample) => sample.position), ...run.rejected.map((sample) => sample.position)];
@@ -54,6 +65,11 @@ export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous
       return { position, hfr: fitHfrAt(fit, position) };
     }).filter((point) => Number.isFinite(point.hfr) && point.hfr > 0)
     : [];
+  const interval = fit && fitPoints.length > 1 && measuredLow !== undefined && measuredHigh !== undefined &&
+    fit.position >= measuredLow && fit.position <= measuredHigh
+    ? fit.positionInterval
+    : null;
+  const intervalBounds = interval && formatIntervalBounds(interval.lower, interval.upper);
   const points = [...accepted, ...ghost, ...fitPoints];
   const hfrs = [...points.map((point) => point.hfr), ...rejectionHfr];
   const hfrMin = hfrs.length ? Math.min(...hfrs) : null;
@@ -64,6 +80,8 @@ export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous
   const xMin = Math.min(low, ...ghost.map((point) => point.position));
   const xMax = Math.max(high, ...ghost.map((point) => point.position));
   const x = (position: number) => xMax === xMin ? (LEFT + RIGHT) / 2 : LEFT + (position - xMin) / (xMax - xMin) * (RIGHT - LEFT);
+  const intervalStart = interval ? x(Math.max(interval.lower, xMin)) : null;
+  const intervalEnd = interval ? x(Math.min(interval.upper, xMax)) : null;
   const y = (hfr: number) => BOTTOM - (hfr - yMin) / (yMax - yMin) * (BOTTOM - TOP);
   const path = (samples: Point[]) => samples.map((point) => `${x(point.position)},${y(point.hfr)}`).join(" ");
   const minimum = accepted.reduce<Point | null>(
@@ -83,6 +101,7 @@ export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
         aria-label={`HFR against focuser position, ${accepted.length} measured and ${run.rejected.length} rejected`}
+        aria-describedby={interval ? intervalDescription : undefined}
         className="w-full overflow-visible font-mono text-xs"
       >
         {sweepRange && (
@@ -133,6 +152,13 @@ export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous
             data-focus-mark="best"
           />
         )}
+        {interval && intervalStart !== null && intervalEnd !== null && (
+          <g data-focus-mark="position-interval" className="stroke-viz-cursor" strokeWidth={2} aria-hidden="true">
+            <line x1={intervalStart} x2={intervalEnd} y1={BOTTOM - 4} y2={BOTTOM - 4} />
+            {interval.lower >= xMin && <line x1={intervalStart} x2={intervalStart} y1={BOTTOM - 8} y2={BOTTOM} />}
+            {interval.upper <= xMax && <line x1={intervalEnd} x2={intervalEnd} y1={BOTTOM - 8} y2={BOTTOM} />}
+          </g>
+        )}
         {accepted.map((sample, index) => (
           <Glyph key={index} cx={x(sample.position)} cy={y(sample.hfr)} stars={sample.starCount} />
         ))}
@@ -161,6 +187,11 @@ export function VCurveChart({ run, previous }: { run: FocusRunSnapshot; previous
         <p className="text-sm text-fg-secondary">
           {fitLabel(fit)} fit · predicted HFR {formatNumber(fit.hfr, { decimals: 2 })} px
           {run.hfrSource === "fqe_prototype" && " · prototype FQE where available"}
+        </p>
+      )}
+      {interval && intervalBounds && (
+        <p id={intervalDescription} data-slot="focus-position-interval" className="text-sm text-fg-secondary">
+          Fitted position · approximate {interval.level * 100}% confidence interval · {intervalBounds[0]} to {intervalBounds[1]} steps
         </p>
       )}
       {previous && <p className="text-xs text-fg-secondary">Dotted · previous converged sweep</p>}

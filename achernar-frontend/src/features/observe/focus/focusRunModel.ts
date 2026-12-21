@@ -22,11 +22,18 @@ export function isFocusState(state: string): state is FocusState {
 const FIT_NAMES = { Parabola: "Parabola", VCurve: "V-curve", Hyperbola: "Hyperbola" } as const;
 type FitMethod = keyof typeof FIT_NAMES;
 
+interface FitPositionInterval {
+  level: 0.95;
+  lower: number;
+  upper: number;
+}
+
 interface RunFit {
   method: FitMethod;
   position: number;
   hfr: number;
   coefficients: number[];
+  positionInterval: FitPositionInterval | null;
 }
 
 export interface RunMeasurement extends FocusSample {
@@ -103,6 +110,15 @@ function rejection(value: unknown): RejectedMeasurement | null {
   };
 }
 
+function parsePositionInterval(value: unknown, optimum: number): FitPositionInterval | null {
+  const interval = object(value);
+  if (!interval) return null;
+  const { level, lower, upper } = interval;
+  if (level !== 0.95 || !finite(lower) || !finite(upper) || lower >= upper || lower > optimum || upper < optimum)
+    return null;
+  return { level, lower, upper };
+}
+
 function curveFit(value: unknown): RunFit | null {
   const item = object(value);
   if (!item || !finite(item.optimal_position) || !finite(item.predicted_hfr) || item.predicted_hfr <= 0) return null;
@@ -110,7 +126,13 @@ function curveFit(value: unknown): RunFit | null {
   if (method !== "Parabola" && method !== "VCurve" && method !== "Hyperbola") return null;
   const n = method === "Hyperbola" ? 3 : 4;
   if (!Array.isArray(item.coefficients) || item.coefficients.length !== n || !item.coefficients.every(finite)) return null;
-  return { method, position: item.optimal_position, hfr: item.predicted_hfr, coefficients: item.coefficients };
+  return {
+    method,
+    position: item.optimal_position,
+    hfr: item.predicted_hfr,
+    coefficients: item.coefficients,
+    positionInterval: parsePositionInterval(item.position_interval, item.optimal_position),
+  };
 }
 
 function time(value: unknown): number | null {
