@@ -87,6 +87,20 @@ jobs:
       - name: Component lab acceptance (web)
         run: pnpm -C achernar-frontend run test:e2e
 
+      - name: Functional scenarios in Graphite, Daylight and Night (web)
+        run: pnpm -C achernar-frontend run test:e2e:scenarios
+
+      - name: Daylight visual regression (Linux Chromium)
+        run: pnpm -C achernar-frontend exec playwright test --config playwright.visual.config.ts --project chromium
+
+      - name: Upload visual regression differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-visual-differences
+          path: achernar-frontend/test-results/visual/
+          if-no-files-found: ignore
+
   # ── Backend: Django system check (GATING) ───────────────────
   backend:
     name: Django — system check

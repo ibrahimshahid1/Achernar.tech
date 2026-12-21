@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { scenarioTheme, test } from "./fixtures/scenarioTheme";
+import { installScenario, r50Scenario } from "./fixtures/scenarios";
 
 // M4 acceptance for the application shell (redesign plan 5.2 to 5.7, 6.0,
 // 9.1 M4 row, 9.4): navigation by window class, no horizontal scroll at the
@@ -14,12 +16,13 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
 
 /** Start every test from empty storage, so prefs (theme, last workspace) do not leak between tests. */
 async function freshStorage(page: Page, prefs?: Record<string, unknown>) {
+  const theme = scenarioTheme(test.info());
   await page.addInitScript((value) => {
     if (sessionStorage.getItem("__shell_e2e_seeded")) return;
     sessionStorage.setItem("__shell_e2e_seeded", "1");
     localStorage.clear();
     if (value) localStorage.setItem("achernar.prefs.v1", JSON.stringify(value));
-  }, prefs ?? null);
+  }, theme ? { theme, nightCalibrated: true, ...prefs } : prefs ?? null);
 }
 
 /** A relay that answers equipment.status with `status` and every other action with ok. */
@@ -57,7 +60,7 @@ async function navKind(page: Page): Promise<string | null> {
   });
 }
 
-test.describe("navigation by window class (plan 5.3)", () => {
+test.describe("S9 · navigation by window class (plan 5.3)", () => {
   const cases: Array<{ width: number; height: number; nav: string | null; statusBar: boolean; menu: boolean }> = [
     { width: 1600, height: 1000, nav: "sidebar", statusBar: true, menu: false },
     { width: 1200, height: 800, nav: "sidebar", statusBar: true, menu: false },
@@ -101,7 +104,7 @@ test.describe("navigation by window class (plan 5.3)", () => {
   });
 });
 
-test.describe("collapsed sidebar on a coarse pointer", () => {
+test.describe("S9 · collapsed sidebar on a coarse pointer", () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 1280, height: 800 } });
 
   test("its icon rail fits the 44 px targets (the M3 lab finding)", async ({ page }) => {
@@ -121,27 +124,26 @@ test.describe("collapsed sidebar on a coarse pointer", () => {
       expect(box.x, `button ${i}`).toBeGreaterThanOrEqual(rail.x);
       expect(box.x + box.width, `button ${i}`).toBeLessThanOrEqual(rail.x + rail.width);
     }
+    await expect(page.locator('[data-slot="status-bar"] button')).toHaveCount(0);
   });
 });
 
-const LIVE_RIG = {
-  ...MOUNT_CONNECTED,
-  camera: { name: "Canon EOS R50", connected: true, streaming: true, status: "streaming", cooling: false, temperature: null, connection_id: "c1" },
-  focuser: { connected: true, moving: false, position: 1200 },
-  device_health: { mount: { connected: true, status: "connected" }, focuser: { connected: true, status: "connected" } },
-};
-
-test.describe("no horizontal scroll (plan 6.0)", () => {
-  const sizes: Array<[number, number]> = [[320, 640], [360, 780], [600, 800], [780, 360], [840, 800], [1180, 760], [1440, 900], [1920, 1080]];
+test.describe("S9 · no horizontal scroll (plan 6.0)", () => {
+  const sizes: Array<[number, number]> = [[320, 640], [360, 780], [600, 800], [780, 760], [780, 360], [840, 800], [1180, 760], [1440, 900], [1920, 1080], [2560, 1440]];
   for (const [width, height] of sizes) for (const rig of ["offline", "live rig"] as const) {
     test(`${width}×${height}, ${rig}`, async ({ page }) => {
       await freshStorage(page);
-      if (rig === "live rig") await relay(page, LIVE_RIG);
+      if (rig === "live rig") await installScenario(page, r50Scenario({ focuser: true }));
       await page.setViewportSize({ width, height });
       for (const path of ["/settings", "/overview", "/plan"]) {
         await page.goto(path);
         await expect(page.locator("main#workspace")).toBeVisible();
-        if (rig === "live rig") await expect(page.locator('[data-slot="link-chip"]')).toContainText("Link live");
+        if (rig === "live rig") {
+          await expect(page.locator('[data-slot="link-chip"]')).toContainText("Link live");
+          const stop = page.getByRole("button", { name: /^Stop motion/ });
+          await expect(stop).toBeEnabled();
+          await expect(stop).toBeInViewport();
+        }
         const overflow = await page.evaluate(() => {
           const out: string[] = [];
           const doc = document.documentElement;

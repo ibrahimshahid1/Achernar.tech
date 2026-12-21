@@ -1,103 +1,14 @@
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import type { SamplesResponse } from "../src/features/coc-labeling/api";
-import { UNKNOWN } from "../src/features/coc-labeling/layers";
-import { encodeGrayPng } from "../src/features/coc-labeling/png";
 import { cocFixture } from "./fixtures/coc";
 import { enterDocumentFullscreen, expectDocumentFullscreen, expectNightSurface, seedNight } from "./fixtures/night";
 import { channelMax } from "./fixtures/png";
-import {
-  FRAME_JPEG,
-  installScenario,
-  loadRecording,
-  r50Scenario,
-  streamFrames,
-  type Reply,
-  type Scenario,
-} from "./fixtures/scenarios";
+import { installScenario, r50Scenario, streamFrames } from "./fixtures/scenarios";
+import { equipmentFixture, mockLabeler, workspaceRoutes } from "./fixtures/visual-workspaces";
 
 test.describe.configure({ mode: "parallel" });
 
-// The Lab deliberately places all three theme examples on one page and is
-// opt-in at build time. /label/coc is shipped, including its separate canvas.
-const routes = [
-  { name: "Overview", path: "/overview", ready: '[data-slot="overview"]' },
-  { name: "Observe Camera", path: "/observe?panel=camera", ready: '[data-slot="camera-tab"]' },
-  { name: "Observe Capture", path: "/observe?panel=capture", ready: '[data-slot="capture-tab"]' },
-  { name: "Observe Display", path: "/observe?panel=display", ready: '[data-slot="display-tab"]' },
-  { name: "Observe Quality", path: "/observe?panel=quality", ready: '[data-slot="quality-tab"]' },
-  { name: "Observe Focus", path: "/observe/focus?panel=focus", ready: '[data-slot="focus-tab"]' },
-  { name: "Equipment", path: "/equipment", ready: '[data-slot="equipment"]' },
-  ...["camera", "mount", "focuser", "filter-wheel", "guider", "weather", "safety-monitor"].map((kind) => ({
-    name: `Equipment ${kind}`,
-    path: `/equipment/${kind}`,
-    ready: '[data-slot="equipment"]',
-  })),
-  { name: "Intelligence", path: "/intelligence", ready: '[data-slot="intelligence"]' },
-  { name: "Cloud validation", path: "/intelligence/cloud", ready: '[aria-label="Cloud model local validation"]' },
-  { name: "Diagnostics", path: "/diagnostics", ready: '[data-slot="diagnostics"]' },
-  { name: "Diagnostics activity", path: "/diagnostics/activity", ready: '[aria-label="Journal device"]' },
-  { name: "Settings", path: "/settings", ready: '[data-slot="page-scroll"]' },
-  { name: "Plan notice", path: "/plan", ready: '[data-workspace="plan"]' },
-  { name: "Library notice", path: "/library", ready: '[data-workspace="library"]' },
-  { name: "COC labeler", path: "/label/coc", ready: 'canvas[aria-label="Native image with your label overlay"]' },
-  { name: "Not found", path: "/night-no-such-workspace", ready: 'main a[href="/overview"]' },
-];
-
-function equipmentFixture(): Scenario {
-  const responses = loadRecording("omnisim-phd2-mock").responses as Record<string, Reply>;
-  return {
-    name: "All seven recorded equipment kinds",
-    derived: [],
-    status: responses.status.body as Record<string, unknown>,
-    replies: {
-      commands: responses.commands,
-      "camera.descriptor": responses.camera,
-      "drivers.capabilities": responses.drivers,
-      "mount.descriptor": responses.mount,
-      "safety.status": responses.safety,
-      "equipment.events": responses.events,
-    },
-  };
-}
-
-async function mockLabeler(page: Page) {
-  const width = 960,
-    height = 640;
-  const listing: SamplesResponse = {
-    packet: { root: "fixture-review", schema_version: "fixture", record_count: 1, ontology: {} },
-    counts: { remaining: 1 },
-    samples: [
-      {
-        sample_id: "night-fixture",
-        filename: "night-fixture.jpg",
-        width,
-        height,
-        lens_model: null,
-        focal_length_mm: null,
-        exposure_seconds: null,
-        iso: null,
-        state: "remaining",
-        sealed_files_intact: null,
-        review: { approved: false, disposition: null, reviewed_by: null, reason: null },
-        progress: { labelled_pixels: 0, region_pixels: 0 },
-      },
-    ],
-  };
-  const mask = Buffer.from(await encodeGrayPng(width, height, new Uint8Array(width * height).fill(UNKNOWN)));
-  const region = Buffer.from(await encodeGrayPng(width, height, new Uint8Array(width * height)));
-  await page.route(/\/api\/samples(?:\/|$)/, async (route) => {
-    const path = new URL(route.request().url()).pathname.match(/\/api\/samples.*$/)?.[0];
-    if (path === "/api/samples") return route.fulfill({ json: listing });
-    if (path === "/api/samples/night-fixture/image")
-      return route.fulfill({ body: FRAME_JPEG, contentType: "image/jpeg" });
-    if (path === "/api/samples/night-fixture/mask") return route.fulfill({ body: mask, contentType: "image/png" });
-    if (path === "/api/samples/night-fixture/region") return route.fulfill({ body: region, contentType: "image/png" });
-    return route.abort("blockedbyclient");
-  });
-}
-
-async function openWorkspace(page: Page, route: (typeof routes)[number]) {
+async function openWorkspace(page: Page, route: (typeof workspaceRoutes)[number]) {
   const preview = route.path.startsWith("/observe") || route.path === "/overview";
   if (route.path.startsWith("/intelligence")) {
     const { scenario, sample } = cocFixture(true);
@@ -122,7 +33,7 @@ async function openWorkspace(page: Page, route: (typeof routes)[number]) {
   }
 }
 
-for (const route of routes) {
+for (const route of workspaceRoutes) {
   for (const level of [1, 0.4] as const) {
     test(`${route.name} · Night ${level} · windowed and document fullscreen`, async ({ page }) => {
       await page.setViewportSize({ width: 1180, height: 760 });

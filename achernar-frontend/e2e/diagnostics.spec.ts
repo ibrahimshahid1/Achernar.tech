@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import { installScenario, r50Scenario, streamFrames } from "./fixtures/scenarios";
 
 test("S12 · Diagnostics reports measured clock skew and retained preview provenance", async ({ page }) => {

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import {
   ANALYSIS_REASON,
   analysisUnavailableFeed,
@@ -38,6 +39,7 @@ test("S1 · Overview reads R50 provenance, a low-rate thumbnail and its single r
     )
     .toBe(true);
   await expect(region(page, "automation")).toContainText("MANUAL");
+  await expect(region(page, "automation")).toContainText("Advisory · none active");
   await expect(overview(page)).not.toContainText(/(?:^| )0 ADU|0 \/ 0/);
   control.set(r50Scenario({ streaming: false }));
   await expect(thumbnail).toHaveCount(0);

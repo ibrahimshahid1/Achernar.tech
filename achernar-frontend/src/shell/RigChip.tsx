@@ -27,7 +27,7 @@ export function RigChip({ compact = false, className }: { compact?: boolean; cla
 
   return (
     <Popover>
-      <PopoverTrigger type="button" data-slot="rig-chip" aria-label={`Select relay rig · ${controlEnabled || !relayInterlockApplies() ? "Control enabled" : "View only"}`} className={cn(classes, "min-h-hit hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}>
+      <PopoverTrigger type="button" data-slot="rig-chip" aria-label={`Select relay rig · ${controlEnabled || !relayInterlockApplies() ? "Control enabled" : "View only"}`} className={cn(classes, "hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}>
         {label}
       </PopoverTrigger>
       <PopoverContent align="start" aria-label="Select relay rig" className="max-h-[min(22rem,60dvh)] w-72 max-w-[calc(100dvw-1rem)] overflow-y-auto">

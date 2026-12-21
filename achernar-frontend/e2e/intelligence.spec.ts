@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import { channelMax } from "./fixtures/png";
 import { daemonObservation } from "../src/lib/telemetry/visionObservation.fixtures";
 import { cocFixture } from "./fixtures/coc";
@@ -48,12 +49,15 @@ test("S7 and S14 · evidence limits the annunciator and the model table", async 
   await expect(focus).not.toContainText("CLASSICAL AF");
   await expect(page.getByRole("row", { name: /COC · Teacher assisted/ })).toContainText("Not eligible");
   await expect(page.getByRole("row", { name: /COC · Human only/ })).toContainText("Missing bundle");
-  await expect(page.getByRole("row", { name: /FQE.+demo-1/ })).toBeVisible();
+  const fqe = page.getByRole("row", { name: /FQE.+demo-1/ });
+  await expect(fqe.getByRole("cell")).toHaveText(["FQE", "—", "demo-1", "—", "—"]);
+  await expect(page.getByText(/documented in v6 §1.1/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Compute profile" })).toContainText("Planned");
   await expect(page.getByText("No recorded drift evaluations")).toBeVisible();
   await expectAccessible(page);
 });
 
-test("cloud review retains view, region, prediction, freeze and save behavior", async ({ page }) => {
+test("S7 · cloud review retains view, region, prediction, freeze and save behavior", async ({ page }) => {
   const { scenario, sample, status } = cocFixture();
   const control = await installScenario(page, scenario);
   await page.clock.setFixedTime(new Date(sample.source_timestamp * 1000));
@@ -113,7 +117,7 @@ test("cloud review retains view, region, prediction, freeze and save behavior", 
   await expectAccessible(page);
 });
 
-test("Intelligence and the protected overlay work on a phone in Night", async ({ page }) => {
+test("S8 · Intelligence and the protected overlay work on a phone in Night", async ({ page }) => {
   const { scenario, sample } = cocFixture();
   await installScenario(page, scenario);
   await page.setViewportSize({ width: 360, height: 780 });

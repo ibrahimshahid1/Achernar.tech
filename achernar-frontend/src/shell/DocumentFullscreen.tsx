@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { isMacPlatform } from "@/lib/keyboard/shortcuts";
+import { isTauriRuntime } from "@/lib/runtime";
 
 /** Keeping the document root in fullscreen keeps Night's guard and portals in view. */
 export function DocumentFullscreen() {
@@ -7,6 +9,9 @@ export function DocumentFullscreen() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const available = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
+  const fallback = isTauriRuntime() && isMacPlatform()
+    ? "Press Control–Command–F for macOS fullscreen."
+    : "Use immersive view in Observe when fullscreen is unavailable.";
 
   useEffect(() => {
     const changed = () => setActive(document.fullscreenElement === document.documentElement);
@@ -27,13 +32,13 @@ export function DocumentFullscreen() {
     }
   }
 
-  if (!available) return <p className="text-xs text-fg-secondary">Use immersive view in Observe when fullscreen is unavailable.</p>;
+  if (!available) return <p className="text-xs text-fg-secondary">{fallback}</p>;
   return (
     <div className="grid gap-1">
       <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void toggle()}>
         {active ? "Exit fullscreen" : "Enter fullscreen"}
       </Button>
-      {failed ? <p role="status" className="text-xs text-fg-secondary">Fullscreen is unavailable here. Observe has an immersive view.</p> : null}
+      {failed ? <p role="status" className="text-xs text-fg-secondary">{fallback}</p> : null}
     </div>
   );
 }

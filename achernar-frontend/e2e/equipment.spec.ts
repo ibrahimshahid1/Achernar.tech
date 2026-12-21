@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import AxeBuilder from "@axe-core/playwright";
 import { idleScenario, r50Scenario, loadRecording, installScenario, type Scenario } from "./fixtures/scenarios";
 
@@ -46,6 +47,12 @@ test("S2 · offline never reports absent equipment", async ({ page }) => {
   await expect(equipment(page)).not.toContainText("Not configured");
   await expect(button(page, "Add device")).toBeDisabled();
 });
+
+test("S10 · the equipment camera row marks the simulator", async ({ page }) => {
+  await open(page, r50Scenario({ driverId: "sim" }));
+  const camera = equipment(page).locator('[data-device="camera"]');
+  await expect(camera.getByText("Simulator", { exact: true }).last()).toBeVisible();
+});
 test("S3 · disabled focuser drivers stay distinct from discovery", async ({ page }) => {
   await open(page, idleScenario(), "/focuser");
   await button(page, "Add Focuser").click();
@@ -79,17 +86,43 @@ for (const [kind, label, action] of [
   ["guider", "Stop guiding", "guider.stop"],
 ]) {
   test("S6 · stale " + kind + " retains abort", async ({ page }) => {
-    const s = sim(),
-      ctl = await open(page, s, "/" + kind);
-    await expect(button(page, label)).toBeEnabled();
-    ctl.set({ ...s, statusDelayMs: 6000 });
-    await expect(equipment(page)).toContainText("Status stale", { timeout: 10000 });
-    await expect(button(page, label)).toBeEnabled();
-    await expect(button(page, "Add device")).toBeDisabled();
-    await expect(button(page, "E-stop")).toBeEnabled();
-    await expect(equipment(page)).not.toContainText("25000");
-    await button(page, label).click();
-    await expect.poll(() => ctl.sent.some((x) => x.action === action)).toBe(true);
+    const start = new Date("2026-12-20T12:00:00Z");
+    await page.clock.install({ time: start });
+    const ctl = await installScenario(page, sim());
+    const relay = "**/api/equipment/command/";
+    let stallStatus = false;
+    let releaseStatus = () => {};
+    const stalled = new Promise<void>((resolve) => { releaseStatus = resolve; });
+    const heldStatusReplies: Promise<void>[] = [];
+    const holdStatus = async (route: Route) => {
+      const request = route.request();
+      if (!stallStatus || request.method() !== "POST" || request.postDataJSON()?.action !== "equipment.status") return route.fallback();
+      const reply = stalled.then(() => route.fallback());
+      heldStatusReplies.push(reply);
+      await reply;
+    };
+    await page.route(relay, holdStatus);
+    try {
+      await page.goto("/equipment/" + kind);
+      await expect(button(page, label)).toBeEnabled();
+      await expect(button(page, "Add device")).toBeEnabled();
+      if (kind === "focuser") await expect(fact(page, "Position")).toHaveText("25000");
+      // Once the relay is stalled, age the last successful read by six seconds.
+      stallStatus = true;
+      await expect.poll(() => heldStatusReplies.length).toBeGreaterThan(0);
+      await page.clock.fastForward(6000);
+      await expect(equipment(page)).toContainText("Status stale", { timeout: 10000 });
+      await expect(button(page, label)).toBeEnabled();
+      await expect(button(page, "Add device")).toBeDisabled();
+      await expect(button(page, "E-stop")).toBeEnabled();
+      await expect(equipment(page)).not.toContainText("25000");
+      await button(page, label).click();
+      await expect.poll(() => ctl.sent.some((x) => x.action === action)).toBe(true);
+    } finally {
+      await page.unroute(relay, holdStatus);
+      releaseStatus();
+      await Promise.all(heldStatusReplies);
+    }
   });
 }
 test("S11 · lost moving focuser retains reconnect and announces loss", async ({ page }) => {
@@ -117,22 +150,30 @@ test("S11 · lost moving focuser retains reconnect and announces loss", async ({
   await row.getByRole("button", { name: "Reconnect" }).click();
   await expect(page.getByRole("dialog")).toContainText("Alpaca server URL");
 });
-test("S13 · a missing relay reply verifies late without repeating connect", async ({ page }) => {
-  const ctl = await open(page, idleScenario());
-  let sends = 0;
-  await page.route("**/api/equipment/command/", async (route) => {
-    if (route.request().postDataJSON().action !== "equipment.connect") return route.fallback();
-    sends++;
-    await route.fulfill({ status: 503, json: { error: "Local daemon is not reachable from Django." } });
+for (const response of ["lost reply", "pending"] as const) {
+  test(`S13 · a relay ${response} verifies late without repeating connect`, async ({ page }) => {
+    const ctl = await open(page, idleScenario());
+    let sends = 0;
+    await page.route("**/api/equipment/command/", async (route) => {
+      const command = route.request().postDataJSON();
+      if (command.action !== "equipment.connect") return route.fallback();
+      sends++;
+      expect(command.wait_seconds).toBe(90);
+      return response === "lost reply"
+        ? route.fulfill({ status: 503, json: { type: "COMMAND_RESULT", ok: false, error: "Local daemon is not reachable from Django." } })
+        : route.fulfill({ status: 202, json: { type: "COMMAND_RESULT", ok: null, pending: true } });
+    });
+    await button(page, "Add device").click();
+    await button(page, "DSLR (gphoto2)").click();
+    await button(page, "Connect manually").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(response === "lost reply" ? "The relay lost the reply" : "watching device state");
+    await expect(dialog).not.toContainText("Rejected");
+    ctl.set(r50Scenario({ streaming: false }));
+    await expect(equipment(page)).toContainText("Verified · late");
+    expect(sends).toBe(1);
   });
-  await button(page, "Add device").click();
-  await button(page, "DSLR (gphoto2)").click();
-  await button(page, "Connect manually").click();
-  await expect(page.getByRole("dialog")).toContainText("The relay lost the reply");
-  ctl.set(r50Scenario({ streaming: false }));
-  await expect(equipment(page)).toContainText("Verified · late");
-  expect(sends).toBe(1);
-});
+}
 test("S16 · uncertain stream has a reconnect action", async ({ page }) => {
   await open(page, r50Scenario({ streaming: false, activity: "error", lastError: "PTP I/O error" }));
   const row = equipment(page).locator('[data-device="camera"]');

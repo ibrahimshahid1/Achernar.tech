@@ -270,13 +270,13 @@ export default function CocLabelingPage() {
 
   return (
     <div className="flex h-dvh flex-col bg-background text-base text-fg">
-      <header className="flex h-11 shrink-0 items-center gap-4 border-b border-border bg-surface-1 px-3">
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-surface-1 px-3 py-1 md:flex-nowrap">
         <h1 className="text-lg font-semibold whitespace-nowrap">COC labelling</h1>
-        <span className="truncate text-sm text-fg-secondary">
+        <span className="order-last min-w-0 truncate text-sm text-fg-secondary md:order-none">
           R50 review packet · input-only: no model predictions or earlier labels are loaded, and nothing is painted for you
         </span>
         {counts && (
-          <span className="ml-auto flex shrink-0 items-center gap-3 text-sm text-fg-secondary">
+          <span className="ms-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-secondary md:shrink-0">
             <Status kind="normal">Sealed {counts.reviewed}</Status>
             <Status kind="rejected">Rejected {counts.rejected}</Status>
             <Status kind="off">Remaining {counts.remaining}</Status>
@@ -310,12 +310,12 @@ export default function CocLabelingPage() {
       {!listError && !listing && <p className="p-4 text-fg-secondary">Loading the review packet from {api.base}…</p>}
 
       {listing && !listError && (
-        <div className="grid min-h-0 flex-1 grid-cols-[224px_minmax(0,1fr)_320px]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(6rem,20dvh)_minmax(17rem,1fr)_minmax(9rem,30dvh)] overflow-y-auto md:grid-cols-[minmax(10rem,18%)_minmax(0,1fr)_minmax(13rem,28%)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden min-[1000px]:grid-cols-[224px_minmax(0,1fr)_320px]">
           <MemoSampleList samples={listing.samples} selectedId={selectedId} dirtyId={dirty ? open?.id ?? null : null}
             onSelect={requestOpen} />
 
           <main className="flex min-h-0 min-w-0 flex-col">
-            <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface-1 px-2">
+            <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border bg-surface-1 px-2 py-1 min-[1000px]:h-9 min-[1000px]:flex-nowrap min-[1000px]:py-0">
               <Button variant="quiet" onClick={() => runCommand({ type: "undo" })} disabled={readOnly || !editor?.canUndo}>
                 <Undo2 aria-hidden className="size-4" strokeWidth={1.5} />Undo
               </Button>
@@ -342,7 +342,7 @@ export default function CocLabelingPage() {
                 <span className="w-10 font-mono">{Math.round(tools.opacity * 100)}%</span>
               </label>
               {summary && (
-                <span className="ml-auto truncate text-sm text-fg-tertiary">
+                <span className="ms-auto min-w-0 basis-full truncate text-sm text-fg-tertiary min-[1000px]:basis-auto">
                   <span className="font-mono text-fg-secondary">{summary.sample_id}</span> · {summary.filename} ·{" "}
                   {summary.width}×{summary.height} · {summary.focal_length_mm ?? "—"} mm · {summary.exposure_seconds ?? "—"} s · ISO {summary.iso ?? "—"}
                 </span>
@@ -373,7 +373,7 @@ export default function CocLabelingPage() {
             {opening && open && <div className="shrink-0 px-2 py-1 text-sm text-fg-tertiary">Opening {shortIndex(opening)}…</div>}
           </main>
 
-          <aside className="flex min-h-0 flex-col overflow-y-auto border-l border-border bg-surface-1">
+          <aside className="flex min-h-0 flex-col overflow-y-auto border-t border-border bg-surface-1 md:border-s md:border-t-0">
             <ToolPanel tools={tools} dispatch={dispatch} stats={stats} totalPixels={editor ? editor.width * editor.height : 0}
               readOnly={readOnly} blockReason={blockReason} polygonPoints={polygonPoints}
               onClosePolygon={() => canvasRef.current?.closePolygon()} onCancelPolygon={() => canvasRef.current?.cancelPolygon()}

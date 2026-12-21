@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import { channelMax } from "./fixtures/png";
 
 import { analysisUnavailableFeed, installScenario, r50Scenario, streamFrames } from "./fixtures/scenarios";
 
-test("Timeline shows a hatched estimate and exposes its details", async ({ page }) => {
+test("S4 · Timeline shows a hatched estimate and exposes its details", async ({ page }) => {
   const scenario = r50Scenario({ activity: "exposing", progress: 0.3, exposureS: 300 });
   await installScenario(page, scenario);
   await page.goto("/observe");
@@ -16,12 +17,17 @@ test("Timeline shows a hatched estimate and exposes its details", async ({ page 
   await expect(follow).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Preview trends show gaps and viewer failures reach Activity", async ({ page }) => {
-  await installScenario(page, r50Scenario());
+test("S1/S15 · Preview trends show gaps and viewer failures reach Activity", async ({ page }) => {
+  const control = await installScenario(page, r50Scenario({ focuser: true }));
   await streamFrames(page);
   await analysisUnavailableFeed(page);
   await page.goto("/observe?__crash=viewer");
   await expect(page.getByRole("button", { name: "Reload pane" })).toBeVisible();
+  await expect(page.locator('[data-slot="status-bar"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Stop motion/ })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+.");
+  await expect.poll(() => control.sent.filter(({ action }) => action === "focuser.abort").length).toBe(1);
+  await expect(page.getByText(/Motion resumes only on a new command/)).toBeVisible();
   await page.getByRole("tab", { name: "Activity", exact: true }).click();
   const log = page.getByRole("table", { name: "Activity since page load" });
   await expect(log).toContainText("Viewer failed to render");
@@ -33,6 +39,7 @@ test("Preview trends show gaps and viewer failures reach Activity", async ({ pag
   await expect(page.locator("[data-slot=observe-trends]")).toContainText("Not measured: preview format");
   await expect(page.getByRole("img", { name: "Preview frames per second, last 15 minutes" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Classical HFR/ })).toHaveCount(0);
+  await expect(page.locator("[data-slot=observe-trends]")).toContainText("Temperature · Not reported by this camera");
 });
 
 test("Tablet history opens in a drawer and compact landscape hides it", async ({ page }) => {

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import { daemonObservation } from "../src/lib/telemetry/visionObservation.fixtures";
 import { installScenario, r50Scenario, streamFrames, TELEMETRY_WS } from "./fixtures/scenarios";
 

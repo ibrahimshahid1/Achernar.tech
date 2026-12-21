@@ -143,6 +143,19 @@
 [data-density="compact"] { --control-h: 24px; --row-h: 24px; }
 @media (pointer: coarse) { :root { --control-h: 44px; --row-h: 44px; --control-text: 16px; --hit-min: 44px; } }
 
+@media (pointer: coarse) {
+  [data-slot="shell-header"] :where(a[href], button) {
+    min-inline-size: var(--hit-min);
+    min-block-size: var(--hit-min);
+  }
+}
+
+/* A short, narrow window adds the Navigation control to the phone header. */
+@media (pointer: coarse) and (width < 360px) {
+  [data-compact-height] [data-slot="shell-header"][data-variant="phone"] { gap: 0; }
+  [data-compact-height] [data-slot="shell-header"][data-variant="phone"] [data-slot="stop-motion-group"] { margin-inline: 8px; }
+}
+
 #night-guard { display: none; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
   mix-blend-mode: multiply; background: rgb(calc(255 * max(var(--night-level, 0.4), var(--critical-night-floor, 0))) 0 0); }
 [data-theme="night"] #night-guard { display: block; }

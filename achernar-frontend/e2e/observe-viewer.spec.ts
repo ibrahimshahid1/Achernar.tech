@@ -1,4 +1,5 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, type Page, type WebSocketRoute } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 
 /*
  * Observe viewer (redesign plan M4: 6.1.2, 6.1.9, 6.1.12; scenarios S1 Observe

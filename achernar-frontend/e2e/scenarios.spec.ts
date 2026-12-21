@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./fixtures/scenarioTheme";
 import { analysisUnavailableFeed, idleScenario, installScenario, r50Scenario, streamFrames, type Scenario } from "./fixtures/scenarios";
 import { channelMax } from "./fixtures/png";
 
@@ -56,13 +57,18 @@ test.describe("S1: R50 only", () => {
     await expect(tab).not.toContainText(/keep.images/i);
   });
 
-  test("Focus mode is the visual loupe: Analysis unavailable with the daemon's reason, no focuser", async ({ page }) => {
+  test("S3 · Focus mode offers the visual loupe and gates autofocus without a focuser", async ({ page }) => {
     await streamFrames(page);
     await analysisUnavailableFeed(page);
     await open(page, r50Scenario(), "/observe/focus?panel=focus");
     await expect(page.locator("[data-slot='focus-analysis']")).toContainText("Analysis unavailable", { timeout: 15_000 });
     await expect(page.locator("[data-slot='focus-tab']")).toContainText("No focuser connected");
     await expect(page.locator("[data-slot='focus-tab']")).not.toContainText("HFR");
+    const runCard = page.locator("[data-slot=focus-run-card]");
+    await expect(runCard).toContainText("No focuser connected");
+    await expect(runCard.getByRole("button", { name: "Start autofocus" })).toBeDisabled();
+    await page.getByRole("button", { name: "400%" }).first().click();
+    await expect(page.locator("[data-slot=zoom-readout]")).toHaveText("400%");
   });
 });
 
@@ -113,7 +119,7 @@ test.describe("S6: relay stale", () => {
     const control = await open(page, scenario, "/observe?panel=camera");
     await expect(linkChip(page)).toContainText("Link live", { timeout: 15_000 });
     await expect(stop(page)).toBeEnabled();
-    control.set({ ...scenario, statusDelayMs: 8000 });
+    control.set({ ...scenario, statusDelayMs: 6000 });
     await expect(linkChip(page)).toContainText(/stale/i, { timeout: 15_000 });
     await expect(stop(page)).toBeEnabled();
     await expect(cameraTab(page)).toContainText("Status stale");
@@ -127,6 +133,26 @@ test.describe("S8: Night purity on Observe (charts: M6)", () => {
       await streamFrames(page);
       await open(page, r50Scenario());
       await expect(viewport(page)).toHaveAttribute("data-state", "receiving", { timeout: 15_000 });
+      await expect(page.locator("body")).toHaveCSS("font-weight", "500");
+      const smallText = await page.evaluate(() => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const offenders: string[] = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const parent = node.parentElement;
+          const text = node.textContent?.trim();
+          if (!parent || !text || parent.closest(".sr-only,script,style")) continue;
+          const style = getComputedStyle(parent);
+          if (style.visibility !== "visible" || parseFloat(style.fontSize) >= 12) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          if ([...range.getClientRects()].some((rect) => rect.width > 1 && rect.height > 1)) {
+            offenders.push(`${style.fontSize}: ${text.slice(0, 60)}`);
+          }
+        }
+        return offenders;
+      });
+      expect(smallText).toEqual([]);
       const max = channelMax(await page.screenshot());
       expect({ g: max.g, b: max.b }).toEqual({ g: 0, b: 0 });
       expect(max.r).toBeGreaterThan(0);

@@ -134,7 +134,7 @@ function PhoneHeader({ compactHeight }: { compactHeight: boolean }) {
       <LinkChip compact />
       <span className="min-w-0 flex-1" />
       <NightToggle labelClassName="sr-only" className="px-1" />
-      {stop.enabled ? <StopMotionButton showReason={false} /> : null}
+      {stop.enabled ? <StopMotionButton showReason={false} className="pointer-coarse:mx-1" /> : null}
       <OverflowMenu />
     </header>
   );
@@ -148,7 +148,7 @@ export function Header() {
     <header data-slot="shell-header" data-variant="full" className={cn(HEADER, "px-1.5 pt-[env(safe-area-inset-top)]")}>
       {large ? <SidebarToggle /> : null}
       {windowClass.compactHeight ? <NavMenuButton /> : null}
-      <Brand wordmarkClassName="hidden md:inline" />
+      <Brand className="pointer-coarse:justify-center" wordmarkClassName="hidden md:inline" />
       <RigChip className="hidden max-w-64 shrink md:inline-flex" />
       <RigChip compact className="shrink md:hidden" />
       <WorkspaceTitle className="ms-1 hidden md:block" />
@@ -160,7 +160,7 @@ export function Header() {
         <PaletteButton />
         <NightToggle labelClassName="hidden lg:inline" />
         <ThemeMenu />
-        <StopMotionButton className="ms-1" />
+        <StopMotionButton className="ms-1 pointer-coarse:ms-1.5" />
       </div>
     </header>
   );

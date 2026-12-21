@@ -46,12 +46,12 @@ export function LinkChip({ compact = false }: { compact?: boolean }) {
           data-slot="link-chip"
           data-level={view.level}
           aria-label={`Daemon link: ${statusText(view)}`}
-          className={cn("inline-flex min-h-(--hit-min) shrink-0 items-center rounded-sm px-1 hover:bg-surface-2", FOCUS_RING)}
+          className={cn("inline-flex min-h-(--hit-min) shrink-0 items-center rounded-sm px-1 hover:bg-surface-2 pointer-coarse:justify-center", FOCUS_RING)}
         >
           {compact ? (
             <span className="inline-flex items-center gap-1 text-sm text-fg">
               <StatusGlyph level={view.level} />
-              <span>{view.label}</span>
+              <span className="pointer-coarse:hidden">{view.label}</span>
             </span>
           ) : (
             <StatusChip {...view} size="md" className="pointer-events-none" />

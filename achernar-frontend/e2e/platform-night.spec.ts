@@ -58,7 +58,7 @@ test("install prompt survives navigation and stays deferred until leaving Night"
     window.dispatchEvent(event);
   });
   // Settings navigation via SPA link keeps the originally captured event.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const install = page.getByRole("button", { name: "Install Achernar" });
   await expect(install).toHaveCount(0);
   await expect(page.getByText("Switch out of Night to open the browser’s install prompt.")).toBeVisible();
@@ -104,7 +104,7 @@ test.describe("touch wake lock", () => {
     await installScenario(page, r50Scenario(), browserName === "webkit" ? baseURL : undefined);
     await page.goto("/observe");
     await expect(page.getByText("Screen kept awake")).toBeVisible();
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("test-wake-lock"))).toBe("released");
   });
 

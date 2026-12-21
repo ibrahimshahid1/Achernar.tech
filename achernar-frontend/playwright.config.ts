@@ -11,6 +11,7 @@ const closed = "http://127.0.0.1:9";
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: "visual-daylight.spec.ts",
   fullyParallel: false,
   reporter: [["list"]],
   use: {
