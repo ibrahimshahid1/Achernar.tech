@@ -72,7 +72,10 @@ jobs:
 
       # GATING: tsc -b plus vite build, the bundle the desktop app ships.
       - name: Production build (web)
-        run: pnpm -C achernar-frontend run build
+        run: pnpm -C achernar-frontend run build --manifest
+
+      - name: Check initial JavaScript and CSS budgets
+        run: pnpm -C achernar-frontend run check:bundle
 
       # GATING: component lab acceptance (redesign plan 9.1, M2). Builds the app
       # with the dev-only /__lab page, every daemon and relay URL pointed at a
