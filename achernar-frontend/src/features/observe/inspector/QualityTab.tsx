@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { PanelHeader, StatusChip } from "@/components/instrument";
 import { defaultTelemetrySocketUrl } from "@/lib/telemetry/daemonSocket";
 import { displayBackgroundLevel, displayBackgroundNoise, useVisionFeed } from "@/lib/telemetry/visionObservation";
+import { usePrefs } from "@/lib/theme/prefs";
 import { useObserveCamera } from "../useObserveCamera";
 import { PlateSolve } from "./PlateSolve";
 import { qualityState, spread } from "./qualityModel";
@@ -33,6 +34,7 @@ export default function QualityTab() {
     ctx.status?.camera?.latest_frame?.format ??
     descriptor?.formats.find((f) => f.index === descriptor.active_format_index)?.format;
   const feed = useVisionFeed();
+  const raw = usePrefs((s) => s.rawInspectors);
   const { chip, obs: o } = qualityState(feed, !!defaultTelemetrySocketUrl(), !!ctx.status?.camera?.streaming, format);
   const bg = o && displayBackgroundLevel(o);
   const noise = o && displayBackgroundNoise(o);
@@ -146,6 +148,12 @@ export default function QualityTab() {
           {o?.analysisDescriptor ? JSON.stringify(o.analysisDescriptor, null, 2) : "—"}
         </pre>
       </details>
+      {raw && o ? (
+        <details className="px-2">
+          <summary className="cursor-pointer py-2">Observation payload</summary>
+          <pre className="whitespace-pre-wrap text-xs">{JSON.stringify(o, null, 2)}</pre>
+        </details>
+      ) : null}
       <PlateSolve />
     </div>
   );

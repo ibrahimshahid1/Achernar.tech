@@ -37,6 +37,12 @@ export interface Prefs {
   /** The first Night use showed the calibration line (plan 3.4). */
   nightCalibrated: boolean;
   keepScreenAwake: boolean;
+  timeFormat: "both" | "local";
+  coordinateFormat: "sexagesimal" | "decimal";
+  criticalVibration: boolean;
+  /** Null keeps the saved Night dimmer in force even during a Critical alert. */
+  criticalNightFloor: number | null;
+  rawInspectors: boolean;
   /** Sidebar collapsed to its 48 px rail (large class only). */
   sidebarCollapsed: boolean;
   /** The last workspace route, for `/` (plan 5.2). */
@@ -51,6 +57,11 @@ export const DEFAULT_PREFS: Readonly<Prefs> = {
   characterShortcuts: true,
   nightCalibrated: false,
   keepScreenAwake: true,
+  timeFormat: "both",
+  coordinateFormat: "sexagesimal",
+  criticalVibration: false,
+  criticalNightFloor: null,
+  rawInspectors: false,
   sidebarCollapsed: false,
   lastWorkspace: null,
 };
@@ -81,6 +92,12 @@ export function parsePrefs(raw: unknown): Prefs {
     characterShortcuts: typeof p.characterShortcuts === "boolean" ? p.characterShortcuts : DEFAULT_PREFS.characterShortcuts,
     nightCalibrated: p.nightCalibrated === true,
     keepScreenAwake: p.keepScreenAwake !== false,
+    timeFormat: p.timeFormat === "local" ? "local" : "both",
+    coordinateFormat: p.coordinateFormat === "decimal" ? "decimal" : "sexagesimal",
+    criticalVibration: p.criticalVibration === true,
+    criticalNightFloor: typeof p.criticalNightFloor === "number" && p.criticalNightFloor >= NIGHT_LEVEL_MIN && p.criticalNightFloor <= NIGHT_LEVEL_MAX
+      ? p.criticalNightFloor : null,
+    rawInspectors: p.rawInspectors === true,
     sidebarCollapsed: p.sidebarCollapsed === true,
     lastWorkspace: typeof p.lastWorkspace === "string" && p.lastWorkspace.startsWith("/") ? p.lastWorkspace : null,
   };
@@ -169,6 +186,11 @@ export function pickPrefs(state: Prefs): Prefs {
     characterShortcuts: state.characterShortcuts,
     nightCalibrated: state.nightCalibrated,
     keepScreenAwake: state.keepScreenAwake,
+    timeFormat: state.timeFormat,
+    coordinateFormat: state.coordinateFormat,
+    criticalVibration: state.criticalVibration,
+    criticalNightFloor: state.criticalNightFloor,
+    rawInspectors: state.rawInspectors,
     sidebarCollapsed: state.sidebarCollapsed,
     lastWorkspace: state.lastWorkspace,
   };

@@ -434,23 +434,6 @@ export interface TelemetryUpdateEvent {
     };
 }
 
-export interface EquipmentCardModel {
-    id: string;
-    type: EquipmentType;
-    name: string;
-    site: string;
-    status: "nominal" | "warning" | "offline";
-    tags: string[];
-    meta?: Record<string, string | number | boolean>;
-    summary?: string;
-    source?: string;
-    metrics?: Array<{
-        label: string;
-        value: string | number | boolean;
-        tone?: "good" | "warn" | "bad" | "muted";
-    }>;
-}
-
 export type RetentionPolicy = "retain_on_camera" | "delete_after_verified_local_commit";
 
 export interface RetentionAcknowledgement {

@@ -153,14 +153,15 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 function Clocks() {
   const now = useStatusStore((s) => s.now);
+  const showUtc = usePrefs((s) => s.timeFormat === "both");
   const d = new Date(now);
   const utc = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
   const local = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   return (
     <>
-      <span data-slot="status-item" className={cn(ITEM, "font-mono text-fg-secondary")}>
+      {showUtc ? <span data-slot="status-item" className={cn(ITEM, "font-mono text-fg-secondary")}>
         <span className="font-sans">UTC</span> {utc}
-      </span>
+      </span> : null}
       <span data-slot="status-item" className={cn(ITEM, "font-mono text-fg-secondary")}>
         <span className="font-sans">Local</span> {local}
       </span>

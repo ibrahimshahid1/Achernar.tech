@@ -1,13 +1,8 @@
-/*
- * Workspaces that are not built yet (plan 5.1, 5.2, 8.2), and the two
- * Planned entries. They say what moves there and when, and offer the legacy
- * console in the meantime; they never show sample content (plan 1.2).
- */
+/* Shared workspace scroll container and planned Plan and Library entries. */
 
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { PlannedNotice, Pane, StatusChip } from "@/components/instrument";
-import { Button } from "@/components/ui/button";
+import { PlannedNotice, Pane } from "@/components/instrument";
 import { useSessionCaptures } from "@/lib/captures/sessionCaptures";
 import { cn } from "@/lib/utils";
 
@@ -17,47 +12,6 @@ export function PageScroll({ children, className }: { children: ReactNode; class
     <div data-slot="page-scroll" className={cn("h-full overflow-y-auto", className)}>
       <div className="mx-auto flex max-w-3xl flex-col gap-px bg-border sm:my-4 sm:border sm:border-border">{children}</div>
     </div>
-  );
-}
-
-export type NotYetMigratedId = "intelligence" | "diagnostics";
-
-const NOT_YET: Readonly<Record<NotYetMigratedId, { title: string; moves: string; when: string; meanwhile: string }>> = {
-  intelligence: {
-    title: "Intelligence",
-    moves: "the automation annunciator, the autonomy ladder, model states, COC cloud validation and the drift advisory (Automation & models).",
-    when: "Planned for milestone M7.",
-    meanwhile: "COC cloud validation is in the legacy console.",
-  },
-  diagnostics: {
-    title: "Diagnostics",
-    moves: "the link and clock, drivers, the command registry, the preview pipeline, the activity log export and desktop daemon control.",
-    when: "Planned for milestone M7.",
-    meanwhile: "Command results are in the legacy console.",
-  },
-};
-
-export function NotYetMigrated({ id }: { id: NotYetMigratedId }) {
-  const copy = NOT_YET[id];
-  return (
-    <PageScroll>
-      <Pane title={copy.title} data-page="not-yet-migrated" data-workspace={id}>
-        <div className="flex max-w-prose flex-col gap-3 p-4 text-base">
-          <StatusChip level="not-configured" label="Not built yet" size="md" />
-          <p className="text-fg">
-            {copy.title} moves here:{" "}
-            {copy.moves}
-          </p>
-          <p className="text-fg-secondary">{copy.when}</p>
-          <p className="text-fg-secondary">{copy.meanwhile}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link to="/legacy">Open legacy console</Link>
-            </Button>
-          </div>
-        </div>
-      </Pane>
-    </PageScroll>
   );
 }
 

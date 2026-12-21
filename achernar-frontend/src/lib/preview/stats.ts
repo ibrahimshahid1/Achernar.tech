@@ -53,3 +53,26 @@ export const usePreviewStats = create<PreviewStats>(() => ({ ...EMPTY_PREVIEW_ST
 export function publishPreviewStats(patch: Partial<PreviewStats>): void {
   usePreviewStats.setState(patch);
 }
+
+export interface PreviewDiagnostics {
+  /** The newest preview packet arrival represented by this snapshot. */
+  at: number;
+  transport: "socket" | "snapshot" | "relay";
+  offsetMs: number | null;
+  skewMs: number | null;
+  samples: number;
+  freshFps: number;
+  deliveredFps: number;
+  duplicateOrOlder: number;
+  decodeP95: number | null;
+}
+
+/** Retain one summary so Diagnostics can inspect the preview after Observe closes. */
+export const usePreviewDiagnostics = create<{ sample: PreviewDiagnostics | null }>(() => ({ sample: null }));
+
+export const DECODE_SAMPLE_COUNT = 60;
+
+export function p95Decode(samples: Float32Array, count: number): number | null {
+  const n = Math.min(samples.length, count);
+  return n ? samples.slice(0, n).sort()[Math.ceil(n * 0.95) - 1] : null;
+}

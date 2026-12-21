@@ -83,8 +83,8 @@ export function CameraDetail() {
         <Link to="/observe?panel=capture" className="text-link underline">
           Observe › Capture
         </Link>
-        <Link to="/legacy" className="text-link underline">
-          Cloud validation · legacy console
+        <Link to="/intelligence/cloud" className="text-link underline">
+          Cloud validation
         </Link>
       </Section>
     </>

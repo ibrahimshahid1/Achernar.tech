@@ -9,7 +9,7 @@
 
 import { actionRegistry, type ActionDef, type NavigationActionDef } from "@/lib/commands/registry";
 import type { ThemePref } from "@/lib/theme/prefs";
-import { WORKSPACES, LEGACY_PATH, SETTINGS_ENTRY } from "./workspaces";
+import { WORKSPACES, SETTINGS_ENTRY } from "./workspaces";
 
 export type Availability = { state: "enabled" } | { state: "disabled"; reason: string } | { state: "hidden" };
 
@@ -25,7 +25,8 @@ export const NAV_TARGETS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(WORKSPACES.map((ws) => [`nav.${ws.id}`, ws.path])),
   "nav.observe.focus": "/observe/focus",
   "nav.settings": SETTINGS_ENTRY.path,
-  "nav.legacy": LEGACY_PATH,
+  "nav.intelligence.cloud": "/intelligence/cloud",
+  "nav.diagnostics.activity": "/diagnostics/activity",
 };
 
 export const SHELL_ACTIONS: readonly NavigationActionDef[] = [
@@ -35,7 +36,8 @@ export const SHELL_ACTIONS: readonly NavigationActionDef[] = [
   })),
   nav("nav.observe.focus", "Go to Observe › Focus", { aliases: ["focus", "loupe"] }),
   nav("nav.settings", "Open Settings", { aliases: ["settings", "preferences"] }),
-  nav("nav.legacy", "Open legacy console", { aliases: ["legacy", "dashboard", "hardware console"] }),
+  nav("nav.intelligence.cloud", "Open cloud validation", { aliases: ["cloud", "COC"] }),
+  nav("nav.diagnostics.activity", "Open activity and equipment journal", { aliases: ["command results", "events"] }),
   ui("theme.night.enter", "Enter Night", "Theme", { aliases: ["red", "dark adaptation"], shortcut: "Shift+N" }),
   ui("theme.night.leave", "Leave Night", "Theme"),
   ui("theme.graphite", "Use Graphite theme", "Theme", { aliases: ["graphite", "dark"] }),

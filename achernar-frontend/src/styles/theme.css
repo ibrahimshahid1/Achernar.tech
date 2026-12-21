@@ -126,13 +126,11 @@
 /* Base, density and Night rules. */
 @layer base {
   /* Preflight leaves border-color at currentColor; a bare `border` must draw a
-     decorative hairline, not text colour. Inside .legacy-root, legacy-reset
-     reverts this to the browser default, as before. */
+     decorative hairline. */
   *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--ac-border); }
   html { background: var(--ac-bg); color: var(--ac-fg); }
   body { font-family: var(--font-sans); font-size: 13px; line-height: 20px;
          font-variant-numeric: tabular-nums; font-optical-sizing: auto; }
-  /* The legacy console re-declares its own typography on .legacy-root (section 8.4). */
   :focus-visible { outline: 2px solid var(--ac-ring); outline-offset: 1px; }
   ::selection { background: var(--ac-selection); color: var(--ac-fg); }
   * { scrollbar-width: thin; scrollbar-color: var(--ac-border-strong) transparent; }
@@ -148,7 +146,7 @@
 @media (pointer: coarse) { :root { --control-h: 44px; --row-h: 44px; --control-text: 16px; --hit-min: 44px; } }
 
 #night-guard { display: none; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
-  mix-blend-mode: multiply; background: rgb(calc(255 * var(--night-level, 0.4)) 0 0); }
+  mix-blend-mode: multiply; background: rgb(calc(255 * max(var(--night-level, 0.4), var(--critical-night-floor, 0))) 0 0); }
 [data-theme="night"] #night-guard { display: block; }
 /* shader and authored canvases map themselves; everything else gets the red-only luma filter */
 [data-theme="night"] :is(img, video, canvas):not([data-night]) { filter: url(#night-luma); }

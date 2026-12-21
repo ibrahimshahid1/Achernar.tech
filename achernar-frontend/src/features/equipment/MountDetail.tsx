@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { achernarApi } from "@/api/achernar";
+import { usePrefs } from "@/lib/theme/prefs";
 import {
   mountActionGates,
   mountNativeFrame,
@@ -12,12 +13,24 @@ import {
   num,
   yesNo,
   alignmentLabel,
+  ageText,
   type TargetFrame,
 } from "@/lib/equipmentView";
 import type { MountBlock } from "@/types/achernar";
 import { GroupResult, Action, Choice, Field, Section, Facts } from "./Controls";
 
+function setupPage(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: boolean }) {
+  const decimal = usePrefs((s) => s.coordinateFormat) === "decimal";
   const query = useQuery({
     queryKey: ["mount", "descriptor", m.connection_id],
     queryFn: () => achernarApi.getMountDescriptor(),
@@ -33,7 +46,12 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
     [decGuide, setDecGuide] = useState("");
   const native = mountNativeFrame(m, descriptor);
   const label = native ? frameLabel(native) : "Unknown epoch";
+  const raJ2000 = m.ra_j2000 ?? (native === "j2000" ? m.ra : null);
+  const decJ2000 = m.dec_j2000 ?? (native === "j2000" ? m.dec : null);
   const caps = descriptor?.capabilities;
+  const setup = setupPage(descriptor?.identity.setup_url);
+  const canFlip = m.can_flip ?? descriptor?.can_flip;
+  const interfaceVersion = caps?.interface_version ?? descriptor?.identity.interface_version;
   const rates = caps?.tracking_rates?.length ? caps.tracking_rates : ["sidereal", "lunar", "solar", "king"];
   const selected = rate || rates[0];
   const g = mountActionGates(m, descriptor, frame);
@@ -65,15 +83,19 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
       <Section title="Pointing">
         <Facts
           rows={{
-            ["RA · " + label]: hms(m.ra) + " · " + num(m.ra, 5, " h"),
-            ["Dec · " + label]: dms(m.dec) + " · " + num(m.dec, 5, "°"),
-            "RA · J2000": hms(m.ra_j2000),
-            "Dec · J2000": dms(m.dec_j2000),
+            ...(native !== "j2000" && {
+              ["RA · " + label]: decimal ? num(m.ra, 5, " h") : hms(m.ra),
+              ["Dec · " + label]: decimal ? num(m.dec, 5, "°") : dms(m.dec),
+            }),
+            "RA · J2000": decimal ? num(raJ2000, 5, " h") : hms(raJ2000),
+            "Dec · J2000": decimal ? num(decJ2000, 5, "°") : dms(decJ2000),
             "Altitude / azimuth · horizontal": num(m.alt, 2, "°") + " / " + num(m.az, 2, "°"),
             "Hour angle": num(m.ha_h, 3, " h"),
             "Sidereal time": num(m.lst_h, 3, " h"),
             "Pier side": m.pier_side,
             Alignment: alignmentLabel(m.alignment_mode),
+            "Meridian flip": yesNo(canFlip, "Capable", "Not capable"),
+            "Reading age": ageText(m.age_ms),
             Tracking: yesNo(m.tracking, "On", "Off"),
             Rate: m.tracking_rate,
             Slewing: yesNo(m.slewing),
@@ -89,6 +111,12 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
           set={(s) => setFrame(s as TargetFrame)}
           options={{ j2000: "J2000 · converted by daemon", mount: "Mount native · " + label }}
         />
+        {native === "unknown" && caps?.frame_reason && (
+          <p className="text-sm text-fg-secondary">
+            {caps.frame_reason.replaceAll("_", " ")}. Check the daemon’s [mount] equatorial_system_override when the
+            driver cannot report its frame.
+          </p>
+        )}
         {frame === "mount" && (
           <p role="alert">Native input goes straight to the mount. Confirm the epoch before sending coordinates.</p>
         )}
@@ -166,6 +194,29 @@ export function MountDetail({ mount: m, camera }: { mount: MountBlock; camera: b
             />
           </>
         )}
+      </Section>
+      <Section title="Driver">
+        <Facts
+          rows={{
+            Driver:
+              [descriptor?.identity.driver_info, descriptor?.identity.driver_version].filter(Boolean).join(" ") ||
+              descriptor?.identity.driver ||
+              m.driver,
+            Interface: interfaceVersion != null ? `v${interfaceVersion}` : null,
+            DeviceState: yesNo(caps?.device_state),
+          }}
+        />
+        {setup && (
+          <a
+            className="inline-flex min-h-(--hit-min) w-fit items-center text-link underline underline-offset-2"
+            href={setup}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Driver setup page
+          </a>
+        )}
+        {query.isError && <p className="text-sm text-fg-secondary">Capabilities unavailable · {query.error.message}</p>}
       </Section>
       <Section title="Site">
         <Facts

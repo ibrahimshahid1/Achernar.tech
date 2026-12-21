@@ -13,6 +13,7 @@ import { buildCapabilityContext, currentCommandTransport, type CapabilityContext
 import { isTerminal, useCommandStore } from "./commands/lifecycle";
 import { activeReconnectRejection, useReconnectStore } from "./commands/reconnect";
 import { useStatusStore } from "./telemetry/statusStore";
+import { relayInterlockApplies, useRelayControl } from "./relaySession";
 
 export interface CapabilityExtras {
   camera?: CameraDescriptor | null;
@@ -36,6 +37,7 @@ export function useCapabilityContext(extras: CapabilityExtras = {}): CapabilityC
   const status = useStatusStore((s) => s.data);
   const linkStale = useStatusStore((s) => s.data === undefined && s.lastGood !== undefined && !s.failed);
   const transport = currentCommandTransport();
+  const controlEnabled = useRelayControl((s) => s.enabled) || !relayInterlockApplies();
   const commands = useDaemonCommandRegistry(transport === "direct");
   const records = useCommandStore((s) => s.records);
   const order = useCommandStore((s) => s.order);
@@ -60,10 +62,11 @@ export function useCapabilityContext(extras: CapabilityExtras = {}): CapabilityC
       camera: extras.camera ?? null,
       drivers: extras.drivers ?? null,
       transport,
+      preferences: { controlEnabled },
       commands,
       inFlight,
       reconnectRequiredFor,
     }),
-    [status, linkStale, extras.camera, extras.drivers, transport, commands, inFlight, reconnectRequiredFor],
+    [status, linkStale, extras.camera, extras.drivers, transport, controlEnabled, commands, inFlight, reconnectRequiredFor],
   );
 }

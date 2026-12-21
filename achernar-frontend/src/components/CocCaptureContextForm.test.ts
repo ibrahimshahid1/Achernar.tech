@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { emptyCaptureContext } from "../api/coc";
-import CocCaptureContextForm from "./CocCaptureContextForm";
+import CocCaptureContextForm from "@/features/intelligence/cloud/CocCaptureContextForm";
 
 describe("COC camera-view declaration", () => {
     it("explains source transfer, preserves unknowns and offers the actual optics choices", () => {

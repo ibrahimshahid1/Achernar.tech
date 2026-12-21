@@ -274,7 +274,7 @@ test.describe("routes (plan 5.2)", () => {
     await expect(page).toHaveURL(/\/overview$/);
     await expect(page.locator('[data-slot="overview"]')).toBeVisible();
     await page.goto("/equipment");
-    await expect(page.getByRole("link", { name: "Open legacy console" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Equipment journal" })).toBeVisible();
     await page.goto("/");
     await expect(page).toHaveURL(/\/equipment$/);
   });
@@ -290,14 +290,14 @@ test.describe("routes (plan 5.2)", () => {
     await expect(page.locator('[data-page="not-found"]')).toContainText("/no-such-page");
   });
 
-  test("/legacy in Night shows the notice with Leave Night", async ({ page }) => {
+  test("/legacy is retired and the replacement workspaces are reachable in Night", async ({ page }) => {
     await freshStorage(page, { theme: "night", dayTheme: "graphite", nightCalibrated: true });
     await page.goto("/legacy");
-    await expect(page.getByText("The legacy console does not support Night. Use Observe, or leave Night to open it.")).toBeVisible();
-    await expect(page.locator(".legacy-root")).toHaveCount(0);
-    await page.getByRole("button", { name: "Leave Night" }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "graphite");
-    await expect(page.locator(".legacy-root .app-root")).toBeVisible();
+    const notFound = page.locator('[data-page="not-found"]');
+    await expect(notFound).toContainText("/legacy");
+    await notFound.getByRole("link", { name: "Diagnostics" }).click();
+    await expect(page.locator('[data-slot="diagnostics"]')).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
   });
 
   test("/plan and /library are Planned notices", async ({ page }) => {

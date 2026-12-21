@@ -9,7 +9,7 @@ const ROW_HEIGHT = 44;
 const VISIBLE_ROWS = 8;
 const OVERSCAN = 4;
 
-function exportActivity(rows: readonly ActivityRow[]) {
+function exportActivity(rows: readonly unknown[]) {
   const file = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
@@ -46,7 +46,9 @@ function Filter({
   );
 }
 
-export default function Activity() {
+export default function Activity({ exportRows }: {
+  exportRows?: (rows: readonly ActivityRow[]) => readonly unknown[];
+}) {
   const rows = useActivityRows();
   const viewport = useRef<HTMLDivElement>(null);
   const [severity, setSeverity] = useState("all");
@@ -100,7 +102,7 @@ export default function Activity() {
           }}
           choices={devices}
         />
-        <Button variant="outline" size="sm" disabled={!filtered.length} onClick={() => exportActivity(filtered)}>
+        <Button variant="outline" size="sm" disabled={!filtered.length} onClick={() => exportActivity(exportRows?.(filtered) ?? filtered)}>
           Export JSON
         </Button>
       </div>

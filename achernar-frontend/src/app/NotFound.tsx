@@ -5,7 +5,7 @@
 
 import { Link, useLocation } from "react-router-dom";
 import { Pane, StatusChip } from "@/components/instrument";
-import { LEGACY_PATH, SETTINGS_ENTRY, WORKSPACES } from "@/shell/workspaces";
+import { SETTINGS_ENTRY, WORKSPACES } from "@/shell/workspaces";
 import { PageScroll } from "@/shell/WorkspacePanes";
 
 export default function NotFound() {
@@ -23,7 +23,6 @@ export default function NotFound() {
               </li>
             ))}
             <li><Link to={SETTINGS_ENTRY.path}>{SETTINGS_ENTRY.label}</Link></li>
-            <li><Link to={LEGACY_PATH}>Legacy console</Link></li>
           </ul>
         </div>
       </Pane>

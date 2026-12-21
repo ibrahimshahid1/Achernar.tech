@@ -45,9 +45,13 @@ import { achernarApi } from "@/api/achernar";
 import { env } from "@/env";
 import { cameraPreviewWsUrl, decodePreviewFrame, PreviewFrameTracker, shouldShowPreview, sourcePreviewFresh } from "@/lib/cameraPreview";
 import { getHardwareTransport } from "@/lib/runtime";
+import { selectedRelayDaemonId } from "@/lib/relaySession";
 import { consistentSkewMs, createSkewTracker, type SkewTracker } from "@/lib/telemetry/clock";
 import { useStatusStore } from "@/lib/telemetry/statusStore";
-import { EMPTY_PREVIEW_STATS, publishPreviewStats, type PreviewStats } from "./stats";
+import {
+  DECODE_SAMPLE_COUNT, EMPTY_PREVIEW_STATS, p95Decode, publishPreviewStats, usePreviewDiagnostics,
+  type PreviewDiagnostics, type PreviewStats,
+} from "./stats";
 import { createThrottle } from "./throttle";
 
 /** A socket that has not opened by then falls back to snapshots (MjpegLiveView). */
@@ -173,6 +177,7 @@ export interface PreviewServiceDeps {
   };
   publishStats(patch: Partial<PreviewStats>): void;
   publishState(state: PreviewServiceState): void;
+  publishDiagnostic?(sample: PreviewDiagnostics): void;
   /** Monotonic ms (performance.now), for expiry and rates. */
   monoNow(): number;
   /** Wall ms (Date.now), for source freshness and published times. */
@@ -235,6 +240,9 @@ interface Stream {
   /** Bumped by a clear: an in-flight decode from before it is discarded. */
   generation: number;
   delivered: number[];
+  duplicateOrOlder: number;
+  decodeSamples: Float32Array;
+  decodeCount: number;
 }
 
 function base64ToBuffer(data: string): ArrayBuffer {
@@ -305,21 +313,31 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     const s = stream;
     const now = deps.wallNow();
     const mono = deps.monoNow();
-    let medianOffsetMs: number | null = null;
-    let skewMs: number | null = null;
-    if (s) {
-      const estimate = s.skew.estimate(now);
-      medianOffsetMs = estimate.offsetMs;
-      skewMs = consistentSkewMs(estimate, now);
-    }
+    const estimate = s?.skew.estimate(now);
+    const medianOffsetMs = estimate?.offsetMs ?? null;
+    const skewMs = estimate ? consistentSkewMs(estimate, now) : null;
     const transport = transportOf(s);
+    const displayedFps = s ? rateOver(s.delivered, mono) : null;
+    if (s && estimate && estimate.latestAt !== null && transport) {
+      deps.publishDiagnostic?.({
+        at: estimate.latestAt,
+        transport,
+        offsetMs: medianOffsetMs,
+        skewMs,
+        samples: estimate.samples,
+        freshFps: s.fps,
+        deliveredFps: displayedFps ?? 0,
+        duplicateOrOlder: s.duplicateOrOlder,
+        decodeP95: p95Decode(s.decodeSamples, s.decodeCount),
+      });
+    }
     deps.publishStats({
       subscribers: subscribers.size,
       source: s ? (transport === "socket" ? "live" : transport === null ? null : "relay") : null,
       waitingSince: waitingSince(),
       lastFreshFrameAt: s?.lastFreshWall ?? null,
       fps: s ? s.fps : null,
-      displayedFps: s ? rateOver(s.delivered, mono) : null,
+      displayedFps,
       width: s?.width ?? null,
       height: s?.height ?? null,
       encoding: s?.encoding ?? null,
@@ -398,6 +416,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         if (s.disposed || generation !== s.generation) {
           image.close?.();
         } else {
+          s.decodeSamples[s.decodeCount % DECODE_SAMPLE_COUNT] = deps.monoNow() - now;
+          s.decodeCount += 1;
           deliver(s, item, image);
         }
         pump(s);
@@ -423,7 +443,10 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       return false;
     }
     const mono = deps.monoNow();
-    if (!s.tracker.accept(timestampMs, mono, counter)) return false;
+    if (!s.tracker.accept(timestampMs, mono, counter)) {
+      s.duplicateOrOlder += 1;
+      return false;
+    }
     s.lastFreshMono = mono;
     s.lastFreshWall = wall;
     return true;
@@ -591,6 +614,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       creditsAt: deps.monoNow(),
       generation: 0,
       delivered: [],
+      duplicateOrOlder: 0,
+      decodeSamples: new Float32Array(DECODE_SAMPLE_COUNT),
+      decodeCount: 0,
     };
     stream = s;
     s.statsTimer = setInterval(() => tick(s), STATS_TICK_MS);
@@ -743,7 +769,7 @@ export function defaultPreviewDeps(): PreviewServiceDeps {
   return {
     fetchSnapshot: () => achernarApi.cameraSnapshot(),
     previewUrl: () =>
-      typeof window === "undefined"
+      typeof window === "undefined" || selectedRelayDaemonId()
         ? null
         : cameraPreviewWsUrl({
             pageUrl: window.location.href,
@@ -760,6 +786,7 @@ export function defaultPreviewDeps(): PreviewServiceDeps {
     },
     publishStats: publishPreviewStats,
     publishState: (state) => usePreviewServiceStore.setState(state),
+    publishDiagnostic: (sample) => usePreviewDiagnostics.setState({ sample }),
     monoNow: () => performance.now(),
     wallNow: () => Date.now(),
   };

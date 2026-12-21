@@ -154,8 +154,13 @@ export default function EquipmentPage() {
               </Button>
             </div>
           )}
-          <Link to="/legacy" className="m-4 inline-block text-sm text-link underline">
-            Open legacy console
+          {data && absent.some((device) => device.kind === "safety_monitor") && (
+            <Link to={devicePath("safety_monitor")} className="m-4 inline-block text-sm text-link underline">
+              Safety supervisor
+            </Link>
+          )}
+          <Link to="/diagnostics/activity" className="m-4 inline-block text-sm text-link underline">
+            Equipment journal
           </Link>
         </div>
         <div key={route} className={cn("min-w-0 overflow-auto px-4 py-3", !route && "hidden min-[840px]:block")}>
@@ -246,9 +251,12 @@ function Detail({ device: d, add }: DeviceProps) {
   const exposing = ctx.camera?.exposing;
   if (data && !d.present)
     return (
-      <div className="grid justify-items-start gap-3">
-        <h2>{d.spec.label} · Not configured</h2>
-        <Button onClick={() => add(kind)}>Add {d.spec.label}</Button>
+      <div className="mx-auto grid max-w-3xl gap-3 wrap-anywhere">
+        <h2 className="text-lg font-semibold">{d.spec.label} · Not configured</h2>
+        <Button className="justify-self-start" onClick={() => add(kind)}>
+          Add {d.spec.label}
+        </Button>
+        {kind === "safety_monitor" && <SafetyDetail data={data} />}
       </div>
     );
   return (
@@ -336,7 +344,7 @@ function Detail({ device: d, add }: DeviceProps) {
             <GuiderDetail guider={guide} busy={!!(data.busy?.exposing || data.busy?.dithering)} />
           )}
           {!d.lost && kind === "weather" && data.weather?.connected && <WeatherDetail weather={data.weather} />}
-          {!d.lost && kind === "safety_monitor" && data.safety_monitor?.connected && <SafetyDetail data={data} />}
+          {kind === "safety_monitor" && <SafetyDetail data={data} />}
           <RecentEvents kind={kind} rig={JSON.stringify([data.daemon_id, data.hardware_id])} />
           <Section title="Health">
             <Facts

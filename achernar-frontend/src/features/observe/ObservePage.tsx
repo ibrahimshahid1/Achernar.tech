@@ -23,7 +23,6 @@ import { useWindowClass } from "@/lib/layout/useWindowClass";
 import { usePrefs } from "@/lib/theme/prefs";
 import { acquireStatusPump } from "@/lib/telemetry/statusStore";
 import { cn } from "@/lib/utils";
-import { FocusLoupeHud } from "./focus/FocusLoupe";
 import { PAGE_KEYSHORTCUTS, pageKey } from "./keys";
 import {
   INSPECTOR_SPECS,
@@ -44,6 +43,7 @@ import { ObserveToolbar } from "./ObserveToolbar";
 import { useObserveStore } from "./observeStore";
 import { ImageViewport } from "./viewer/ImageViewport";
 
+const FocusLoupeHud = lazy(() => import("./focus/FocusLoupe").then((module) => ({ default: module.FocusLoupeHud })));
 const MobileObserveActions = lazy(() => import("./inspector/MobileObserveControls"));
 
 export interface ObservePageProps {
@@ -214,7 +214,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
 
   const viewer = (
     <ObservePaneBoundary name="Viewer" className="h-full">
-      <ImageViewport mode={mode} hudExtra={mode === "focus" ? <FocusLoupeHud /> : undefined} />
+      <ImageViewport mode={mode} hudExtra={mode === "focus" ? <Suspense fallback={null}><FocusLoupeHud /></Suspense> : undefined} />
     </ObservePaneBoundary>
   );
 

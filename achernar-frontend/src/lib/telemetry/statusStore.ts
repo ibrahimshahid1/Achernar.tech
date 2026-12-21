@@ -23,6 +23,7 @@ import { QueryObserver, type QueryClient, type QueryObserverResult } from "@tans
 import { useEffect } from "react";
 import { create } from "zustand";
 import { achernarApi } from "@/api/achernar";
+import { selectedRelayDaemonId } from "@/lib/relaySession";
 import { freshEquipmentStatus } from "./freshness";
 import { getHardwareTransport, type HardwareTransport } from "@/lib/runtime";
 import type { EquipmentState } from "@/types/achernar";
@@ -78,11 +79,53 @@ export const useStatusStore = create<StatusState>(() => ({
   now: Date.now(),
 }));
 
+interface StatusRequestStats {
+  scope: string;
+  lastSuccessAt: number | null;
+  durations: readonly number[];
+  lastError: Error | null;
+}
+
+export const useStatusRequestStats = create<StatusRequestStats>(() => ({
+  scope: "",
+  lastSuccessAt: null,
+  durations: [],
+  lastError: null,
+}));
+
+export function statusRequestScope(transport: HardwareTransport) {
+  return transport === "daemon" ? transport : `relay:${selectedRelayDaemonId() ?? ""}`;
+}
+
+async function timedStatus(transport: HardwareTransport): Promise<EquipmentState> {
+  const scope = statusRequestScope(transport);
+  const started = performance.now();
+  try {
+    const status = await achernarApi.getStatus();
+    if (status.daemon_connected !== false && !status.telemetry_stale) {
+      const duration = performance.now() - started;
+      useStatusRequestStats.setState((previous) => ({
+        scope,
+        lastSuccessAt: Date.now(),
+        durations: previous.scope === scope ? [...previous.durations.slice(-59), duration] : [duration],
+        lastError: previous.scope === scope ? previous.lastError : null,
+      }));
+    }
+    return status;
+  } catch (failure) {
+    const lastError = failure instanceof Error ? failure : new Error(String(failure));
+    useStatusRequestStats.setState((previous) => previous.scope === scope
+      ? { lastError }
+      : { scope, lastError, durations: [], lastSuccessAt: null });
+    throw failure;
+  }
+}
+
 /** The query the poll observes: the same key and options useDaemonStatus used. */
 export function statusQueryOptions(transport: HardwareTransport) {
   return {
     queryKey: ["daemon", "status", transport] as const,
-    queryFn: () => achernarApi.getStatus(),
+    queryFn: () => timedStatus(transport),
     refetchInterval: STATUS_POLL_MS,
     staleTime: 0,
     retry: false,

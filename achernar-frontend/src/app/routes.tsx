@@ -6,10 +6,10 @@
  *   /observe, /observe/focus  Observe, Live and Focus modes (?panel= belongs to Observe)
  *   /equipment[/:kind]     Rig list and device details
  *   /overview                Session, rig, measurements, alerts and activity
- *   /intelligence[/*], /diagnostics[/*]    Planned for M7
+ *   /intelligence[/cloud]  Automation, models and cloud validation
+ *   /diagnostics[/activity] Link, daemon and activity
  *   /plan, /library        Planned notices
  *   /settings              Settings
- *   /legacy                the old HardwareConsole inside the shell (Night: a notice)
  *   /dashboard             → /overview
  *   /run                   → /observe (RUN_REDIRECT_TARGET)
  *   *                      Not found, with links
@@ -21,9 +21,8 @@
  */
 
 import { Navigate, type RouteObject } from "react-router-dom";
-import { LegacyRoute } from "@/shell/LegacyRoute";
-import { EquipmentDevice, HomeRedirect, ObservePage, OverviewPage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
-import { LibraryPlanned, NotYetMigrated, PlanPlanned } from "@/shell/WorkspacePanes";
+import { DiagnosticsPage, EquipmentDevice, HomeRedirect, IntelligencePage, ObservePage, OverviewPage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
+import { LibraryPlanned, PlanPlanned } from "@/shell/WorkspacePanes";
 import AppShell from "./AppShell";
 import NotFound from "./NotFound";
 
@@ -52,12 +51,13 @@ export const SHELL_ROUTES: RouteObject[] = [
       { path: "overview", element: <WorkspaceRoute key="overview" name="Overview"><OverviewPage /></WorkspaceRoute> },
       { path: "equipment", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
       { path: "equipment/:kind", element: <WorkspaceRoute key="equipment" name="Equipment"><EquipmentDevice /></WorkspaceRoute> },
-      { path: "intelligence/*", element: <WorkspaceRoute key="intelligence" name="Intelligence"><NotYetMigrated id="intelligence" /></WorkspaceRoute> },
-      { path: "diagnostics/*", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><NotYetMigrated id="diagnostics" /></WorkspaceRoute> },
+      { path: "intelligence", element: <WorkspaceRoute key="intelligence" name="Intelligence"><IntelligencePage /></WorkspaceRoute> },
+      { path: "intelligence/cloud", element: <WorkspaceRoute key="intelligence" name="Intelligence"><IntelligencePage /></WorkspaceRoute> },
+      { path: "diagnostics", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><DiagnosticsPage /></WorkspaceRoute> },
+      { path: "diagnostics/activity", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><DiagnosticsPage /></WorkspaceRoute> },
       { path: "plan", element: <WorkspaceRoute key="plan" name="Plan"><PlanPlanned /></WorkspaceRoute> },
       { path: "library", element: <WorkspaceRoute key="library" name="Library"><LibraryPlanned /></WorkspaceRoute> },
       { path: "settings", element: <WorkspaceRoute key="settings" name="Settings"><SettingsPage /></WorkspaceRoute> },
-      { path: "legacy", element: <WorkspaceRoute key="legacy" name="Legacy console"><LegacyRoute /></WorkspaceRoute> },
       { path: "dashboard", element: <Navigate to={DASHBOARD_REDIRECT_TARGET} replace /> },
       { path: "run", element: <Navigate to={RUN_REDIRECT_TARGET} replace /> },
       { path: "*", element: <WorkspaceRoute key="not-found" name="Page"><NotFound /></WorkspaceRoute> },

@@ -3,6 +3,7 @@ import { achernarApi, type FocusRunResponse } from "@/api/achernar";
 import { inFlightRecord } from "@/components/instrument/commandRecordModel";
 import { env } from "@/env";
 import { useCommandStore } from "@/lib/commands/lifecycle";
+import { selectedRelayDaemonId } from "@/lib/relaySession";
 import { getHardwareTransport } from "@/lib/runtime";
 import { telemetrySocketUrl } from "@/lib/telemetry/daemonSocket";
 import { useStatusStore } from "@/lib/telemetry/statusStore";
@@ -16,7 +17,7 @@ export const POSSIBLE_SWEEP = "A sweep may be running (focus status is blocked d
 export const NO_FOCUS_HTTP = "Focus needs a direct HTTP connection to the daemon";
 
 export function focusDaemonReachable(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined" || selectedRelayDaemonId()) return false;
   return (
     telemetrySocketUrl({
       pageUrl: window.location.href,

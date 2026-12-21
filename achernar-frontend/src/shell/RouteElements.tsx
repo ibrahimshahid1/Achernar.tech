@@ -15,6 +15,10 @@ export const ObservePage = lazy(() => import("@/features/observe/ObservePage"));
 
 export const OverviewPage = lazy(() => import("@/features/overview/OverviewPage"));
 
+export const IntelligencePage = lazy(() => import("@/features/intelligence/IntelligencePage").then((m) => ({ default: m.IntelligencePage })));
+
+export const DiagnosticsPage = lazy(() => import("@/features/diagnostics/DiagnosticsPage").then((m) => ({ default: m.DiagnosticsPage })));
+
 /** Settings loads when first opened. */
 export const SettingsPage = lazy(() => import("@/shell/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 

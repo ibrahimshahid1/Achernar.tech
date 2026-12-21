@@ -4,6 +4,8 @@ import { idleScenario, r50Scenario, loadRecording, installScenario, type Scenari
 
 const equipment = (page: Page) => page.locator('[data-slot="equipment"]');
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const fact = (page: Page, label: string) =>
+  equipment(page).getByText(label, { exact: true }).and(page.locator("dt")).locator("..").locator("dd");
 function sim(): Scenario {
   const { responses: r } = loadRecording("omnisim-phd2-mock");
   return {
@@ -70,9 +72,11 @@ test("Alpaca selection expires on server edits and uses the reported device opti
     .poll(() => ctl.sent.find((x) => x.action === "equipment.connect")?.payload)
     .toEqual({ equipment_type: "mount", driver: "alpaca", index: 0, option: "http://127.0.0.1:32323#device=0" });
 });
-for (const [kind, label] of [
-  ["mount", "Abort mount motion"],
-  ["focuser", "Halt focuser"],
+for (const [kind, label, action] of [
+  ["mount", "Abort mount motion", "mount.abort"],
+  ["focuser", "Halt focuser", "focuser.abort"],
+  ["filter-wheel", "Abort change", "filter_wheel.abort"],
+  ["guider", "Stop guiding", "guider.stop"],
 ]) {
   test("S6 · stale " + kind + " retains abort", async ({ page }) => {
     const s = sim(),
@@ -85,7 +89,7 @@ for (const [kind, label] of [
     await expect(button(page, "E-stop")).toBeEnabled();
     await expect(equipment(page)).not.toContainText("25000");
     await button(page, label).click();
-    await expect.poll(() => ctl.sent.some((x) => x.action === kind + ".abort")).toBe(true);
+    await expect.poll(() => ctl.sent.some((x) => x.action === action)).toBe(true);
   });
 }
 test("S11 · lost moving focuser retains reconnect and announces loss", async ({ page }) => {
@@ -211,6 +215,51 @@ test("Mount guards unknown frames, names center exposures and confirms sync", as
   await expect(button(page, "Sync")).toBeDisabled();
   await expect(button(page, "Abort mount motion")).toBeEnabled();
 });
+
+test("Mount shows the selected coordinate format and exposes its driver setup", async ({ page }) => {
+  const s = sim();
+  if (s.status === "fail") throw Error();
+  s.status.mount = { ...(s.status.mount as object), ra: 5.5, dec: 0, ra_j2000: null, dec_j2000: null };
+  await page.addInitScript(() => {
+    localStorage.setItem("achernar.prefs.v1", JSON.stringify({ coordinateFormat: "decimal" }));
+  });
+  const ctl = await open(page, s, "/mount");
+  await expect(fact(page, "RA · JNow (apparent)")).toHaveText("5.50000 h");
+  await expect(fact(page, "Dec · JNow (apparent)")).toHaveText("0.00000°");
+  await expect(fact(page, "RA · J2000")).toHaveText("--");
+  await expect(fact(page, "Interface")).toHaveText("v4");
+  await expect(fact(page, "DeviceState")).toHaveText("yes");
+  await expect(equipment(page).getByRole("link", { name: "Driver setup page" })).toHaveAttribute(
+    "href",
+    "http://127.0.0.1:32323/setup/v1/telescope/0/setup",
+  );
+  ctl.set({ ...s, status: { ...s.status, mount: { ...(s.status.mount as object), frame: "j2000" } } });
+  await expect(fact(page, "RA · J2000")).toHaveText("5.50000 h");
+  await expect(fact(page, "Dec · J2000")).toHaveText("0.00000°");
+});
+
+test("Guider shows pixel RMS without a scale and reports the last dither result", async ({ page }) => {
+  const s = sim();
+  if (s.status === "fail") throw Error();
+  const guide = {
+    ...(s.status.guider as object),
+    pixel_scale: null,
+    rms_ra_px: 0,
+    rms_dec_px: 0.4,
+    rms_total_px: 0.4,
+    dx: 0,
+    dy: -0.5,
+    last_dither: { at: "2026-12-20T22:04:00Z", dx: 0, dy: -0.5, settle_status: 1 },
+  };
+  s.status.guiding = s.status.guider = guide;
+  await open(page, s, "/guider");
+  await expect(fact(page, "Pixel scale")).toHaveText("--");
+  await expect(fact(page, "RMS · RA / Dec / total")).toHaveText("-- / -- / --");
+  await expect(fact(page, "RMS · guide pixels")).toHaveText("0.00 / 0.40 / 0.40");
+  await expect(fact(page, "Last step · dx / dy")).toHaveText("0.00 px / -0.50 px");
+  await expect(fact(page, "Last dither")).toContainText("settle failed (1)");
+  await expect(fact(page, "Dither time")).toContainText("22:04:00");
+});
 test("Wheel owns the guider and focuser until the offset settles", async ({ page }) => {
   const s = sim();
   if (s.status === "fail") throw Error();
@@ -219,6 +268,8 @@ test("Wheel owns the guider and focuser until the offset settles", async ({ page
     { ...s, status: { ...s.status, busy: { ...(s.status.busy as object), filter_changing: true } } },
     "/filter-wheel",
   );
+  await expect(fact(page, "Verified slot")).toHaveText("0");
+  await expect(button(page, "Re-verify Red")).toBeDisabled();
   await expect(button(page, "Change to Green")).toBeDisabled();
   await expect(button(page, "Abort change")).toBeEnabled();
   await equipment(page).locator("[data-device=guider] a").click();
@@ -229,6 +280,19 @@ test("Wheel owns the guider and focuser until the offset settles", async ({ page
   await expect(button(page, "Halt focuser")).toBeEnabled();
   ctl.set(s);
   await expect(button(page, "+10 steps")).toBeEnabled();
+});
+
+test("Safety supervisor remains available with no safety monitor configured", async ({ page }) => {
+  const s = idleScenario();
+  s.replies["safety.status"] = { status: 200, body: { state: "none", on_unsafe: "park", policy_running: false } };
+  const ctl = await open(page, s);
+  await equipment(page).getByRole("link", { name: "Safety supervisor" }).click();
+  const supervisor = equipment(page).getByRole("heading", { name: "Safety supervisor" }).locator("..");
+  await expect(supervisor).toContainText("NO MONITOR");
+  await expect(supervisor).toContainText("No safety monitor is connected");
+  await expect(fact(page, "Unsafe policy")).toHaveText("park");
+  await expect(fact(page, "Policy running")).toHaveText("no");
+  expect(ctl.sent.some((x) => x.action === "safety.status")).toBe(true);
 });
 test("Safety gate and missing sensor data remain explicit", async ({ page }) => {
   const s = sim();

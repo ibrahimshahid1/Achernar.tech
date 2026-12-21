@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { achernarApi } from "@/api/achernar";
+import { formatTimestamp } from "@/lib/format";
+import { epochMs } from "@/lib/status/statusView";
+import { useStatusStore } from "@/lib/telemetry/statusStore";
 import type { FilterWheelBlock, GuidingBlock, EquipmentState, WeatherBlock } from "@/types/achernar";
 import {
   ageText,
@@ -18,6 +21,7 @@ import { Action, GroupResult, Facts, Field, Section } from "./Controls";
 
 export function FilterDetail({ wheel: w, busy }: { wheel: FilterWheelBlock; busy: boolean }) {
   const locked = w.moving || busy ? "Wait for the exposure or filter change to finish." : undefined;
+  const slots = w.slots ?? [];
   return (
     <>
       <Section title="Filter wheel">
@@ -27,6 +31,7 @@ export function FilterDetail({ wheel: w, busy }: { wheel: FilterWheelBlock; busy
             "Reported slot": w.slot,
             "Verified slot": w.verified ? w.verified_slot : "Unverified",
             Moving: yesNo(w.moving),
+            "Reading age": ageText(w.age_ms),
             "Focus offset": w.offset == null ? null : w.offset + " steps",
           }}
         />
@@ -36,7 +41,8 @@ export function FilterDetail({ wheel: w, busy }: { wheel: FilterWheelBlock; busy
         <p className="text-sm text-fg-secondary">
           Changing filters can move the focuser by the difference between offsets.
         </p>
-        {w.slots?.map((slot) => {
+        {slots.length === 0 && <p className="text-sm text-fg-secondary">The wheel reported no slots.</p>}
+        {slots.map((slot) => {
           const current = slot.index === w.slot;
           return (
             <div
@@ -44,7 +50,8 @@ export function FilterDetail({ wheel: w, busy }: { wheel: FilterWheelBlock; busy
               key={slot.index}
             >
               <span className="me-auto">
-                {slot.index} · {slot.name}{" "}
+                {slot.index} · {slot.name}
+                {current && " · Current"}{" "}
                 <span className="text-sm text-fg-secondary">
                   {" "}
                   · {slot.offset == null ? "Offset unknown" : slot.offset + " steps"}
@@ -53,7 +60,9 @@ export function FilterDetail({ wheel: w, busy }: { wheel: FilterWheelBlock; busy
               <Action
                 action="filter_wheel.change"
                 showStatus={false}
-                reason={locked}
+                reason={
+                  locked ?? (current && w.verified === true ? "The current slot is already verified." : undefined)
+                }
                 label={(current ? "Re-verify " : "Change to ") + slot.name}
                 payload={{ slot: slot.index }}
               />
@@ -96,16 +105,24 @@ export function GuiderDetail({ guider: g, busy }: { guider: GuidingBlock; busy: 
               .join(" / "),
             "RMS · guide pixels": [g.rms_ra_px, g.rms_dec_px, g.rms_total_px].map((x) => num(x, 2)).join(" / "),
             "Guide steps": g.steps_n,
+            "Last step · dx / dy": num(g.dx, 2, " px") + " / " + num(g.dy, 2, " px"),
+            "Reading age": ageText(g.age_ms),
             SNR: num(g.snr),
             "Star mass": num(g.star_mass),
             HFD: num(g.hfd, 2, " px"),
             "Star locked": yesNo(g.settle?.star_locked),
-            Settling: g.settle
-              ? num(g.settle.distance_px, 2, " px") + " · " + num(g.settle.time_s, 1, " s")
-              : yesNo(g.settling),
+            Settling:
+              g.settling && g.settle
+                ? num(g.settle.distance_px, 2, " px") +
+                  " · " +
+                  num(g.settle.time_s, 1) +
+                  " / " +
+                  num(g.settle.settle_time_s, 1, " s")
+                : yesNo(g.settling),
             "Last dither": d
               ? num(d.dx, 2, " px") + " / " + num(d.dy, 2, " px") + " · " + settleText(d.settle_status)
               : null,
+            "Dither time": d ? formatTimestamp(epochMs(d.at), "utc") : null,
           }}
         />
       </Section>
@@ -158,32 +175,45 @@ export function WeatherDetail({ weather: w }: { weather: WeatherBlock }) {
 }
 
 export function SafetyDetail({ data }: { data: EquipmentState }) {
-  const m = data.safety_monitor;
-  const { data: summary } = useQuery({
-    queryKey: ["safety", m?.connection_id],
+  const now = useStatusStore((s) => s.now);
+  const query = useQuery({
+    queryKey: ["safety", data.daemon_id, data.hardware_id, data.safety_monitor?.connection_id],
     queryFn: () => achernarApi.getSafety(),
     refetchInterval: 3000,
     retry: false,
   });
-  const gate = data.safety?.state ?? "unknown";
+  const summary = !query.isError && now - query.dataUpdatedAt <= 9000 ? query.data : undefined;
+  const m = data.safety_monitor ?? summary?.monitor;
+  const gate = data.safety?.state ?? summary?.state;
   const view = safetyView(gate, m);
   return (
     <Section title="Safety supervisor">
       <StatusChip
         variant="banner"
         label={view.label}
-        level={view.tone === "good" ? "normal" : view.tone === "bad" ? "critical" : "caution"}
+        level={
+          view.tone === "good"
+            ? "normal"
+            : view.tone === "bad"
+              ? "critical"
+              : gate === "none"
+                ? "not-configured"
+                : "caution"
+        }
       />
       <p>{view.detail}</p>
+      {query.isError && <p className="text-sm text-fg-secondary">Policy details unavailable · {query.error.message}</p>}
       <Facts
         rows={{
-          Monitor: m?.level,
-          IsSafe: yesNo(m?.is_safe),
-          "Reading age": ageText(m?.reading?.age_ms),
+          Monitor: m?.name,
+          Level: m?.level,
+          "Is safe": yesNo(m?.is_safe),
+          "Reading state": m?.reading?.state,
+          "Reading age": ageText(m?.reading?.age_ms ?? m?.age_ms),
           "Supervisor gate": gate,
           "Unsafe policy": summary?.on_unsafe,
           "Policy running": yesNo(summary?.policy_running),
-          "Resume blocks": data.resume_blocks?.length,
+          "Resume blocks": data.resume_blocks?.length ?? summary?.resume_blocks?.length,
         }}
       />
     </Section>

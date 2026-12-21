@@ -24,6 +24,7 @@
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { env } from "@/env";
 import { getHardwareTransport } from "@/lib/runtime";
+import { selectedRelayDaemonId } from "@/lib/relaySession";
 
 /** Event types the daemon sends on /ws/telemetry today (achernar-daemon main.rs, telemetry.rs). */
 export type DaemonStreamEventType = "TELEMETRY_UPDATE" | "VISION_UPDATE" | "EQUIPMENT_EVENT";
@@ -113,7 +114,7 @@ export function telemetrySocketUrl(options: TelemetrySocketUrlOptions): string |
 
 /** The URL for this page and build, or null when measurements are unreachable from here. */
 export function defaultTelemetrySocketUrl(): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || selectedRelayDaemonId()) return null;
   return telemetrySocketUrl({
     pageUrl: window.location.href,
     configuredUrl: env.daemonWsUrl,

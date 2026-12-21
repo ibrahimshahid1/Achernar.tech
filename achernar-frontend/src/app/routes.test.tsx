@@ -94,12 +94,14 @@ describe("routes (plan 5.2)", () => {
       ["/overview", "page:overview"],
       ["/equipment", "page:equipment"],
       ["/equipment/focuser", "page:equipment/:kind"],
-      ["/intelligence/cloud", "page:intelligence/*"],
-      ["/diagnostics/activity", "page:diagnostics/*"],
+      ["/intelligence", "page:intelligence"],
+      ["/intelligence/cloud", "page:intelligence/cloud"],
+      ["/diagnostics", "page:diagnostics"],
+      ["/diagnostics/activity", "page:diagnostics/activity"],
       ["/plan", "page:plan"],
       ["/library", "page:library"],
       ["/settings", "page:settings"],
-      ["/legacy", "page:legacy"],
+      ["/legacy", "page:*"],
       ["/somewhere/else", "page:*"],
     ];
     for (const [path, page] of cases) {

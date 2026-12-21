@@ -22,7 +22,7 @@ import type {
     Site,
     WeatherBlock,
 } from "../types/achernar";
-import { getHardwareTransport } from "../lib/runtime";
+import { relayActionEnabled, relayTransportConfigured, selectedRelayDaemonId } from "../lib/relaySession";
 
 /** A single manually-controllable camera option (from GET /camera/parameters). */
 export interface CamParam {
@@ -684,7 +684,7 @@ export function usesDjangoRelay(): boolean {
     // LAN as the rig: nominally the Django transport, but pointed straight at
     // the daemon. It used to be checked at one call site only, so most commands
     // ignored it. Deciding it here means every command honours it.
-    return getHardwareTransport() === "django" && !env.enableBrowserDirectDaemon;
+    return relayTransportConfigured();
 }
 
 async function send(
@@ -692,12 +692,20 @@ async function send(
     payload: Record<string, unknown> = {},
 ): Promise<RelayCommandResult> {
     if (usesDjangoRelay()) {
+        if (!relayActionEnabled(action)) {
+            throw new Error("View only: turn on Enable control for this session to send commands.");
+        }
+        const daemonId = selectedRelayDaemonId();
         // Wait for the result rather than treating a queued acknowledgement as
         // a failed operation while the device continues in the background.
         const waitSeconds = relayWaitSeconds(action, payload);
         return httpJson<RelayCommandResult>(`${env.cloudApiBase}/equipment/command/`, {
             method: "POST",
-            body: { action, payload, ...(waitSeconds === undefined ? {} : { wait_seconds: waitSeconds }) },
+            body: {
+                action, payload,
+                ...(daemonId ? { daemon_id: daemonId } : {}),
+                ...(waitSeconds === undefined ? {} : { wait_seconds: waitSeconds }),
+            },
         });
     }
 

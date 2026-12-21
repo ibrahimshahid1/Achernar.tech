@@ -224,13 +224,26 @@ def frame_preview_key(daemon_id):
 
 def active_daemon(daemon_id=None):
     qs = DaemonConnection.objects.all().order_by('-last_heartbeat', '-connected_at', '-created_at')
-    if daemon_id:
-        daemon = qs.filter(id=daemon_id).first()
+    if daemon_id is not None:
+        try:
+            identity = uuid.UUID(str(daemon_id))
+        except ValueError:
+            return None
+        daemon = qs.filter(id=identity).first()
         return daemon if daemon_is_live(daemon) else None
     for daemon in qs.filter(is_connected=True):
         if daemon_is_live(daemon):
             return daemon
     return None
+
+
+def selected_daemon_offline(daemon_id):
+    # An explicit rig must never fall through to the relay host's hardware.
+    message = 'The selected daemon is not connected to the relay.'
+    return Response(
+        {'status': 'offline', 'ok': False, 'error': message, 'detail': message, 'daemon_id': daemon_id},
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
 
 
 def snapshot_to_status(daemon, snapshot=None):
@@ -367,9 +380,12 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                       `connected` is derived from `last_seen`, never trusted
           none      — nothing reachable and nothing recorded
         """
-        daemon = active_daemon(request.query_params.get('daemon_id'))
+        daemon_id = request.query_params.get('daemon_id')
+        daemon = active_daemon(daemon_id)
         if daemon and daemon.is_connected:
             return Response({'source': 'relay', 'status': snapshot_to_status(daemon), 'cached': []})
+        if daemon_id is not None:
+            return selected_daemon_offline(daemon_id)
 
         # Local development fallback when Django and daemon share a host.
         daemon_status = fetch_daemon_status()
@@ -405,9 +421,12 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
         GET /api/equipment/daemon-status/
         Browser-facing relay to the local daemon status endpoint.
         """
-        daemon = active_daemon(request.query_params.get('daemon_id'))
+        daemon_id = request.query_params.get('daemon_id')
+        daemon = active_daemon(daemon_id)
         if daemon and daemon.is_connected:
             return Response(snapshot_to_status(daemon))
+        if daemon_id is not None:
+            return selected_daemon_offline(daemon_id)
 
         # Local development fallback when the reverse tunnel is not connected.
         daemon_status = fetch_daemon_status()
@@ -424,7 +443,8 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
         POST /api/equipment/camera/start-stream/
         Browser-facing command relay to the local daemon.
         """
-        daemon = active_daemon(request.data.get('daemon_id'))
+        daemon_id = request.data.get('daemon_id')
+        daemon = active_daemon(daemon_id)
         if daemon and daemon.is_connected:
             result = send_relay_command(daemon, 'camera.start_stream', request.data.get('payload', {}))
             body = result['body']
@@ -432,6 +452,8 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 return Response(body['payload'], status=result['status_code'])
             return Response(body, status=result['status_code'])
 
+        if daemon_id is not None:
+            return selected_daemon_offline(daemon_id)
         payload = request.data.get('payload', {})
         fmt = payload.get('format_index')
         path = f'camera/stream/start?format_index={fmt}' if fmt is not None else 'camera/stream/start'
@@ -443,13 +465,16 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
         POST /api/equipment/camera/snapshot/
         Requests the daemon's latest low-rate preview frame through the relay.
         """
-        daemon = active_daemon(request.data.get('daemon_id'))
+        daemon_id = request.data.get('daemon_id')
+        daemon = active_daemon(daemon_id)
         if daemon and daemon.is_connected:
             result = send_relay_command(daemon, 'camera.snapshot', request.data.get('payload', {}))
             body = result['body']
             if body.get('ok') and isinstance(body.get('payload'), dict):
                 return Response(body['payload'], status=result['status_code'])
             return Response(body, status=result['status_code'])
+        if daemon_id is not None:
+            return selected_daemon_offline(daemon_id)
         return self._local_post_fallback('camera/snapshot', {})
 
     @action(detail=False, methods=['post'], url_path='command')
@@ -464,7 +489,8 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 {'status': 'error', 'detail': 'action is required.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        daemon = active_daemon(request.data.get('daemon_id'))
+        daemon_id = request.data.get('daemon_id')
+        daemon = active_daemon(daemon_id)
         if daemon and daemon.is_connected:
             result = send_relay_command(
                 daemon,
@@ -473,6 +499,8 @@ class ConnectedEquipmentViewSet(viewsets.ModelViewSet):
                 requested_wait_seconds(request.data.get('wait_seconds')),
             )
             return Response(result['body'], status=result['status_code'])
+        if daemon_id is not None:
+            return selected_daemon_offline(daemon_id)
 
         registry = daemon_command_registry()
         if registry is None:

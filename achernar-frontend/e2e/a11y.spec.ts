@@ -7,7 +7,6 @@ import { analysisUnavailableFeed, installScenario, r50Scenario, streamFrames } f
  * WCAG 2.0, 2.1 and 2.2 A and AA rules in Graphite and Daylight. Night runs
  * every rule except colour contrast: it is an opt-in, non-conforming mode
  * (plan 3.4), held to AA at dimmer 100% by tokens.contrast.test.ts instead.
- * /legacy is excluded from every automated UI gate (plan 8.4 rule 7).
  */
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];

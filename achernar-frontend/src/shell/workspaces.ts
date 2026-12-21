@@ -48,8 +48,6 @@ export const NAV_GROUPS: readonly NavGroup[] = ["Operate", "Data", "System"];
 
 export const SETTINGS_ENTRY = { label: "Settings", path: "/settings", icon: Settings } as const;
 
-export const LEGACY_PATH = "/legacy";
-
 /** Where `/` goes when nothing was stored (plan 5.2). */
 export const DEFAULT_WORKSPACE = "/overview";
 
@@ -62,11 +60,13 @@ export function workspaceOf(pathname: string): WorkspaceDef | null {
   return WORKSPACES.find((w) => pathname === w.path || pathname.startsWith(`${w.path}/`)) ?? null;
 }
 
-/** Paths `/` may return to (plan 5.2): a workspace, never Settings, the legacy console or a 404. */
+/** Paths `/` may return to (plan 5.2): a workspace, never Settings or a 404. */
 export function isWorkspacePath(pathname: string): boolean {
   const ws = workspaceOf(pathname);
   if (!ws) return false;
   if (ws.id === "observe") return pathname === "/observe" || pathname === "/observe/focus";
+  if (ws.id === "intelligence") return pathname === "/intelligence" || pathname === "/intelligence/cloud";
+  if (ws.id === "diagnostics") return pathname === "/diagnostics" || pathname === "/diagnostics/activity";
   if (ws.id === "plan" || ws.id === "library" || ws.id === "overview") return pathname === ws.path;
   return true;
 }
@@ -102,7 +102,6 @@ export function workspaceTitle(pathname: string): WorkspaceTitle {
   if (pathname === "/observe/focus") return { title: "Observe", mode: "Focus" };
   if (pathname === "/observe") return { title: "Observe", mode: "Live" };
   if (pathname === "/settings") return { title: "Settings", mode: null };
-  if (pathname === LEGACY_PATH) return { title: "Legacy console", mode: null };
   if (pathname.startsWith("/equipment/")) {
     const kind = pathname.slice("/equipment/".length).split("/")[0];
     return { title: "Equipment", mode: equipmentKindLabel(kind) ?? kind };
