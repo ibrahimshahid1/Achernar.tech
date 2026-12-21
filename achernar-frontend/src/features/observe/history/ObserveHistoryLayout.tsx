@@ -1,11 +1,10 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { usePanelRef, type PanelSize } from "react-resizable-panels";
+import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { LAYOUT_KEY, type InspectorClass } from "../layout/observeLayout";
+import { LAYOUT_KEY, MIN_VIEWPORT, type InspectorClass } from "../layout/observeLayout";
+import { ObserveSplit } from "../layout/ObserveSplit";
 import { ObservePaneBoundary } from "../ObservePaneBoundary";
 import { useTrendState } from "./sessionHistory";
 
@@ -162,55 +161,32 @@ export function DesktopHistoryLayout({
   children: ReactNode;
 }) {
   const [saved] = useState(() => loadLayout(cls));
-  const sizePx = useRef(saved.size);
+  const [size, setSize] = useState(saved.size);
   const view = useHistoryView(mode, saved.expanded);
-  const ref = usePanelRef();
-  const spec = sizes[cls];
-  const resizeViewer = (size: PanelSize) => {
-    if (size.inPixels > 0 && size.inPixels < 320 && !ref.current?.isCollapsed()) view.setOpen(false);
+  const resize = (next: number, open: boolean) => {
+    setSize(next);
+    view.setOpen(open);
   };
-  const resizeHistory = (size: PanelSize) => {
-    if (size.inPixels === 0) return;
-    const expanded = size.inPixels > STRIP + 1;
-    if (expanded) sizePx.current = size.inPixels;
-    view.setOpen(expanded);
-  };
-
   useEffect(() => {
-    const panel = ref.current;
-    if (!panel) return;
-    if (view.open && panel.isCollapsed()) panel.expand();
-    if (!view.open && !panel.isCollapsed()) panel.collapse();
-    saveLayout(cls, { expanded: view.open, size: sizePx.current });
-  }, [cls, ref, view.open]);
+    saveLayout(cls, { expanded: view.open, size });
+  }, [cls, view.open, size]);
 
   return (
-    <ResizablePanelGroup
-      id={`observe-history-${cls}`}
-      orientation="vertical"
-      className="min-h-0 flex-1"
-      onLayoutChanged={(_layout, meta) => {
-        if (meta.isUserInteraction) saveLayout(cls, { expanded: !ref.current?.isCollapsed(), size: sizePx.current });
-      }}
+    <ObserveSplit
+      axis="height"
+      label="Resize history"
+      frameMin={MIN_VIEWPORT.height}
+      min={120}
+      max={sizes[cls].max}
+      collapsed={STRIP}
+      size={size}
+      open={view.open}
+      onChange={resize}
+      commit={resize}
+      secondary={(expanded) => <HistoryTabs view={{ ...view, open: expanded }} />}
     >
-      <ResizablePanel id="image" className="min-h-0" onResize={resizeViewer}>
-        {children}
-      </ResizablePanel>
-      <ResizableHandle aria-label="Resize history" />
-      <ResizablePanel
-        id="history"
-        panelRef={ref}
-        defaultSize={view.open ? saved.size : STRIP}
-        minSize={120}
-        maxSize={spec.max}
-        collapsedSize={STRIP}
-        collapsible
-        onResize={resizeHistory}
-        className="min-h-0"
-      >
-        <HistoryTabs view={view} />
-      </ResizablePanel>
-    </ResizablePanelGroup>
+      {children}
+    </ObserveSplit>
   );
 }
 

@@ -74,7 +74,7 @@ jobs:
       - name: Production build (web)
         run: pnpm -C achernar-frontend run build --manifest
 
-      - name: Check initial JavaScript and CSS budgets
+      - name: Check Overview, Observe and CSS bundle budgets
         run: pnpm -C achernar-frontend run check:bundle
 
       # GATING: component lab acceptance (redesign plan 9.1, M2). Builds the app

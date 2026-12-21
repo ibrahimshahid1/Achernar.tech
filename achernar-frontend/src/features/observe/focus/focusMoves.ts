@@ -1,6 +1,4 @@
 import { commandGate, type Capability, type CapabilityContext } from "@/lib/capabilities";
-import { runAction } from "@/lib/commands/runner";
-import { useCapabilityContext } from "@/lib/useCapabilityContext";
 import type { FocuserBlock } from "@/types/achernar";
 
 const OK: Capability = { ok: true };
@@ -39,13 +37,4 @@ export function moveCapability(ctx: CapabilityContext, kind: "relative" | "absol
     return unavailable("Move exceeds the focuser's maximum increment.");
   }
   return OK;
-}
-
-export function useFocusJog() {
-  const ctx = useCapabilityContext();
-  return (steps: number) => {
-    if (moveCapability(ctx, "relative", steps).ok) {
-      runAction("focuser.move_relative", { payload: { steps } });
-    }
-  };
 }

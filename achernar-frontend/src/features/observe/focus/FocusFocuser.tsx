@@ -1,20 +1,38 @@
 import { useState } from "react";
 import { CommandButton, PanelHeader, StatusChip } from "@/components/instrument";
 import { Input } from "@/components/ui/input";
+import { runAction } from "@/lib/commands/runner";
+import { FOCUS_RING } from "@/components/instrument/tones";
+import { usePrefs } from "@/lib/theme/prefs";
+import { cn } from "@/lib/utils";
+import { focusJogSteps } from "../keys";
 import { canAbort } from "@/lib/capabilities";
 import { formatNumber } from "@/lib/format";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
-import { moveCapability, trustedPosition } from "./useFocusJog";
+import { moveCapability, trustedPosition } from "./focusMoves";
 
 const STEPS = [-100, -10, 10, 100];
 
 export function FocusFocuser() {
   const ctx = useCapabilityContext();
   const focuser = ctx.status?.focuser;
+  const keyboardEnabled = usePrefs((s) => s.characterShortcuts) && !!focuser?.connected;
   const [target, setTarget] = useState("");
   const value = target.trim() === "" ? Number.NaN : Number(target);
   return (
-    <>
+    <section
+      aria-label="Focuser controls"
+      tabIndex={keyboardEnabled ? 0 : undefined}
+      aria-keyshortcuts={keyboardEnabled ? "J K Shift+J Shift+K" : undefined}
+      className={cn(FOCUS_RING, "focus-visible:-outline-offset-2")}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+        const steps = focusJogSteps(event, keyboardEnabled);
+        if (steps === null) return;
+        event.preventDefault();
+        if (moveCapability(ctx, "relative", steps).ok) runAction("focuser.move_relative", { payload: { steps } });
+      }}
+    >
       <PanelHeader title="Focuser" headingLevel={3} />
       <div className="grid gap-2 p-2">
         {!ctx.status ? (
@@ -83,6 +101,6 @@ export function FocusFocuser() {
           />
         )}
       </div>
-    </>
+    </section>
   );
 }

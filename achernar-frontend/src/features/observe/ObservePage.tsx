@@ -17,8 +17,6 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { usePanelRef, type PanelSize } from "react-resizable-panels";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useShellStore } from "@/lib/layout/shellStore";
 import { useWindowClass } from "@/lib/layout/useWindowClass";
@@ -26,18 +24,18 @@ import { usePrefs } from "@/lib/theme/prefs";
 import { acquireStatusPump } from "@/lib/telemetry/statusStore";
 import { cn } from "@/lib/utils";
 import { FocusLoupeHud } from "./focus/FocusLoupe";
-import { useFocusJog } from "./focus/useFocusJog";
-import { PAGE_KEYSHORTCUTS, focusJogSteps, pageKey } from "./keys";
+import { PAGE_KEYSHORTCUTS, pageKey } from "./keys";
 import {
   INSPECTOR_SPECS,
   inspectorClass,
   loadInspectorLayout,
   saveInspectorLayout,
   SHEET_MAX_PX,
-  viewportTooNarrow,
+  MIN_VIEWPORT,
   type InspectorClass,
 } from "./layout/observeLayout";
 import { DesktopHistoryLayout, MobileHistory } from "./history/ObserveHistoryLayout";
+import { ObserveSplit } from "./layout/ObserveSplit";
 import { stepPanel } from "./inspectorPanels";
 import { ObserveInspector } from "./ObserveInspector";
 import { useInspectorPanel } from "./useInspectorPanel";
@@ -99,7 +97,6 @@ function useAutoHide(active: boolean) {
 }
 
 export default function ObservePage({ mode }: ObservePageProps) {
-  const jogFocus = useFocusJog();
   const client = useQueryClient();
   useEffect(() => acquireStatusPump(client), [client]);
 
@@ -181,44 +178,22 @@ export default function ObservePage({ mode }: ObservePageProps) {
     setInspectorOpen(cls === "sheet" ? false : !loadInspectorLayout(cls).collapsed);
   }, [cls, setInspectorOpen]);
 
-  const inspectorRef = usePanelRef();
   const expanded = !sheet && inspectorOpen && !immersive;
-  const wantExpanded = useRef(expanded);
-  const lastSize = useRef<number | null>(layout?.sizePx ?? null);
+  const setInspectorSize = useCallback((sizePx: number, open: boolean) => {
+    setLayout({ sizePx, collapsed: !open });
+    setInspectorOpen(open);
+  }, [setInspectorOpen]);
 
-  useEffect(() => {
-    wantExpanded.current = expanded;
-    const handle = inspectorRef.current;
-    if (!handle) return;
-    if (expanded && handle.isCollapsed()) handle.expand();
-    if (!expanded && !handle.isCollapsed()) handle.collapse();
-  }, [expanded, inspectorRef]);
-
-  const persist = useCallback(
-    (collapsed: boolean) => {
-      if (cls === "sheet") return;
-      saveInspectorLayout(cls, { sizePx: lastSize.current ?? INSPECTOR_SPECS[cls].defaultPx, collapsed });
-    },
-    [cls],
-  );
-
-  const onInspectorResize = (size: PanelSize) => {
-    if (size.inPixels > 0) lastSize.current = size.inPixels;
-    if (immersive) return;
-    // A drag past the minimum collapses it; a drag out of the collapsed state opens it.
-    if (size.inPixels === 0 && wantExpanded.current) setInspectorOpen(false);
-    if (size.inPixels > 0 && !wantExpanded.current) setInspectorOpen(true);
-  };
-
-  const onViewerResize = (size: PanelSize) => {
-    if (wantExpanded.current && viewportTooNarrow(size.inPixels)) setInspectorOpen(false);
-  };
+  const commitInspector = useCallback((sizePx: number, open: boolean) => {
+    setInspectorSize(sizePx, open);
+    if (cls !== "sheet") saveInspectorLayout(cls, { sizePx, collapsed: !open });
+  }, [cls, setInspectorSize]);
 
   const toggleInspector = useCallback(() => {
     const next = !useObserveStore.getState().inspectorOpen;
-    setInspectorOpen(next);
-    if (!sheet) persist(!next);
-  }, [persist, setInspectorOpen, sheet]);
+    if (cls === "sheet" || immersive) setInspectorOpen(next);
+    else commitInspector(layout?.sizePx ?? INSPECTOR_SPECS[cls].defaultPx, next);
+  }, [cls, commitInspector, immersive, layout?.sizePx, setInspectorOpen]);
 
   // ── Page keys: I, [ and ] (plan 5.7) ─────────────────────────────────
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -226,12 +201,6 @@ export default function ObservePage({ mode }: ObservePageProps) {
     if (event.key === "Escape" && immersive && !windowClass.compactHeight && !event.defaultPrevented) {
       leaveFullscreen();
       setManualImmersive(false);
-      return;
-    }
-    const jog = mode === "focus" && !event.defaultPrevented ? focusJogSteps(event, characterShortcuts) : null;
-    if (jog !== null) {
-      event.preventDefault();
-      jogFocus(jog);
       return;
     }
     const key = pageKey(event, characterShortcuts);
@@ -280,7 +249,7 @@ export default function ObservePage({ mode }: ObservePageProps) {
       data-slot="observe-page"
       data-mode={mode}
       data-immersive={immersive || undefined}
-      aria-keyshortcuts={mode === "focus" ? PAGE_KEYSHORTCUTS + " J K Shift+J Shift+K" : PAGE_KEYSHORTCUTS}
+      aria-keyshortcuts={PAGE_KEYSHORTCUTS}
       onKeyDown={onKeyDown}
       onPointerMove={autoHide.poke}
       onPointerDown={autoHide.poke}
@@ -314,34 +283,25 @@ export default function ObservePage({ mode }: ObservePageProps) {
             </Sheet>
           </>
         ) : (
-          <ResizablePanelGroup
+          <ObserveSplit
             key={cls}
-            id={`observe-${cls}`}
-            orientation="horizontal"
-            onLayoutChanged={(_layout, meta) => {
-              if (meta.isUserInteraction) persist(!wantExpanded.current);
-            }}
-          >
-            <ResizablePanel id="viewer" onResize={onViewerResize} className="flex min-h-0 min-w-0 flex-col">
-              <DesktopHistoryLayout mode={mode} cls={cls}>{viewer}</DesktopHistoryLayout>
-            </ResizablePanel>
-            <ResizableHandle aria-label="Resize inspector" className={cn(immersive && "hidden")} />
-            <ResizablePanel
-              id="inspector"
-              panelRef={inspectorRef}
-              defaultSize={layout.collapsed ? 0 : layout.sizePx}
-              minSize={spec.minPx}
-              maxSize={spec.maxPx}
-              collapsible
-              collapsedSize={0}
-              onResize={onInspectorResize}
-              className="flex min-h-0 flex-col"
-            >
+            axis="width"
+            label="Resize inspector"
+            frameMin={MIN_VIEWPORT.width}
+            min={spec.minPx}
+            max={spec.maxPx}
+            size={layout.sizePx}
+            open={expanded}
+            onChange={setInspectorSize}
+            commit={commitInspector}
+            secondary={() => (
               <aside aria-label="Inspector" className="flex h-full min-h-0 flex-col border-l border-border">
                 {inspector}
               </aside>
-            </ResizablePanel>
-          </ResizablePanelGroup>
+            )}
+          >
+            <DesktopHistoryLayout mode={mode} cls={cls}>{viewer}</DesktopHistoryLayout>
+          </ObserveSplit>
         )}
       </div>
       {inline && (

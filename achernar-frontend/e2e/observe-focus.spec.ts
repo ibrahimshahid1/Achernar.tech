@@ -69,7 +69,7 @@ test("Sweep preflight gives range, supports pending abort, and displays the fini
   await expect(card.locator("[data-slot=focus-run-result]")).toContainText("2 samples");
 });
 
-test("Measured focus reports best HFR and the J/K hotkeys respect editable fields", async ({ page }) => {
+test("Measured focus reports best HFR and the J/K hotkeys stay inside the focuser pane", async ({ page }) => {
   const scenario = simulatorFocus();
   if (scenario.status === "fail") throw Error("expected a live scenario");
   scenario.status.camera = {
@@ -107,6 +107,8 @@ test("Measured focus reports best HFR and the J/K hotkeys respect editable field
   await input.press("j");
   expect(control.sent.some((x) => x.action === "focuser.move_relative")).toBe(false);
   await page.locator("[data-slot=image-viewport]").press("Shift+K");
+  expect(control.sent.some((x) => x.action === "focuser.move_relative")).toBe(false);
+  await focus.getByRole("region", { name: "Focuser controls" }).press("Shift+K");
   await expect
     .poll(() => control.sent.find((x) => x.action === "focuser.move_relative")?.payload)
     .toEqual({ steps: 100 });

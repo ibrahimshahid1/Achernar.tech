@@ -8,7 +8,7 @@ import { runAction } from "@/lib/commands/runner";
 import { formatClock, formatNumber } from "@/lib/format";
 import { useNow } from "@/lib/telemetry/statusStore";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
-import { trustedPosition } from "./useFocusJog";
+import { trustedPosition } from "./focusMoves";
 import { focusDaemonReachable, withFocusTimeout, useFocusRunStatus } from "./useFocusRunStatus";
 
 const RADIUS = 3;

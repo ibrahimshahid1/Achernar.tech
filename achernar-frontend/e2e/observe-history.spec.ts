@@ -85,3 +85,45 @@ test("S8 · Night FPS chart stays bright red under the Night dimmer", async ({ p
     .toBeGreaterThan(0);
   expect(channelMax(await page.screenshot())).toMatchObject({ g: 0, b: 0 });
 });
+
+test("Desktop splitters support pointer and keyboard resizing and persist by window class", async ({ page }) => {
+  await installScenario(page, r50Scenario());
+  await page.goto("/observe");
+  const inspector = page.getByRole("separator", { name: "Resize inspector" });
+  const history = page.getByRole("separator", { name: "Resize history" });
+  await expect(inspector).toHaveAttribute("aria-valuenow", "340");
+  await expect(history).toHaveAttribute("aria-valuenow", "220");
+  const start = await inspector.boundingBox();
+  if (!start) throw Error("Inspector separator is offscreen");
+  await page.mouse.move(start.x, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 30, start.y + start.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(inspector).toHaveAttribute("aria-valuenow", "370");
+  await history.press("ArrowUp");
+  await expect(history).toHaveAttribute("aria-valuenow", "236");
+  await inspector.press("Home");
+  await expect(inspector).toHaveAttribute("aria-valuenow", "0");
+  await page.reload();
+  await expect(inspector).toHaveAttribute("aria-valuenow", "0");
+  await expect(history).toHaveAttribute("aria-valuenow", "236");
+  await inspector.press("Enter");
+  await expect(inspector).toHaveAttribute("aria-valuenow", "370");
+});
+
+test("Overflow actions support arrow keys, Escape and focus return", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await installScenario(page, r50Scenario());
+  await streamFrames(page);
+  await page.goto("/observe");
+  const more = page.getByRole("button", { name: "More tools" });
+  await more.press("ArrowDown");
+  const menu = page.getByRole("menu", { name: "More tools" });
+  await expect(menu).toBeVisible();
+  await expect(menu.locator("button:not(:disabled)").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(menu.locator("button:not(:disabled)").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(more).toBeFocused();
+});
