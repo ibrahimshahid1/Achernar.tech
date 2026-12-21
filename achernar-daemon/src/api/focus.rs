@@ -182,7 +182,15 @@ async fn start_focus_run_owned(
     // writes, stream stop/restart, capture and disconnect must not interleave
     // with frames whose HFR labels are being collected. The abort endpoint is
     // intentionally out-of-band and signals through `focus_abort_requested`.
-    let _acquisition = state.acquisition.lock().await;
+    // Reject a concurrent start before clearing the Abort flag. Queued
+    // sweeps could start after the operator thought they had aborted motion.
+    let _acquisition = state.acquisition.try_lock().map_err(|_| {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "focus_busy",
+            "Wait for the current camera or autofocus operation before starting a sweep",
+        )
+    })?;
     state.focus_abort_requested.store(false, Ordering::SeqCst);
 
     // Both read the OLS camera (blocking FFI under the camera mutex): off
@@ -212,10 +220,6 @@ async fn start_focus_run_owned(
 /// POST /api/v1/focus/abort — abort current focus run
 pub async fn abort_focus_run(State(state): State<AppState>) -> Result<StatusCode, StatusCode> {
     state.focus_abort_requested.store(true, Ordering::SeqCst);
-    if let Ok(mut agent) = state.focus_agent.try_lock() {
-        agent.abort();
-    }
-
     // The focuser's audited abort (D19): its out-of-band halt plus a cancel
     // of the running move. The gate's abort epoch also stops the run's later
     // moves. No slot guard is held across the call.
@@ -980,12 +984,23 @@ async fn run_autofocus_session(
             Ok(response)
         }
         Err(err) => {
-            let outcome = if state.focus_abort_requested.load(Ordering::SeqCst) {
-                OpOutcome::Aborted { by: None }
+            if state.focus_abort_requested.load(Ordering::SeqCst) {
+                let aborted = state
+                    .focus_agent
+                    .lock()
+                    .await
+                    .mark_current_run_aborted(ctx.op.run_id);
+                if let Some(run) = aborted {
+                    persist_run_logged(&ctx, &run).await;
+                    ctx.op.finish(state, OpOutcome::Aborted { by: None });
+                    let mut response = response_from_run(&run);
+                    response.warnings = warnings;
+                    return Ok(response);
+                }
+                ctx.op.finish(state, OpOutcome::Aborted { by: None });
             } else {
-                failed_outcome(&err.to_string())
-            };
-            ctx.op.finish(state, outcome);
+                ctx.op.finish(state, failed_outcome(&err.to_string()));
+            }
             Err(focus_api_error(err))
         }
     }
@@ -1068,6 +1083,10 @@ async fn sweep_and_verify(
             // Preserve the partial sweep and every sample collected before the
             // failure. Simulator samples explain the failed run while remaining
             // explicitly excluded from scientific training datasets.
+            // Completion records a requested abort with the partial samples.
+            if state.focus_abort_requested.load(Ordering::SeqCst) {
+                return Err(err);
+            }
             let failed_run = agent.current_run().cloned();
             drop(agent);
             let run_id = match failed_run {
@@ -1106,6 +1125,9 @@ async fn sweep_and_verify(
     let final_move = match move_focuser_to_position(ctx, best_position).await {
         Ok(report) => report,
         Err(err) => {
+            if state.focus_abort_requested.load(Ordering::SeqCst) {
+                return Err(err);
+            }
             let failed_run = {
                 let mut agent = state.focus_agent.lock().await;
                 agent
@@ -1161,6 +1183,9 @@ async fn sweep_and_verify(
     if let Err(err) = persist_focus_action(&state.local_store, &action, Some(&record)).await {
         tracing::error!("Focused successfully but failed to persist focus action: {err}");
     }
+    if verification.aborted {
+        return Err(FocusError::RunFailed("Autofocus aborted".to_string()).into());
+    }
     let not_verified = if verification.verified {
         ctx.op.emit(
             state,
@@ -1189,9 +1214,6 @@ async fn sweep_and_verify(
         );
         Some(detail)
     };
-    if verification.aborted {
-        return Err(FocusError::RunFailed("Autofocus aborted".to_string()).into());
-    }
 
     // H5: only a verified, non-simulator run teaches the FDF, at the
     // verification frame's time and the hub's ambient temperature (H6).
@@ -4745,6 +4767,36 @@ mod tests {
         sim: Arc<Mutex<crate::hardware::focuser::SimFocuser>>,
     }
 
+    #[tokio::test]
+    async fn competing_autofocus_request_is_refused_before_resetting_abort() {
+        let focuser = crate::hardware::focuser::SimFocuser::new(1_000);
+        let fixture = fixture(focuser, false).await;
+        fixture
+            .state
+            .focus_abort_requested
+            .store(true, Ordering::SeqCst);
+        let _acquisition = fixture.state.acquisition.lock().await;
+        let result = tokio::time::timeout(
+            Duration::from_millis(250),
+            start_focus_run_owned(
+                fixture.state.clone(),
+                StartFocusRunRequest {
+                    method: None,
+                    filter_name: None,
+                    step_size: None,
+                    sweep_pattern: None,
+                    sweep_radius_points: None,
+                },
+            ),
+        )
+        .await
+        .expect("concurrent autofocus must return promptly")
+        .unwrap_err();
+        assert_eq!(result.status, StatusCode::CONFLICT);
+        assert_eq!(result.code, "focus_busy");
+        assert!(fixture.state.focus_abort_requested.load(Ordering::SeqCst));
+    }
+
     impl Drop for Fixture {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.directory).ok();
@@ -5647,6 +5699,52 @@ mod tests {
             let quality: Value = serde_json::from_str(&row.get::<String, _>(0)).unwrap();
             assert!(quality.get("autofocus_hfr_source").is_none(), "{quality}");
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn operator_abort_returns_and_persists_an_aborted_sweep() {
+        let fx = fixture(crate::hardware::focuser::SimFocuser::new(1_000), true).await;
+        let camera = Arc::new(ScriptedCamera::new(fx.sim.clone(), 1_050));
+        let (response, abort) = tokio::join!(
+            run_autofocus_session(
+                &fx.state,
+                fx.config.clone(),
+                None,
+                camera,
+                GuidingDuringAutofocus::Keep,
+            ),
+            async {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        if fx.state.equipment.busy_flags().current().autofocus
+                            && fx.state.focus_agent.try_lock().is_err()
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("focus sweep should start");
+                abort_focus_run(State(fx.state.clone())).await
+            }
+        );
+        assert_eq!(abort.unwrap(), StatusCode::OK);
+        let response = response.unwrap_or_else(|err| panic!("{}: {}", err.code, err.message));
+        assert_eq!(response.state, "Aborted");
+        let stored: String = sqlx::query_scalar("SELECT state FROM focus_runs WHERE id = ?")
+            .bind(&response.run_id)
+            .fetch_one(fx.state.local_store.pool())
+            .await
+            .unwrap();
+        assert_eq!(stored, "Aborted");
+        let status = get_focus_status(State(fx.state.clone())).await.unwrap().0;
+        assert_eq!(status.run_id, response.run_id);
+        assert_eq!(status.state, "Aborted");
+        let history = get_focus_history(State(fx.state.clone())).await.unwrap().0;
+        assert!(history
+            .iter()
+            .any(|run| run.run_id == response.run_id && run.state == "Aborted"));
     }
 
     /// H4: a run that converges but whose verification frame does not

@@ -476,38 +476,40 @@ impl FocusAgent {
         Ok(run)
     }
 
-    /// Abort the current focus run.
-    pub fn abort(&mut self) {
-        self.state = FocusRunState::Aborted;
-        if let Some(run) = self.current_run.as_mut() {
-            run.state = FocusRunState::Aborted;
-        }
-        tracing::warn!("Focus run aborted");
+    /// Mark the same run as aborted after its hardware steps have stopped.
+    pub fn mark_current_run_aborted(&mut self, run_id: uuid::Uuid) -> Option<FocusRunContext> {
+        self.finish_current_run(run_id, FocusRunState::Aborted)
     }
 
-    /// Downgrade a run after a post-fit hardware action fails. Curve fitting and
-    /// the final focuser move live on opposite sides of the API/agent boundary;
-    /// without this hook a failed move left status/history claiming Converged.
+    /// Downgrade a converged fit when its final move to best focus fails.
     pub fn mark_current_run_failed(&mut self, run_id: uuid::Uuid) -> Option<FocusRunContext> {
-        let mut failed = self
+        self.finish_current_run(run_id, FocusRunState::Failed)
+    }
+
+    fn finish_current_run(
+        &mut self,
+        run_id: uuid::Uuid,
+        state: FocusRunState,
+    ) -> Option<FocusRunContext> {
+        let mut run = self
             .current_run
             .as_ref()
             .filter(|run| run.run_id == run_id)?
             .clone();
-        self.transition(FocusRunState::Failed);
-        failed.state = FocusRunState::Failed;
-        self.current_run = Some(failed.clone());
+        self.transition(state);
+        run.state = state;
+        self.current_run = Some(run.clone());
         if let Some(history) = self
             .history
             .iter_mut()
             .rev()
             .find(|run| run.run_id == run_id)
         {
-            *history = failed.clone();
+            *history = run.clone();
         } else {
-            self.history.push(failed.clone());
+            self.history.push(run.clone());
         }
-        Some(failed)
+        Some(run)
     }
 
     fn transition(&mut self, new_state: FocusRunState) {
@@ -558,10 +560,7 @@ fn sweep_positions(config: &crate::config::FocusConfig, start_position: i32) -> 
 }
 
 /// The set of positions to sample, low to high. Independent of visit order.
-fn sweep_positions_ascending(
-    config: &crate::config::FocusConfig,
-    start_position: i32,
-) -> Vec<i32> {
+fn sweep_positions_ascending(config: &crate::config::FocusConfig, start_position: i32) -> Vec<i32> {
     let step = config
         .initial_step_size
         .saturating_abs()
@@ -573,8 +572,8 @@ fn sweep_positions_ascending(
     // Reserve the final return move up front so a valid sweep cannot exhaust the
     // run budget and leave the focuser at the last sampled position.
     let radius_points = i32::try_from(config.sweep_radius_points.max(1)).unwrap_or(i32::MAX);
-    let max_radius = (config.safety.max_total_travel_per_run.max(0) / 5)
-        .min(step.saturating_mul(radius_points));
+    let max_radius =
+        (config.safety.max_total_travel_per_run.max(0) / 5).min(step.saturating_mul(radius_points));
     let mut positions = (-radius_points..=radius_points)
         .map(|offset: i32| start_position.saturating_add(offset.saturating_mul(step)))
         .filter(|position| {
@@ -1093,7 +1092,10 @@ mod tests {
 
     #[test]
     fn sweep_pattern_parses_the_request_spellings() {
-        assert_eq!(SweepPattern::parse("reversal"), Some(SweepPattern::Reversal));
+        assert_eq!(
+            SweepPattern::parse("reversal"),
+            Some(SweepPattern::Reversal)
+        );
         assert_eq!(SweepPattern::parse("Reverse"), Some(SweepPattern::Reversal));
         assert_eq!(
             SweepPattern::parse(" MONOTONIC "),
