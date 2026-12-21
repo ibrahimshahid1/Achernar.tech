@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NumericInput } from "@/components/instrument/NumericInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -154,14 +155,15 @@ export default function CocCaptureContextForm({
         {draft.optics.kind !== "unknown" && (
           <label className="grid min-w-0 gap-1">
             Focal length (mm){" "}
-            <Input
-              type="number"
+            <NumericInput
+              label="Focal length (mm)"
               min="0"
               step="any"
               value={focalLength}
+              disabled={busy}
               placeholder="Unknown"
-              onChange={(event) => {
-                setFocalLength(event.target.value);
+              onValueChange={(value) => {
+                setFocalLength(value);
                 onEdit();
               }}
             />
@@ -170,14 +172,15 @@ export default function CocCaptureContextForm({
         {draft.optics.kind === "telescope" && (
           <label className="grid min-w-0 gap-1">
             Barlow magnification{" "}
-            <Input
-              type="number"
+            <NumericInput
+              label="Barlow magnification"
               min="0"
               step="any"
               value={barlow}
+              disabled={busy}
               placeholder="Unknown"
-              onChange={(event) => {
-                setBarlow(event.target.value);
+              onValueChange={(value) => {
+                setBarlow(value);
                 onEdit();
               }}
             />

@@ -14,7 +14,6 @@ export const OPEN_EQUIPMENT = "Open Equipment";
 /** Plan 6.1.4: the daemon answers 409 camera_stream_already_running. */
 export const FORMAT_LOCKED = "Stop live view to change format";
 export const STILL_ONLY_OPTION = "Still only: one shutter actuation per frame";
-export const COPY_UNAVAILABLE = "Copy unavailable here: select the text";
 export const CONTROLS_LOADING = "Reading camera controls…";
 export const NO_CONTROLS = "This camera reports no adjustable controls.";
 /** No driver id in status or the descriptor, so there is nothing to reconnect with. */

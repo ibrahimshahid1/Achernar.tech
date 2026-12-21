@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { PanelHeader } from "@/components/instrument";
+import { NumericInput } from "@/components/instrument/NumericInput";
 import { STRETCH_MODES } from "@/lib/preview/stretch";
 import { useObserveStore } from "../observeStore";
 import { useViewerHud } from "../viewer/hudStore";
@@ -18,6 +18,10 @@ interface AdjustProps {
 // Display integer percentages; allow a temporarily empty numeric edit.
 function Adjust({ label, min, max, value, onChange }: AdjustProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  const change = (text: string) => {
+    const n = text.trim() ? Number(text) : Number.NaN;
+    if (Number.isInteger(n) && n >= min && n <= max) onChange(n);
+  };
   return (
     <div className="grid grid-cols-[5rem_minmax(0,1fr)_4rem] items-center gap-2">
       <span>{label}</span>
@@ -30,17 +34,21 @@ function Adjust({ label, min, max, value, onChange }: AdjustProps) {
         value={value}
         onChange={(e) => onChange(e.target.valueAsNumber)}
       />
-      <Input
-        type="number"
-        aria-label={label}
+      <NumericInput
+        label={label}
         className="px-1 font-mono"
         min={min}
         max={max}
+        step={1}
         value={draft ?? value}
-        onChange={(e) => {
-          const n = e.target.valueAsNumber;
-          setDraft(e.target.value);
-          if (Number.isInteger(n) && n >= min && n <= max) onChange(n);
+        onValueChange={(text) => {
+          setDraft(text);
+          change(text);
+        }}
+        onKeypadApply={(text) => {
+          if (!text) return "Enter a whole number";
+          change(text);
+          setDraft(null);
         }}
         onBlur={() => setDraft(null)}
         onKeyDown={(e) => {

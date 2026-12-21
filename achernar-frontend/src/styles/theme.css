@@ -138,8 +138,6 @@
   [data-theme="night"] body { font-weight: 500; }
   [data-theme="night"] { caret-color: var(--ac-fg); accent-color: var(--ac-accent);
                          --text-micro: 12px; --text-micro--line-height: 16px; --text-xs: 12px; }
-  /* The red PNG cursors (default, pointer, text, crosshair, grab) land with Night hardening in M8. */
-  [data-theme="night"] .app-shell { -webkit-touch-callout: none; }
 }
 :root { --control-h: 28px; --row-h: 28px; --control-text: 13px; --hit-min: 24px; }
 [data-density="compact"] { --control-h: 24px; --row-h: 24px; }
@@ -148,8 +146,32 @@
 #night-guard { display: none; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
   mix-blend-mode: multiply; background: rgb(calc(255 * max(var(--night-level, 0.4), var(--critical-night-floor, 0))) 0 0); }
 [data-theme="night"] #night-guard { display: block; }
+html[data-theme="night"]::backdrop { background: var(--ac-bg); }
 /* shader and authored canvases map themselves; everything else gets the red-only luma filter */
 [data-theme="night"] :is(img, video, canvas):not([data-night]) { filter: url(#night-luma); }
+@supports not (filter: url(#night-luma)) {
+  [data-theme="night"] :is(img, video, canvas):not([data-night]) { filter: grayscale(1); }
+}
+
+/* Browser chrome and OS widgets are outside the compositor coverage. Give page controls red cursors explicitly. */
+html[data-theme="night"] {
+  --night-arrow: url("/night-cursors/default.png") 2 2, default;
+  cursor: var(--night-arrow);
+  -webkit-touch-callout: none;
+}
+html[data-theme="night"] :is(a[href], button, summary, label, [role="button"], [role="tab"], .cursor-pointer) {
+  cursor: url("/night-cursors/pointer.png") 12 3, pointer;
+}
+html[data-theme="night"] :is(input:not([readonly], [type="checkbox"], [type="radio"], [type="range"]), textarea:not([readonly]), [contenteditable="true"], .cursor-text) {
+  cursor: url("/night-cursors/text.png") 12 12, text;
+}
+html[data-theme="night"] .cursor-crosshair { cursor: url("/night-cursors/crosshair.png") 12 12, crosshair; }
+html[data-theme="night"] :is(.cursor-grab, .cursor-grabbing) { cursor: url("/night-cursors/grab.png") 12 11, grab; }
+html[data-theme="night"] :is(.cursor-col-resize, [data-slot="sidebar-rail"]) {
+  cursor: url("/night-cursors/resize-horizontal.png") 12 12, col-resize;
+}
+html[data-theme="night"] .cursor-row-resize { cursor: url("/night-cursors/resize-vertical.png") 12 12, row-resize; }
+html[data-theme="night"] :is(:disabled, [aria-disabled="true"], .cursor-default, .cursor-not-allowed) { cursor: var(--night-arrow); }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0s !important; transition-duration: 0s !important; } }
 [data-theme="night"] *, [data-theme="night"] ::before, [data-theme="night"] ::after { animation: none !important; transition-duration: 0s !important; }

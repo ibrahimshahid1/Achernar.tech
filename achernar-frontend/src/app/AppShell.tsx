@@ -91,17 +91,6 @@ function useSystemTheme() {
   }, [theme]);
 }
 
-/** Night suppresses the OS-drawn context menu (plan 3.4, leak closures). */
-function useNightContextMenu() {
-  useEffect(() => {
-    const onContextMenu = (event: MouseEvent) => {
-      if (usePrefs.getState().theme === "night") event.preventDefault();
-    };
-    document.addEventListener("contextmenu", onContextMenu);
-    return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, []);
-}
-
 /**
  * The shell's per-tick work, in a leaf so the 1 s clock re-renders nothing
  * else: the alert feed and the polite link announcements.
@@ -133,7 +122,6 @@ export default function AppShell() {
   useGlobalShortcuts();
   useLastWorkspace(location.pathname);
   useSystemTheme();
-  useNightContextMenu();
 
   // Going to another page closes the shell's sheets and dialogs (Observe's ?panel= changes do not).
   useEffect(() => {

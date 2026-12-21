@@ -11,7 +11,6 @@
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { COPY_UNAVAILABLE } from "./cameraTabModel";
 
 function clipboardAvailable(): boolean {
   try {
@@ -47,13 +46,14 @@ export function CopyValue({ label, value, short, className }: CopyValueProps) {
       <span className={cn("flex min-w-0 flex-col gap-0.5", className)}>
         <input
           readOnly
+          autoComplete="off"
           aria-label={label}
           aria-describedby={hintId}
           value={value}
           onFocus={(event) => event.currentTarget.select()}
           className="h-6 w-full min-w-0 rounded-sm border border-border bg-surface-2 px-1 font-mono text-xs text-fg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         />
-        <span id={hintId} className="text-xs text-fg-tertiary">{COPY_UNAVAILABLE}</span>
+        <span id={hintId} className="text-xs text-fg-tertiary">Copy unavailable here: select the text</span>
       </span>
     );
   }

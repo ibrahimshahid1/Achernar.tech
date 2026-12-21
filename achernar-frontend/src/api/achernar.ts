@@ -1071,7 +1071,7 @@ export const achernarApi = {
 
     /** Live frame socket. A WebSocket to the rig, not a command. */
     cameraStreamWsUrl(): string {
-        const url = new URL(env.daemonApiBase);
+        const url = new URL(env.daemonApiBase, typeof window === "undefined" ? undefined : window.location.href);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.pathname = `${url.pathname.replace(/\/$/, "")}/camera/stream`;
         url.search = "";

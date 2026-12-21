@@ -15,13 +15,15 @@ function isLoopback(hostname: string): boolean {
 export function cameraPreviewWsUrl(options: PreviewConnectionOptions): string | null {
     try {
         const page = new URL(options.pageUrl);
-        const daemon = new URL(options.daemonApiBase);
         let preview: URL;
         if (options.explicitWsUrl) {
             preview = new URL(options.explicitWsUrl);
         } else {
+            const daemon = new URL(options.daemonApiBase, page);
             // A remote browser's localhost is not the telescope's localhost.
-            if (!options.directDaemon && !(isLoopback(page.hostname) && isLoopback(daemon.hostname))) {
+            const sameOrigin = page.origin === daemon.origin;
+            const loopback = isLoopback(page.hostname) && isLoopback(daemon.hostname);
+            if (!options.directDaemon && !sameOrigin && !loopback) {
                 return null;
             }
             if (daemon.protocol !== "http:" && daemon.protocol !== "https:") return null;

@@ -32,6 +32,14 @@ describe("image-only camera transport", () => {
         expect(localOptions.directDaemon).toBe(false);
     });
 
+    it("selects the binary socket through a same-origin HTTPS proxy", () => {
+        expect(cameraPreviewWsUrl({
+            ...localOptions,
+            pageUrl: "https://rig.example/observe",
+            daemonApiBase: "/daemon/api/v1",
+        })).toBe("wss://rig.example/daemon/api/v1/camera/stream");
+    });
+
     it("preserves explicitly selected direct daemon mode on a LAN", () => {
         expect(cameraPreviewWsUrl({ ...localOptions, daemonApiBase: "http://rig.local:3030/api/v1", directDaemon: true }))
             .toBe("ws://rig.local:3030/api/v1/camera/stream");

@@ -28,19 +28,26 @@ export function LiveRegions() {
   const polite = useAnnouncer((s) => s.polite);
   const assertive = useAnnouncer((s) => s.assertive);
 
-  useEffect(() => useAlertStore.subscribe((next, prev) => {
-    const fresh = newAssertiveAlerts(prev, next, Date.now());
-    if (fresh.length > 0) announce(fresh.map((alert) => `${alert.title}. ${alert.evidence}`).join(" "), "assertive");
-    if (fresh.some((alert) => alert.severity === "critical")) {
-      if (usePrefs.getState().criticalVibration) navigator.vibrate?.(300);
-      void import("./alertTone").then(({ soundCriticalTone }) => soundCriticalTone());
-    }
-    if (next.entries !== prev.entries && usePrefs.getState().criticalNightFloor !== null) applyNightFloor();
-  }), []);
-
-  useEffect(() => usePrefs.subscribe((next, prev) => {
-    if (next.criticalNightFloor !== prev.criticalNightFloor || next.theme !== prev.theme) applyNightFloor();
-  }), []);
+  useEffect(() => {
+    applyNightFloor();
+    const unsubscribeAlerts = useAlertStore.subscribe((next, prev) => {
+      const fresh = newAssertiveAlerts(prev, next, Date.now());
+      if (fresh.length > 0) announce(fresh.map((alert) => `${alert.title}. ${alert.evidence}`).join(" "), "assertive");
+      if (fresh.some((alert) => alert.severity === "critical")) {
+        if (usePrefs.getState().criticalVibration) navigator.vibrate?.(300);
+        void import("./alertTone").then(({ soundCriticalTone }) => soundCriticalTone()).catch(() => undefined);
+      }
+      if (next.entries !== prev.entries && usePrefs.getState().criticalNightFloor !== null) applyNightFloor();
+    });
+    const unsubscribePrefs = usePrefs.subscribe((next, prev) => {
+      if (next.criticalNightFloor !== prev.criticalNightFloor || next.theme !== prev.theme) applyNightFloor();
+    });
+    return () => {
+      unsubscribeAlerts();
+      unsubscribePrefs();
+      document.documentElement.style.removeProperty("--critical-night-floor");
+    };
+  }, []);
 
   return (
     <div data-slot="live-regions" className="sr-only">

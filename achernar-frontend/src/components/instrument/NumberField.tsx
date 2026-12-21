@@ -10,17 +10,17 @@
  * request is never shown as applied; pass "Requested 45 s…" as `hint`.
  *
  * Step buttons appear on coarse pointers only, at the 44 px touch height,
- * and keep focus in the input. Night on touch passes inputMode="none" for the
- * in-page keypad (M8). Disabled always comes with a written reason.
+ * and keep focus in the input. On touch in Night the in-page keypad holds its
+ * own edit until Apply. Disabled always comes with a written reason.
  */
 
 import { useId, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { formatNumber, formatQuantity, NO_DATA, NO_DATA_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CLEAN, draftText, parseDraftValue, reduceDraft, type DraftEvent, type DraftState, type NumberConstraints } from "./numberFieldModel";
+import { NumericInput } from "./NumericInput";
 import { StatusGlyph } from "./StatusGlyph";
 import { FOCUS_RING } from "./tones";
 
@@ -104,8 +104,10 @@ export function NumberField(props: NumberFieldProps) {
 
   // Blur commits only when focus leaves the whole field, not when it moves to Apply or a step button.
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target)) return;
     const next = event.relatedTarget as Node | null;
     if (next && event.currentTarget.contains(next)) return;
+    if (next instanceof Element && next.closest('[data-slot="numeric-keypad"]')) return;
     if (commitOnBlur && draft.text !== null) dispatch({ type: "commit" });
   };
 
@@ -138,24 +140,29 @@ export function NumberField(props: NumberFieldProps) {
         >
           <Minus aria-hidden="true" />
         </Button>
-        <Input
+        <NumericInput
           id={inputId}
-          type="text"
-          role="spinbutton"
+          label={label}
+          nativeNumber={false}
           inputMode={inputMode}
-          autoComplete="off"
-          spellCheck={false}
           value={shown}
           placeholder={value === null ? NO_DATA : undefined}
           disabled={disabled}
-          aria-valuemin={min}
-          aria-valuemax={max}
+          min={min}
+          max={max}
+          integer={precision === 0}
           aria-valuenow={now !== null && Number.isFinite(now) ? now : undefined}
           aria-valuetext={valueText}
           aria-invalid={draft.error ? true : undefined}
           aria-describedby={describedBy}
           data-dirty={draft.text !== null || undefined}
-          onChange={(event) => dispatch({ type: "edit", text: event.target.value })}
+          onValueChange={(text) => dispatch({ type: "edit", text })}
+          onKeypadApply={(text) => {
+            const result = reduceDraft({ text, error: null }, { type: "commit" }, value, constraints);
+            if (result.state.error !== null) return result.state.error;
+            setDraft(result.state);
+            if (result.commit !== null) onCommit(result.commit);
+          }}
           onKeyDown={onKeyDown}
           className={cn(
             "h-(--control-h) w-24 rounded-sm border-border-strong bg-surface-2 px-2 text-right font-mono text-(length:--control-text) tabular-nums",

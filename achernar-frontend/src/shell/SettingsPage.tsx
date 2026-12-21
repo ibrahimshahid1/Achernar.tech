@@ -1,14 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pane } from "@/components/instrument";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { browserInstallStatus, installBrowserApp, subscribeBrowserInstall } from "@/lib/browserInstall";
 import { deploymentProfile } from "@/lib/deploymentProfile";
 import { env } from "@/env";
 import { relayInterlockApplies, relayTransportConfigured, useRelayControl } from "@/lib/relaySession";
 import { LAYOUT_KEY } from "@/features/observe/layout/observeLayout";
-import { NIGHT_LEVEL_MAX, NIGHT_LEVEL_MIN, NIGHT_LEVEL_STEP, usePrefs } from "@/lib/theme/prefs";
+import { NIGHT_LEVEL_MAX, NIGHT_LEVEL_MIN, NIGHT_LEVEL_STEP, usePrefs, useResolvedTheme } from "@/lib/theme/prefs";
 import { alertToneSupported, criticalToneArmed, muteCriticalTone, testCriticalTone } from "./alertTone";
 import RelayRigChoice from "./RelayRigChoice";
 import { useShellUi } from "./shellUi";
@@ -191,6 +192,42 @@ function ConnectionSettings() {
           <Switch id="settings-relay-control" checked={controlEnabled} onCheckedChange={(enabled) => useRelayControl.setState({ enabled })} />
         </Row>
       ) : null}
+      <BrowserInstallSetting />
     </Pane>
+  );
+}
+
+function BrowserInstallSetting() {
+  const status = useSyncExternalStore(subscribeBrowserInstall, browserInstallStatus);
+  const night = useResolvedTheme() === "night";
+  const [failed, setFailed] = useState(false);
+  if (status === "desktop") return null;
+  return (
+    <Row label="Install app">
+      {status === "installed" ? <p role="status">Achernar is installed.</p> : null}
+      {status === "insecure" ? (
+        <p className="text-sm text-fg-secondary">Open this rig over HTTPS to install Achernar on this device.</p>
+      ) : null}
+      {status === "browser-menu" ? (
+        <p className="text-sm text-fg-secondary">
+          Use Install this site as an app or Add to Home Screen in your browser menu when available.
+        </p>
+      ) : null}
+      {status === "prompt" && night ? (
+        <p className="text-sm text-fg-secondary">Switch out of Night to open the browser’s install prompt.</p>
+      ) : null}
+      {status === "prompt" && !night ? (
+        <Button type="button" variant="outline" onClick={() => {
+          setFailed(false);
+          void installBrowserApp().catch(() => setFailed(true));
+        }}>
+          Install Achernar
+        </Button>
+      ) : null}
+      {failed && status !== "installed" ? <p role="status" className="text-sm text-fg-secondary">The browser could not open the install prompt.</p> : null}
+      {status !== "installed" ? (
+        <p className="mt-1 text-xs text-fg-tertiary">For Night without browser bars, use fullscreen from the theme menu if available.</p>
+      ) : null}
+    </Row>
   );
 }

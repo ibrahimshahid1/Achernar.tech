@@ -1,9 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { usePrefs } from "@/lib/theme/prefs";
 import { NumberField } from "./NumberField";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  usePrefs.setState({ theme: "graphite" });
+  vi.unstubAllGlobals();
+});
+
+function coarsePointer() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+}
 
 function setup(props: Partial<Parameters<typeof NumberField>[0]> = {}) {
   const onCommit = vi.fn();
@@ -156,5 +169,58 @@ describe("NumberField draft and commit (plan 7.2)", () => {
   it("passes inputMode none for the Night keypad", () => {
     const { input } = setup({ inputMode: "none" });
     expect(input.getAttribute("inputmode")).toBe("none");
+  });
+});
+
+describe("Night keypad", () => {
+  it.each(["graphite", "daylight"] as const)("keeps a normal decimal field on coarse pointers in %s", (theme) => {
+    coarsePointer();
+    usePrefs.setState({ theme });
+    const { input } = setup();
+    expect(input.readOnly).toBe(false);
+    expect(input.inputMode).toBe("decimal");
+    fireEvent.click(input);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps physical keyboard editing on a fine pointer in Night", () => {
+    usePrefs.setState({ theme: "night" });
+    const { input, onCommit } = setup();
+    expect(input.readOnly).toBe(false);
+    fireEvent.change(input, { target: { value: "32" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledWith(32);
+  });
+
+  it("serves range errors in-page and commits only when Apply succeeds", async () => {
+    coarsePointer();
+    usePrefs.setState({ theme: "night" });
+    const { input, onCommit } = setup();
+    expect(input.readOnly).toBe(true);
+    expect(input.inputMode).toBe("none");
+    fireEvent.click(input);
+    const keypad = within(await screen.findByRole("dialog", { name: "Exposure" }));
+    for (const key of ["7", "0", "0", "Apply"]) fireEvent.click(keypad.getByRole("button", { name: key }));
+    expect(keypad.getByRole("alert").textContent).toBe("Maximum is 600.0\u202Fs");
+    expect(onCommit).not.toHaveBeenCalled();
+    for (const key of ["Clear", "1", "Decimal point", "5", "Apply"]) fireEvent.click(keypad.getByRole("button", { name: key }));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(1.5);
+    expect(screen.queryByRole("dialog", { name: "Exposure" })).toBeNull();
+    expect(input.value).toBe("30.0");
+  });
+
+  it("starts with any prior field draft and cancelling only drops the keypad draft", async () => {
+    coarsePointer();
+    usePrefs.setState({ theme: "night" });
+    const { input, onCommit } = setup({ commitOnBlur: false });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const keypad = within(await screen.findByRole("dialog", { name: "Exposure" }));
+    expect(keypad.getByRole("status").textContent).toBe("31.0");
+    fireEvent.click(keypad.getByRole("button", { name: "3" }));
+    fireEvent.click(keypad.getByRole("button", { name: "Cancel" }));
+    expect(input.value).toBe("31.0");
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

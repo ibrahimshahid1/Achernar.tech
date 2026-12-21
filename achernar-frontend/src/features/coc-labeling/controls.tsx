@@ -3,6 +3,7 @@
  * primitives: keep their props narrow so each can be swapped one-for-one.
  */
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import { useResolvedTheme } from "@/lib/theme/prefs";
 
 const BUTTON = "inline-flex h-[var(--control-h)] shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 "
   + "text-base whitespace-nowrap select-none disabled:cursor-not-allowed disabled:border-border "
@@ -46,12 +47,13 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
 const FIELD = "rounded-sm border border-border-strong bg-background px-2 text-base text-fg placeholder:text-fg-tertiary "
   + "disabled:border-border disabled:text-fg-disabled";
 
-export function TextInput({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={`h-[var(--control-h)] ${FIELD} ${className}`} {...props} />;
+export function TextInput({ className = "", autoComplete = "off", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const night = useResolvedTheme() === "night";
+  return <input autoComplete={night ? "off" : autoComplete} className={`h-[var(--control-h)] ${FIELD} ${className}`} {...props} />;
 }
 
 export function TextArea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={`min-h-16 py-1 ${FIELD} ${className}`} {...props} />;
+  return <textarea autoComplete="off" className={`min-h-16 py-1 ${FIELD} ${className}`} {...props} />;
 }
 
 /** Verbatim error text from the review API or local_data. */

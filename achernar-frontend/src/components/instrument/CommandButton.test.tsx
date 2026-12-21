@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REASONS } from "@/lib/capabilities";
 import { commandStore, type CommandRecord } from "@/lib/commands/lifecycle";
@@ -96,24 +96,25 @@ describe("CommandButton", () => {
     expect(document.querySelector('[data-slot="command-status"]')).toBeNull();
   });
 
-  it("asks before sending again after an Indeterminate outcome, with no default button", () => {
+  it("asks before sending again after an Indeterminate outcome, with no default button", async () => {
+    vi.useRealTimers();
     const custom = vi.fn((confirmed: boolean): RunHandle => (confirmed
       ? begin("camera.capture", "camera", true)
       : { ok: false, reason: "confirm-after-indeterminate", blockingId: "cmd-x" }));
     render(<CommandButton action="camera.capture" label="Capture" run={custom} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Capture" }));
-    const dialog = screen.getByRole("alertdialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("Send “Capture” again?");
     expect(dialog.textContent).toContain("Sending it again may repeat it.");
-    expect(document.activeElement).toBe(dialog);
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
 
     fireEvent.click(screen.getByRole("button", { name: "Do not send" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(custom).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Capture" }));
-    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send again" }));
     expect(custom).toHaveBeenLastCalledWith(true);
     expect(commandStore.getState().order).toHaveLength(1);
   });

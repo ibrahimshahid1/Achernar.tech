@@ -3,12 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0D0E11" />
     <title>Achernar</title>
     <!-- No-flash bootstrap (redesign plan 3.13): paint the theme background and
          restore theme, density and the Night dimmer before any CSS loads. -->
-    <style>html{background:#0D0E11}html[data-theme=night]{background:#000}html[data-theme=daylight]{background:#EEF0F3}</style>
+    <style>
+      html{background:#0D0E11;--platform-message-color:#E4E6E9}
+      html[data-theme=night]{background:#000;color-scheme:dark;--platform-message-color:#F70000}
+      html[data-theme=daylight]{background:#EEF0F3;--platform-message-color:#161B22}
+    </style>
     <script id="theme-bootstrap">
       (function () {
         var d = document.documentElement, t = "graphite", lvl = 0.4, den = "regular";
@@ -51,7 +57,7 @@
         var root = document.getElementById("root");
         if (!root) return;
         root.innerHTML =
-          '<main style="max-width:36rem;margin:15vh auto;padding:0 16px;font:400 16px/1.5 system-ui,sans-serif;color:#E4E6E9">' +
+          '<main style="max-width:36rem;margin:15vh auto;padding:0 16px;font:400 16px/1.5 system-ui,sans-serif;color:var(--platform-message-color)">' +
           '<h1 style="font-size:20px;font-weight:600;margin:0 0 12px">Achernar needs a newer browser engine</h1>' +
           '<p style="margin:0 0 8px">This browser cannot run the Achernar interface. Supported engines: Safari or iOS 16.4 or later, Chrome or Edge 111 or later, Firefox 128 or later.</p>' +
           '<p style="margin:0">In the desktop app, update the operating system: macOS 13.3 or later, or Windows 10 or later with a current WebView2.</p>' +

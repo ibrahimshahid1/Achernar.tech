@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CommandButton, PanelHeader, StatusChip } from "@/components/instrument";
-import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/instrument/NumericInput";
 import { runAction } from "@/lib/commands/runner";
 import { FOCUS_RING } from "@/components/instrument/tones";
 import { usePrefs } from "@/lib/theme/prefs";
@@ -73,13 +73,13 @@ export function FocusFocuser() {
               <>
                 <label className="grid gap-1 text-sm">
                   Absolute position (steps)
-                  <Input
-                    type="number"
+                  <NumericInput
+                    label="Absolute position (steps)"
                     min={0}
                     max={focuser.max_range ?? undefined}
                     step={1}
                     value={target}
-                    onChange={(event) => setTarget(event.target.value)}
+                    onValueChange={setTarget}
                   />
                 </label>
                 <CommandButton

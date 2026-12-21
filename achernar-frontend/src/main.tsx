@@ -10,6 +10,8 @@ import "./styles/index.css";
 import App from "./App";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { StatusPump } from "./shell/StatusPump";
+import { observeBrowserInstall } from "./lib/browserInstall";
+import { installNightContextMenu } from "./lib/theme/nightContextMenu";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +26,12 @@ const queryClient = new QueryClient({
 // index.html shows a splash and sets data-engine="unsupported" on engines
 // below the Tailwind v4 floor (redesign plan 8.7); the app must not mount over it.
 if (document.documentElement.dataset.engine !== "unsupported") {
+  const stopContextMenuGuard = installNightContextMenu();
+  const stopBrowserInstall = observeBrowserInstall();
+  import.meta.hot?.dispose(() => {
+    stopContextMenuGuard();
+    stopBrowserInstall?.();
+  });
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>

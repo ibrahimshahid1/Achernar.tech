@@ -176,7 +176,7 @@ export interface ScenarioControl {
  * every daemon and relay URL at http://127.0.0.1:9, so nothing reaches
  * real hardware either way.
  */
-export async function installScenario(page: Page, scenario: Scenario): Promise<ScenarioControl> {
+export async function installScenario(page: Page, scenario: Scenario, apiOrigin = "http://127.0.0.1:9"): Promise<ScenarioControl> {
   let current = scenario;
   const sent: ScenarioControl["sent"] = [];
   const specs = () => ((current.replies.commands as Reply | undefined)?.body ?? []) as CommandSpec[];
@@ -194,7 +194,7 @@ export async function installScenario(page: Page, scenario: Scenario): Promise<S
   };
 
   // The daemon's own API.
-  await page.route("http://127.0.0.1:9/api/v1/**", async (route) => {
+  await page.route(`${apiOrigin}/api/v1/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api\/v1\//, "");
     const method = route.request().method();
@@ -207,7 +207,7 @@ export async function installScenario(page: Page, scenario: Scenario): Promise<S
   });
 
   // The Django relay.
-  await page.route("http://127.0.0.1:9/api/equipment/command/", async (route) => {
+  await page.route(`${apiOrigin}/api/equipment/command/`, async (route) => {
     const body = (route.request().postDataJSON() ?? {}) as { action?: string; payload?: unknown };
     const reply = await answer(body.action ?? "", body.payload ?? null);
     if (reply === "fail") return route.abort("connectionrefused");

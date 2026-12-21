@@ -63,7 +63,7 @@ import {
   readbackLine,
   shortConnectionId,
 } from "./cameraTabModel";
-import { CopyValue } from "./CopyValue";
+import { CopyValue } from "@/components/instrument/CopyValue";
 import { RECONNECT_ACTIONS, reconnectCamera } from "./reconnect";
 import { useCameraControls, type CameraControls } from "./useCameraControls";
 import { useInFlightCommand, useLatestCommand } from "./useLatestCommand";

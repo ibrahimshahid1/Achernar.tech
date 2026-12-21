@@ -16,7 +16,8 @@
         "width": 1180,
         "height": 760,
         "minWidth": 760,
-        "minHeight": 580
+        "minHeight": 580,
+        "backgroundColor": "#000000"
       }
     ],
     "security": {
@@ -35,6 +36,11 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.3"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
     }
   }
 }

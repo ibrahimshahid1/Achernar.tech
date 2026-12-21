@@ -11,12 +11,12 @@ import {
   ShieldCheck,
   Plus,
   ArrowLeft,
-  Copy,
   Plug,
 } from "lucide-react";
 import type { DiscoverableEquipment as Kind } from "@/api/achernar";
 import { Button } from "@/components/ui/button";
 import { CommandButton, CommandStatusChip, latestRecord, StatusChip, CapabilityGate } from "@/components/instrument";
+import { CopyValue } from "@/components/instrument/CopyValue";
 import { useCameraDescriptor } from "@/lib/camera/cameraSession";
 import { canScanDevices, linkReason, canAbortExposure } from "@/lib/capabilities";
 import { useCapabilityContext } from "@/lib/useCapabilityContext";
@@ -243,7 +243,6 @@ function Detail({ device: d, add }: DeviceProps) {
   const data = ctx.status;
   const client = useQueryClient(),
     navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
   const now = useStatusStore((s) => s.now);
   const abort = d.present ? aborts[kind] : undefined;
   const recent = useCommandStore((s) => latestRecord(s, ["equipment.connect", "equipment.disconnect"], kind, 0));
@@ -275,24 +274,7 @@ function Detail({ device: d, add }: DeviceProps) {
       {data ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-secondary">
           {driver} {kind === "camera" && data.camera?.device_index != null && " · index " + data.camera.device_index}
-          {id && (
-            <>
-              <span className="font-mono">· {id.slice(0, 12)}</span>
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() =>
-                  void navigator.clipboard
-                    ?.writeText(id)
-                    .then(() => setCopied(true))
-                    .catch(() => setCopied(false))
-                }
-              >
-                <Copy />
-                {copied ? "Copied" : "Copy ID"}
-              </Button>
-            </>
-          )}
+          {id && <CopyValue label="Connection ID" value={id} short={id.slice(0, 12)} />}
         </div>
       ) : (
         <p>Hardware state unknown · {linkReason(ctx)}</p>

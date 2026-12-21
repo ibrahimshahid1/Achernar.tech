@@ -1,7 +1,8 @@
 /** Region first, then labels; tool and brush size; outside-region check. */
 import type { Dispatch } from "react";
 import { Brush, Hand, Lasso, Pentagon } from "lucide-react";
-import { Button, Key, SectionTitle, TextInput, ToggleButton } from "./controls";
+import { NumericInput } from "@/components/instrument/NumericInput";
+import { Button, Key, SectionTitle, ToggleButton } from "./controls";
 import type { LayerStats } from "./layers";
 import { Status } from "./StatusGlyph";
 import {
@@ -101,20 +102,24 @@ export function ToolPanel({ tools, dispatch, stats, totalPixels, readOnly, block
             );
           })}
         </div>
-        <label className="flex flex-col gap-1 text-sm text-fg-secondary">
+        <div className="flex flex-col gap-1 text-sm text-fg-secondary">
           <span className="flex items-center justify-between">
             <span>Brush diameter <Key>[ ]</Key></span>
             <span className="flex items-center gap-1">
-              <TextInput type="number" min={BRUSH_MIN} max={BRUSH_MAX} value={tools.brushSize} aria-label="Brush diameter in pixels"
-                onChange={(e) => dispatch({ type: "brushSize", size: Number(e.target.value) })}
-                className="h-6 w-16 text-right font-mono text-sm" />
+              <NumericInput label="Brush diameter in pixels" min={BRUSH_MIN} max={BRUSH_MAX} step={1} value={tools.brushSize}
+                onValueChange={(value) => dispatch({ type: "brushSize", size: Number(value) })}
+                onKeypadApply={(value) => {
+                  if (!value) return "Enter a whole number";
+                  dispatch({ type: "brushSize", size: Number(value) });
+                }}
+                className="h-6 w-16 rounded-sm bg-background text-right font-mono text-sm pointer-coarse:h-(--control-h)" />
               <span>px</span>
             </span>
           </span>
           <input type="range" min={0} max={100} value={brushToSlider(tools.brushSize)} aria-label="Brush diameter"
             onChange={(e) => dispatch({ type: "brushSize", size: sliderToBrush(Number(e.target.value)) })}
             className="w-full accent-primary" />
-        </label>
+        </div>
         {tools.tool === "polygon" && (
           <div className="flex flex-col gap-1 text-sm text-fg-secondary">
             <p>Click to add corners. Click the first corner, double-click or press Enter to fill. Esc cancels; Backspace removes the last corner.</p>

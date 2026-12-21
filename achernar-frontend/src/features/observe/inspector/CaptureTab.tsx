@@ -56,7 +56,7 @@ import {
   clockTime,
 } from "./captureModel";
 import { PlateSolve } from "./PlateSolve";
-import { CopyValue } from "./CopyValue";
+import { CopyValue } from "@/components/instrument/CopyValue";
 import { useInFlightCommand } from "./useLatestCommand";
 
 export function CaptureTab({ showCapture = true }: { showCapture?: boolean }) {

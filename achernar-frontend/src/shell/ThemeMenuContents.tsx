@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { usePrefs } from "@/lib/theme/prefs";
+import { DocumentFullscreen } from "./DocumentFullscreen";
 import { DensityChoice, DimmerSlider, ThemeChoice } from "./ThemeControls";
 
 export default function ThemeMenuContents() {
@@ -29,6 +30,7 @@ export default function ThemeMenuContents() {
         <DensityChoice />
         <p className="text-xs text-fg-tertiary">Touch screens always get 44 px controls.</p>
       </section>
+      <DocumentFullscreen />
       <PopoverPrimitive.Close asChild>
         <Link to="/settings" className="self-start text-sm text-link underline underline-offset-2">
           All settings

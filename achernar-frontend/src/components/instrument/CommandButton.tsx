@@ -20,17 +20,7 @@
  * captureCameraBundle). `getOptions` adds runner options at click time.
  */
 
-import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { REASONS, type Capability } from "@/lib/capabilities";
 import { describe, useCommandStore, type CommandRecord } from "@/lib/commands/lifecycle";
@@ -40,7 +30,8 @@ import { cn } from "@/lib/utils";
 import { CapabilityGate } from "./CapabilityGate";
 import { CommandStatusChip } from "./CommandStatusChip";
 import { inFlightRecord, latestRecord } from "./commandRecordModel";
-import { FOCUS_RING } from "./tones";
+
+const CommandConfirmation = lazy(() => import("./CommandConfirmation"));
 
 export type CommandRunOptions = Omit<RunOptions, "payload" | "confirmed">;
 
@@ -132,22 +123,18 @@ export function CommandButton(props: CommandButtonProps) {
       </div>
       {notice ? <p className="text-xs text-fg-tertiary">{notice}</p> : null}
       {showStatus && record ? <CommandStatusChip record={record} actionLabel={def?.label} /> : null}
-      {props.confirmation && (
-        <AlertDialog open={review} onOpenChange={setReview}>
-          <AlertDialogContent tabIndex={-1} onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
-          }}>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{label}?</AlertDialogTitle>
-              <AlertDialogDescription>{props.confirmation}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={!availability.ok} onClick={() => fire(false)}>{label}</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+      {review && props.confirmation && (
+        <Suspense fallback={null}>
+          <CommandConfirmation
+            title={`${label}?`}
+            description={props.confirmation}
+            confirmLabel={label}
+            cancelLabel="Cancel"
+            disabled={!availability.ok}
+            onConfirm={() => fire(false)}
+            onCancel={() => setReview(false)}
+          />
+        </Suspense>
       )}
       <ConfirmResendDialog
         open={confirmId !== null}
@@ -181,32 +168,18 @@ export interface ConfirmResendDialogProps {
  * the consequence; focus lands on the dialog itself, not on either button.
  */
 export function ConfirmResendDialog({ open, label, blocking, actionLabel, onConfirm, onCancel }: ConfirmResendDialogProps) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const descriptionId = useId();
+  if (!open) return null;
   const outcome = blocking ? describe(blocking, { actionLabel }).label : null;
   return (
-    <AlertDialog open={open} onOpenChange={(next) => (next ? undefined : onCancel())}>
-      <AlertDialogContent
-        ref={contentRef}
-        tabIndex={-1}
-        aria-describedby={descriptionId}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          contentRef.current?.focus();
-        }}
-        className={FOCUS_RING}
-      >
-        <AlertDialogHeader>
-          <AlertDialogTitle>{`Send “${label}” again?`}</AlertDialogTitle>
-          <AlertDialogDescription id={descriptionId}>
-            {`The last identical request may have run on the hardware${outcome ? ` (${outcome})` : ""}. Sending it again may repeat it.`}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Do not send</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Send again</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <Suspense fallback={null}>
+      <CommandConfirmation
+        title={`Send “${label}” again?`}
+        description={`The last identical request may have run on the hardware${outcome ? ` (${outcome})` : ""}. Sending it again may repeat it.`}
+        confirmLabel="Send again"
+        cancelLabel="Do not send"
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
+    </Suspense>
   );
 }
