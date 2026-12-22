@@ -1,0 +1,16 @@
+/* A neutral surround and a thin light border for visual assessment (plan 3.5). */
+[data-slot="library-assessment"][data-assessment="true"] {
+  background-color: rgb(117 117 117);
+}
+
+[data-slot="library-assessment"][data-assessment="true"] img {
+  border: 1px solid rgb(255 255 255);
+}
+
+[data-theme="night"] [data-slot="library-assessment"][data-assessment="true"] {
+  background-color: var(--ac-viewport);
+}
+
+[data-theme="night"] [data-slot="library-assessment"][data-assessment="true"] img {
+  border-color: var(--ac-border-strong);
+}

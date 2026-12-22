@@ -8,6 +8,7 @@ import { browserInstallStatus, installBrowserApp, subscribeBrowserInstall } from
 import { deploymentProfile } from "@/lib/deploymentProfile";
 import { env } from "@/env";
 import { relayInterlockApplies, relayTransportConfigured, useRelayControl } from "@/lib/relaySession";
+import { SiteSettings } from "@/features/plan/SiteSettings";
 import { LAYOUT_KEY } from "@/features/observe/layout/observeLayout";
 import { NIGHT_LEVEL_MAX, NIGHT_LEVEL_MIN, NIGHT_LEVEL_STEP, usePrefs, useResolvedTheme } from "@/lib/theme/prefs";
 import { alertToneSupported, criticalToneArmed, muteCriticalTone, testCriticalTone } from "./alertTone";
@@ -122,6 +123,7 @@ export function SettingsPage() {
           <Switch id="settings-raw" checked={raw} onCheckedChange={(enabled) => usePrefs.getState().set({ rawInspectors: enabled })} />
         </Row>
       </Pane>
+      <SiteSettings />
     </PageScroll>
   );
 }

@@ -6,6 +6,7 @@ pub mod filter_wheel;
 pub mod focus;
 pub mod focuser;
 pub mod guider;
+pub(crate) mod library;
 pub mod mount;
 pub mod plate_solve;
 pub mod safety;

@@ -8,7 +8,7 @@
  *   /overview                Session, rig, measurements, alerts and activity
  *   /intelligence[/cloud]  Automation, models and cloud validation
  *   /diagnostics[/activity] Link, daemon and activity
- *   /plan, /library        Planned notices
+ *   /plan, /library        Offline Tonight and the daemon's capture library
  *   /settings              Settings
  *   /dashboard             → /overview
  *   /run                   → /observe (RUN_REDIRECT_TARGET)
@@ -21,8 +21,7 @@
  */
 
 import { Navigate, type RouteObject } from "react-router-dom";
-import { DiagnosticsPage, EquipmentDevice, HomeRedirect, IntelligencePage, ObservePage, OverviewPage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
-import { LibraryPlanned, PlanPlanned } from "@/shell/WorkspacePanes";
+import { DiagnosticsPage, EquipmentDevice, HomeRedirect, IntelligencePage, LibraryPage, ObservePage, OverviewPage, PlanPage, SettingsPage, WorkspaceRoute } from "@/shell/RouteElements";
 import AppShell from "./AppShell";
 import NotFound from "./NotFound";
 
@@ -55,8 +54,8 @@ export const SHELL_ROUTES: RouteObject[] = [
       { path: "intelligence/cloud", element: <WorkspaceRoute key="intelligence" name="Intelligence"><IntelligencePage /></WorkspaceRoute> },
       { path: "diagnostics", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><DiagnosticsPage /></WorkspaceRoute> },
       { path: "diagnostics/activity", element: <WorkspaceRoute key="diagnostics" name="Diagnostics"><DiagnosticsPage /></WorkspaceRoute> },
-      { path: "plan", element: <WorkspaceRoute key="plan" name="Plan"><PlanPlanned /></WorkspaceRoute> },
-      { path: "library", element: <WorkspaceRoute key="library" name="Library"><LibraryPlanned /></WorkspaceRoute> },
+      { path: "plan", element: <WorkspaceRoute key="plan" name="Plan"><PlanPage /></WorkspaceRoute> },
+      { path: "library", element: <WorkspaceRoute key="library" name="Library"><LibraryPage /></WorkspaceRoute> },
       { path: "settings", element: <WorkspaceRoute key="settings" name="Settings"><SettingsPage /></WorkspaceRoute> },
       { path: "dashboard", element: <Navigate to={DASHBOARD_REDIRECT_TARGET} replace /> },
       { path: "run", element: <Navigate to={RUN_REDIRECT_TARGET} replace /> },

@@ -34,8 +34,8 @@ export interface WorkspaceDef {
 export const WORKSPACES: readonly WorkspaceDef[] = [
   { id: "overview", label: "Overview", railLabel: "Over\u00ADview", path: "/overview", icon: Gauge, group: "Operate", planned: false, chord: "H" },
   { id: "observe", label: "Observe", railLabel: "Observe", path: "/observe", icon: Aperture, group: "Operate", planned: false, chord: "O" },
-  { id: "plan", label: "Plan", railLabel: "Plan", path: "/plan", icon: CalendarClock, group: "Operate", planned: true, chord: "P" },
-  { id: "library", label: "Library", railLabel: "Library", path: "/library", icon: Library, group: "Data", planned: true, chord: "L" },
+  { id: "plan", label: "Plan", railLabel: "Plan", path: "/plan", icon: CalendarClock, group: "Operate", planned: false, chord: "P" },
+  { id: "library", label: "Library", railLabel: "Library", path: "/library", icon: Library, group: "Data", planned: false, chord: "L" },
   { id: "equipment", label: "Equipment", railLabel: "Equip\u00ADment", path: "/equipment", icon: Plug, group: "System", planned: false, chord: "E" },
   {
     id: "intelligence", label: "Intelligence", railLabel: "Intelli\u00ADgence", path: "/intelligence", icon: Cpu, group: "System", planned: false, chord: "I",

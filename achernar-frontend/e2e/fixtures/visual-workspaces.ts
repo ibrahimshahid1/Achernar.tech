@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { SamplesResponse } from "../../src/features/coc-labeling/api";
 import { UNKNOWN } from "../../src/features/coc-labeling/layers";
 import { encodeGrayPng } from "../../src/features/coc-labeling/png";
@@ -24,11 +24,25 @@ export const workspaceRoutes = [
   { name: "Diagnostics", path: "/diagnostics", ready: '[data-slot="diagnostics"]' },
   { name: "Diagnostics activity", path: "/diagnostics/activity", ready: '[aria-label="Journal device"]' },
   { name: "Settings", path: "/settings", ready: '[data-slot="page-scroll"]' },
-  { name: "Plan notice", path: "/plan", ready: '[data-workspace="plan"]' },
-  { name: "Library notice", path: "/library", ready: '[data-workspace="library"]' },
+  { name: "Plan Tonight", path: "/plan", ready: '[data-slot="tonight-chart"]' },
+  { name: "Library notice", path: "/library", ready: '[data-workspace="library"][data-library-state="unavailable"]' },
   { name: "COC labeler", path: "/label/coc", ready: 'canvas[aria-label="Native image with your label overlay"]' },
   { name: "Not found", path: "/no-such-workspace", ready: 'main a[href="/overview"]' },
 ];
+
+export async function visualObservingSite(page: Page) {
+  await page.clock.setFixedTime(new Date("2026-12-21T23:30:00Z"));
+  await page.addInitScript(() => {
+    localStorage.setItem("achernar.observing-site.v1", JSON.stringify({ latitude: 36.073, longitude: -79.792, elevation: 250 }));
+  });
+}
+
+export async function visualTonightTarget(page: Page) {
+  await page.getByRole("combobox", { name: "Catalogue target" }).click();
+  await page.getByRole("option", { name: /Andromeda Galaxy/ }).click();
+  await expect(page.locator('[data-slot="tonight-chart"] [data-curve="target"]')).toBeAttached();
+  await page.locator('[data-slot="plan"] [data-slot="page-scroll"]').evaluate((node) => node.scrollTo(0, 0));
+}
 
 export function equipmentFixture(): Scenario {
   const responses = loadRecording("omnisim-phd2-mock").responses as Record<string, Reply>;

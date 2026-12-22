@@ -28,6 +28,7 @@ pub mod focuser_moves_repo;
 pub mod frames_repo;
 pub mod guide_steps_repo;
 pub mod guider_state_repo;
+pub(crate) mod library_repo;
 pub mod local_store;
 pub mod night;
 pub mod plate_solve_repo;

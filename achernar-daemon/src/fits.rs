@@ -1077,13 +1077,18 @@ pub struct FitsImageGeometry {
 /// Only the header is parsed; the data unit is never touched. Anything that is
 /// not a two- or three-axis primary image is an error rather than a guess.
 pub fn image_geometry(bytes: &[u8]) -> Result<FitsImageGeometry> {
+    primary_image(bytes).map(|(geometry, _)| geometry)
+}
+
+/// Read the primary geometry and the byte offset of its data unit.
+pub(crate) fn primary_image(bytes: &[u8]) -> Result<(FitsImageGeometry, usize)> {
     let mut simple = false;
     let mut bitpix = None;
     let mut naxis = None;
     let mut axes: [Option<i64>; 3] = [None; 3];
     let mut bayer_pattern = None;
     let mut binning = None;
-    let mut ended = false;
+    let mut header_end = None;
 
     for (index, card) in bytes.chunks_exact(80).enumerate() {
         let key = std::str::from_utf8(&card[..8])
@@ -1093,7 +1098,7 @@ pub fn image_geometry(bytes: &[u8]) -> Result<FitsImageGeometry> {
             return Err(anyhow!("Not a FITS file: the first card is not SIMPLE"));
         }
         if key == "END" {
-            ended = true;
+            header_end = Some((index + 1) * 80);
             break;
         }
         let Some(value) = card_value(card) else {
@@ -1119,9 +1124,7 @@ pub fn image_geometry(bytes: &[u8]) -> Result<FitsImageGeometry> {
         }
     }
 
-    if !ended {
-        return Err(anyhow!("FITS header has no END card"));
-    }
+    let header_end = header_end.ok_or_else(|| anyhow!("FITS header has no END card"))?;
     if !simple {
         return Err(anyhow!("SIMPLE is not T: not a standard FITS file"));
     }
@@ -1142,14 +1145,17 @@ pub fn image_geometry(bytes: &[u8]) -> Result<FitsImageGeometry> {
             ))
         }
     };
-    Ok(FitsImageGeometry {
-        width: axis(axes[0], "NAXIS1")?,
-        height: axis(axes[1], "NAXIS2")?,
-        planes,
-        bitpix,
-        bayer_pattern,
-        binning,
-    })
+    Ok((
+        FitsImageGeometry {
+            width: axis(axes[0], "NAXIS1")?,
+            height: axis(axes[1], "NAXIS2")?,
+            planes,
+            bitpix,
+            bayer_pattern,
+            binning,
+        },
+        header_end.div_ceil(BLOCK) * BLOCK,
+    ))
 }
 
 /// The value field of a `KEYWORD = value / comment` card, unquoted. `None` for

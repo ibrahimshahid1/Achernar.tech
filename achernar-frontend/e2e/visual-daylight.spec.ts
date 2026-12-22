@@ -10,7 +10,7 @@ import {
   VISUAL_SIZES,
   VISUAL_TIME,
 } from "./fixtures/visual-scene";
-import { equipmentFixture, mockLabeler, workspaceRoutes } from "./fixtures/visual-workspaces";
+import { equipmentFixture, mockLabeler, visualObservingSite, visualTonightTarget, workspaceRoutes } from "./fixtures/visual-workspaces";
 
 const desk = VISUAL_SIZES[2];
 const viewport = '[data-slot="image-viewport"]';
@@ -25,6 +25,7 @@ for (const size of VISUAL_SIZES) {
     for (const route of workspaceRoutes) {
       test(route.name, async ({ page, baseURL }) => {
         await visualTheme(page);
+        if (route.path === "/plan") await visualObservingSite(page);
         const preview = route.path.startsWith("/observe") || route.path === "/overview";
         if (route.path === "/label/coc") {
           await mockLabeler(page);
@@ -43,6 +44,7 @@ for (const size of VISUAL_SIZES) {
           ? page.getByRole("tabpanel", { name: "Camera", exact: true })
           : page.locator(route.ready).first();
         await expect(readyNode).toBeVisible();
+        if (route.path === "/plan") await visualTonightTarget(page);
         if (route.path === "/overview") {
           await expect(page.locator('[data-region="session"] figcaption')).toContainText("JPEG 8-bit");
         }

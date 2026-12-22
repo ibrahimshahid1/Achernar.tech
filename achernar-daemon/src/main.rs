@@ -279,6 +279,7 @@ fn api_router() -> Router<AppState> {
         .route("/safety", get(api::safety::status))
         .nest("/equipment", equipment_routes())
         .nest("/focus", focus_routes())
+        .nest("/library", api::library::routes())
         .nest("/platesolve", platesolve_routes())
 }
 

@@ -19,6 +19,10 @@ export const IntelligencePage = lazy(() => import("@/features/intelligence/Intel
 
 export const DiagnosticsPage = lazy(() => import("@/features/diagnostics/DiagnosticsPage").then((m) => ({ default: m.DiagnosticsPage })));
 
+export const PlanPage = lazy(() => import("@/features/plan/PlanPage"));
+
+export const LibraryPage = lazy(() => import("@/features/library/LibraryPage"));
+
 /** Settings loads when first opened. */
 export const SettingsPage = lazy(() => import("@/shell/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 

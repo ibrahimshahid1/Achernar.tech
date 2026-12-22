@@ -4,7 +4,7 @@ import { cocFixture } from "./fixtures/coc";
 import { enterDocumentFullscreen, expectDocumentFullscreen, expectNightSurface, seedNight } from "./fixtures/night";
 import { channelMax } from "./fixtures/png";
 import { installScenario, r50Scenario, streamFrames } from "./fixtures/scenarios";
-import { equipmentFixture, mockLabeler, workspaceRoutes } from "./fixtures/visual-workspaces";
+import { equipmentFixture, mockLabeler, visualObservingSite, visualTonightTarget, workspaceRoutes } from "./fixtures/visual-workspaces";
 
 test.describe.configure({ mode: "parallel" });
 
@@ -20,8 +20,10 @@ async function openWorkspace(page: Page, route: (typeof workspaceRoutes)[number]
     await installScenario(page, preview ? r50Scenario({ focuser: true }) : equipmentFixture());
   }
   if (preview) await streamFrames(page);
+  if (route.path === "/plan") await visualObservingSite(page);
   await page.goto(route.path);
   await expect(page.locator(route.ready).first()).toBeVisible();
+  if (route.path === "/plan") await visualTonightTarget(page);
   if (route.path.startsWith("/observe")) {
     await expect(page.locator('[data-slot="image-viewport"]')).toHaveAttribute("data-state", "receiving");
   }
@@ -69,7 +71,9 @@ for (const route of workspaceRoutes) {
   }
 }
 
-test("Night reload has a black first paint before the application loads", async ({ page }) => {
+// This case intentionally intercepts the entry script to sample the bootstrap.
+const uncached = test.extend({ serviceWorkers: "block" });
+uncached("Night reload has a black first paint before the application loads", async ({ page }) => {
   await installScenario(page, r50Scenario());
   await page.goto("/overview");
   await expect(page.locator('[data-slot="overview"]')).toBeVisible();

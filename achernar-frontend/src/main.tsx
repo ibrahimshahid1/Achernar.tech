@@ -11,6 +11,7 @@ import App from "./App";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { StatusPump } from "./shell/StatusPump";
 import { observeBrowserInstall } from "./lib/browserInstall";
+import { isTauriRuntime } from "./lib/runtime";
 import { installNightContextMenu } from "./lib/theme/nightContextMenu";
 
 const queryClient = new QueryClient({
@@ -28,6 +29,13 @@ const queryClient = new QueryClient({
 if (document.documentElement.dataset.engine !== "unsupported") {
   const stopContextMenuGuard = installNightContextMenu();
   const stopBrowserInstall = observeBrowserInstall();
+  if (import.meta.env.PROD && window.isSecureContext && "serviceWorker" in navigator && !isTauriRuntime()) {
+    window.addEventListener("load", () => {
+      // The desktop ships these assets locally. The web build prepares them
+      // after the first load so Settings and Tonight can reopen offline.
+      void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}offline-plan.js`).catch(() => undefined);
+    }, { once: true });
+  }
   import.meta.hot?.dispose(() => {
     stopContextMenuGuard();
     stopBrowserInstall?.();

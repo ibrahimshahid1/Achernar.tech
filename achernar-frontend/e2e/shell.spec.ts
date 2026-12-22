@@ -197,7 +197,7 @@ test.describe("keyboard alone (plan 5.7, 9.1)", () => {
     await page.keyboard.press("g");
     await page.keyboard.press("p");
     await expect(page).toHaveURL(/\/plan$/);
-    await expect(page.getByText("Plan — planned. Tonight chart: in development. Sequences require a daemon sequence API.")).toBeVisible();
+    await expect(page.locator('[data-slot="plan"]').getByRole("heading", { name: "Tonight" })).toBeVisible();
   });
 
   test("Shift+N enters Night; a second press within 3 s leaves; a later first press only arms", async ({ page }) => {
@@ -302,10 +302,11 @@ test.describe("routes (plan 5.2)", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
   });
 
-  test("/plan and /library are Planned notices", async ({ page }) => {
+  test("Library shows the capture fallback when the daemon archive is unavailable", async ({ page }) => {
     await freshStorage(page);
     await page.goto("/library");
     await expect(page.getByText("Planned — Library: sessions and frames. Requires the daemon to serve sessions and frames (backend ask 8).")).toBeVisible();
+    await expect(page.locator('[data-slot="library-frame-table"]')).toHaveCount(0);
   });
 });
 
