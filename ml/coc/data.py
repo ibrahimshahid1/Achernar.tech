@@ -24,9 +24,13 @@ def asset(root, relative):
     return path
 
 
-def inspect_human_dataset(root, verify_assets=True):
-    """Reject task/split drift before optimization; hashes bind every run."""
+def inspect_human_dataset(root, verify_assets=True, *, verify_splits=None):
+    """Reject task/split drift and verify assets only for requested partitions."""
     root = Path(root)
+    splits = {"train", "validation", "test"}
+    verify_splits = splits if verify_splits is None else set(verify_splits)
+    if not verify_splits <= splits:
+        raise ValueError("Unknown human asset verification split")
     manifest = json.loads((root / "manifest.json").read_text())
     expected = {str(i): name for i, name in enumerate(CLASS_NAMES)} | {"255": "ignore"}
     if manifest.get("dataset_id") != "lenghu_sky8_human" or manifest.get("task") != "cloud_segmentation":
@@ -40,7 +44,7 @@ def inspect_human_dataset(root, verify_assets=True):
     eligible = Counter()
     for row in rows:
         split = row["split"]
-        if split not in {"train", "validation", "test"} or row["sample_id"] in seen_ids:
+        if split not in splits or row["sample_id"] in seen_ids:
             raise ValueError("Duplicate sample ID or invalid frozen split")
         seen_ids.add(row["sample_id"])
         if row.get("label_type") != "human_partial_regions":
@@ -52,7 +56,7 @@ def inspect_human_dataset(root, verify_assets=True):
                 raise ValueError("Ancestor, image duplicate or episode crosses splits")
         if split != "train" or row["training_eligible"]:
             eligible[split] += 1
-        if verify_assets:
+        if verify_assets and split in verify_splits:
             for field in ("image", "mask"):
                 if sha256_file(asset(root, row[field])) != row[field + "_sha256"]:
                     raise ValueError(f"Human {field} content changed: {row['sample_id']}")
@@ -62,6 +66,7 @@ def inspect_human_dataset(root, verify_assets=True):
         "eligible_split_counts": dict(eligible), "group_counts": dict(Counter(groups.values())),
         "source_assets": manifest["sources"], "license": manifest["license"],
         "limitations": manifest["limitations"], "assets_verified": verify_assets,
+        **({"asset_verification_splits": sorted(verify_splits)} if verify_assets and verify_splits != splits else {}),
     }
 
 
@@ -95,15 +100,35 @@ class HumanCloudDataset(Dataset):
                 "split_group": row["split_group"], "camera_era": row.get("camera_era", "unknown")}
 
     def training_pixel_counts(self):
+        return self.pixel_counts_by_image().sum(axis=0)
+
+    def pixel_counts_by_image(self):
         # Count the exact resized targets used for optimization, not holdouts.
-        counts = np.zeros(3, dtype=np.int64)
+        counts = np.zeros((len(self.base), len(CLASS_NAMES)), dtype=np.int64)
         for i in range(len(self.base)):
             item = self.cache[i] if self.cache is not None else self.base[i]
             mask = item["mask"]
             if not np.isin(mask, [0, 1, 2, IGNORE_INDEX]).all():
                 raise ValueError("Unexpected human mask labels")
-            counts += np.bincount(mask[mask != IGNORE_INDEX], minlength=3)
+            counts[i] = np.bincount(mask[mask != IGNORE_INDEX], minlength=len(CLASS_NAMES))
         return counts
+
+
+def contamination_balanced_weights(episodes, per_image_counts):
+    """Double contamination-bearing mass and share it equally across its episodes.
+
+    Sampling uses eligible training images only. An episode qualifies if any of
+    its resized human training masks contains contamination. Each member of a
+    qualifying episode receives the episode's mass divided by its image count.
+    """
+    group_sizes = Counter(episodes)
+    qualifying = {episode for episode, counts in zip(episodes, per_image_counts, strict=True) if counts[2] > 0}
+    if not qualifying:
+        raise ValueError("Contamination balancing needs human contamination in the training set")
+    qualifying_images = sum(group_sizes[episode] for episode in qualifying)
+    mass_per_episode = 2.0 * qualifying_images / len(qualifying)
+    weights = [mass_per_episode / group_sizes[episode] if episode in qualifying else 1.0 for episode in episodes]
+    return weights, sorted(qualifying)
 
 
 class TeacherCloudDataset(Dataset):

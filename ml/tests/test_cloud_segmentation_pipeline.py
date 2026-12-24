@@ -316,6 +316,105 @@ def test_uniform_rgb_region_abstains_even_if_model_returns_classes(tmp_path, col
     assert result["cloud_fraction_of_classified_sky"] is None
 
 
+def test_fixed_teacher_pool_tracks_visits_and_both_checkpoints_without_test_assets(human_fixture, tmp_path, monkeypatch):
+    from ml.coc import data
+    from ml.train.train_cloud_segmentation import train
+
+    root, rows = human_fixture
+    for row in rows:
+        row["source_timestamp"] = "2023-01-01T00:00:00"
+        if row["split"] == "test":
+            (root / row["image"]).unlink()
+            (root / row["mask"]).unlink()
+    _rewrite_rows(root, rows)
+    teacher_root = tmp_path / "teacher"
+    teacher_root.mkdir()
+    _write_json(teacher_root / "adapter_manifest.json", {"fixture": True})
+
+    class TeacherFixture:
+        records = [(f"2024-08-21-00-04-{index:02}",) for index in range(5)]
+
+        def __init__(self, _root):
+            pass
+
+        def __len__(self):
+            return len(self.records)
+
+        def __getitem__(self, index):
+            classes = [[0, 1, 2], [0, 1, 2]]
+            logits = _logits_for(classes)
+            logits[:, 1, 1] = 0.0  # Below the confidence threshold.
+            return {"sample_id": self.records[index][0], "image": np.zeros((3, 32, 32), dtype=np.float32),
+                    "teacher_logits": logits, "content_mask": np.array([[True, True, True], [False, True, True]])}
+
+    monkeypatch.setattr(data, "LenghuTeacherDataset", TeacherFixture)
+    expected_pool = data.TeacherCloudDataset(teacher_root, root, 32, 3, 17)
+    config = {"human_root": str(root), "variant": "tiny", "size": 32, "epochs": 2, "batch_size": 2,
+              "learning_rate": 0.001, "device": "cpu", "threads": 1, "augment": True, "cache": True,
+              "teacher_root": str(teacher_root), "teacher_limit": 3, "teacher_weight": 0.25,
+              "teacher_temperature": 2.0, "teacher_confidence": 0.8, "teacher_pool_seed": 17,
+              "teacher_expected_pool_sha256": expected_pool.identity["selected_ids_sha256"]}
+    original_threads = torch.get_num_threads()
+    original_determinism = torch.are_deterministic_algorithms_enabled()
+    try:
+        for seed in (23, 29):
+            output = tmp_path / f"trial-{seed}"
+            quality = train(config | {"seed": seed, "output": str(output)})
+            assert json.loads((output / "teacher_selected_ids.json").read_text()) == expected_pool.ids
+            visits = json.loads((output / "teacher_visits.json").read_text())
+            history = json.loads((output / "history.json").read_text())
+            assert [record["epoch"] for record in visits] == [1, 2]
+            for receipt, record in zip(visits, history, strict=True):
+                assert set(receipt["visit_counts_by_id"]) <= set(expected_pool.ids)
+                assert sum(receipt["visit_counts_by_id"].values()) == 2
+                assert receipt["accepted_pixels_by_class"] == {"sky": 2, "cloud": 2, "contamination": 4}
+                assert record["teacher_selected_pixels"] == 8
+            assert quality["last_validation"] == history[1]["validation"]
+            assert quality["validation"] == history[quality["best_epoch"] - 1]["validation"]
+            assert quality["last_epoch"] == 2
+            assert quality["last_checkpoint_sha256"] == sha256_file(output / "last.pt")
+            assert len(quality["last_validation"]["by_episode"]) == 2
+            assert quality["dataset"]["asset_verification_splits"] == ["train", "validation"]
+            assert quality["final_test_used"] is False
+        with pytest.raises(ValueError, match="Teacher pool digest"):
+            train(config | {"seed": 17, "output": str(tmp_path / "wrong-pool"),
+                            "teacher_expected_pool_sha256": "0" * 64})
+    finally:
+        torch.set_num_threads(original_threads)
+        torch.use_deterministic_algorithms(original_determinism)
+
+
+def test_contamination_sampling_balances_groups_without_changing_optimizer_step_budget(human_fixture, tmp_path):
+    from ml.coc.data import contamination_balanced_weights
+    from ml.train.train_cloud_segmentation import train
+
+    weights, qualifying = contamination_balanced_weights(
+        ["long", "long", "short", "clear"], [[1, 2, 3], [1, 2, 0], [1, 2, 1], [1, 2, 0]])
+    assert qualifying == ["long", "short"]
+    assert weights == [1.5, 1.5, 3.0, 1.0]
+
+    root, _ = human_fixture
+    output = tmp_path / "balanced-cosine"
+    config = {"human_root": str(root), "output": str(output), "variant": "tiny", "size": 32,
+              "epochs": 2, "batch_size": 2, "learning_rate": 0.001, "device": "cpu", "threads": 1,
+              "seed": 17, "augment": True, "cache": True, "teacher_root": None, "teacher_weight": 0.0,
+              "human_sampling": "contamination-balanced", "learning_rate_schedule": "cosine", "weight_decay": 0.05}
+    original_threads = torch.get_num_threads()
+    original_determinism = torch.are_deterministic_algorithms_enabled()
+    try:
+        train(config)
+    finally:
+        torch.set_num_threads(original_threads)
+        torch.use_deterministic_algorithms(original_determinism)
+    history = json.loads((output / "history.json").read_text())
+    run = json.loads((output / "run.json").read_text())
+    assert [row["learning_rate"] for row in history] == pytest.approx([0.001, 0.0005])
+    assert history[-1]["next_learning_rate"] == 0.0
+    assert run["optimizer"]["weight_decay"] == 0.05
+    assert run["human_sampling"]["contamination_bearing_episodes"] == ["fixture-episode-0", "fixture-episode-1"]
+    assert all(sum(row["human_training_visits_by_episode"].values()) == 2 for row in history)
+
+
 def test_train_validate_export_and_predict_round_trip_uses_no_final_test(human_fixture, tmp_path):
     pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")

@@ -94,6 +94,11 @@ def compare(baseline_dir, candidate_dir):
     for field in ["variant", "size", "epochs", "batch_size", "learning_rate", "seed", "augment", "device", "threads"]:
         if runs[0]["config"][field] != runs[1]["config"][field]:
             raise ValueError("Unmatched experiment configuration: " + field)
+    # Earlier snapshots predate configurable sampling and optimizer schedules.
+    defaults = {"weight_decay": 1e-4, "learning_rate_schedule": "fixed", "human_sampling": "uniform"}
+    for field, default in defaults.items():
+        if runs[0]["config"].get(field, default) != runs[1]["config"].get(field, default):
+            raise ValueError("Unmatched experiment configuration: " + field)
     if (runs[0]["architecture"] != runs[1]["architecture"]
             or runs[0]["dataset"]["records_sha256"] != runs[1]["dataset"]["records_sha256"]
             or runs[0]["dataset"]["manifest_sha256"] != runs[1]["dataset"]["manifest_sha256"]

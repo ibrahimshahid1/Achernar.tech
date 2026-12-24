@@ -114,6 +114,9 @@ def test_comparison_rejects_consumed_test_or_other_contract(experiments, field, 
 
 @pytest.mark.parametrize("change,match", [
     (lambda run: run["config"].update(seed=19), "configuration"),
+    (lambda run: run["config"].update(weight_decay=0.01), "configuration"),
+    (lambda run: run["config"].update(learning_rate_schedule="cosine"), "configuration"),
+    (lambda run: run["config"].update(human_sampling="contamination-balanced"), "configuration"),
     (lambda run: run["dataset"].update(records_sha256="new-split"), "dataset differ"),
     (lambda run: run["dataset"].update(manifest_sha256="new-ontology"), "dataset differ"),
     (lambda run: run.update(class_weights=[2, 1, 1]), "class weights"),
@@ -187,3 +190,27 @@ def test_training_wait_cannot_be_unbounded_by_nonfinite_timeout(value):
     from argparse import ArgumentTypeError
     with pytest.raises(ArgumentTypeError, match="finite and positive"):
         positive_hours(value)
+
+
+def test_paired_bootstrap_resamples_episodes_together_and_checks_each_seed():
+    import numpy as np
+
+    from ml.eval.coc_e1 import summarize
+
+    correct = np.diag([20, 20, 20])
+    wrong = np.roll(correct, 1, axis=1)
+    counts = np.array([[[wrong, correct]] * 3, [[correct, wrong]] * 3])
+    # Equal pooled scores, but either episode may be sampled twice.
+    opposite = summarize(counts)
+    assert opposite["paired_episode_95pct"] == [-1, 1]
+    assert not opposite["passes"]
+    counts[1] = counts[0]
+    assert summarize(counts)["paired_episode_95pct"] == [0, 0]
+    counts[0, :, 1] = wrong
+    counts[1] = correct
+    assert summarize(counts)["passes"]
+    counts[1, 2] = wrong
+    assert not summarize(counts)["passes"]
+    counts[1, 0, 0, 0, 0] += 1
+    with pytest.raises(ValueError, match="class support"):
+        summarize(counts)
