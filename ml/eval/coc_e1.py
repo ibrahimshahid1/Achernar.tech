@@ -87,23 +87,25 @@ def check_visits(path):
     return {"distinct_images": len(seen), "accepted_pixels": totals}
 
 
-def read_trial(path, seed, teacher):
+def read_trial(path, seed, teacher, *, human_sampling=RECIPE["human_sampling"]):
     run = json.loads((path / "run.json").read_text())
-    recipe = RECIPE | {"seed": seed, "teacher_weight": 0.25 if teacher else 0.0}
+    recipe = RECIPE | {"seed": seed, "teacher_weight": 0.25 if teacher else 0.0,
+                       "human_sampling": human_sampling}
     if teacher:
         recipe.update(teacher_temperature=2.0, teacher_confidence=0.8, teacher_pool_seed=17)
         if run["teacher"]["selected_ids_sha256"] != POOL:
             raise ValueError("Teacher pool changed")
     if run["dataset"]["records_sha256"] != RECORDS or any(
             run["config"].get(k) != v for k, v in recipe.items()):
-        raise ValueError(f"Unexpected E1 inputs or recipe in {path}")
+        raise ValueError(f"Unexpected Lenghu inputs or recipe in {path}")
     quality = json.loads((path / "quality.json").read_text())
     last = path / "last.pt"
     if sha256_file(last) != quality["last_checkpoint_sha256"]:
         raise ValueError("Final checkpoint digest mismatch")
     _, checkpoint = load_checkpoint(last)
     if (checkpoint["run_sha256"] != quality["run_sha256"]
-            or checkpoint["epoch"] != quality["last_epoch"] or quality["last_epoch"] != recipe["epochs"]):
+            or checkpoint["epoch"] != quality["last_epoch"] or quality["last_epoch"] != recipe["epochs"]
+            or any(checkpoint[key] != recipe[key] for key in ("variant", "size"))):
         raise ValueError("Final checkpoint is incomplete or belongs to another run")
     return quality
 
