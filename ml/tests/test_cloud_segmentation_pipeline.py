@@ -396,7 +396,7 @@ def test_contamination_sampling_balances_groups_without_changing_optimizer_step_
     root, _ = human_fixture
     output = tmp_path / "balanced-cosine"
     config = {"human_root": str(root), "output": str(output), "variant": "tiny", "size": 32,
-              "epochs": 2, "batch_size": 2, "learning_rate": 0.001, "device": "cpu", "threads": 1,
+              "epochs": 2, "batch_size": 1, "learning_rate": 0.001, "device": "cpu", "threads": 1,
               "seed": 17, "augment": True, "cache": True, "teacher_root": None, "teacher_weight": 0.0,
               "human_sampling": "contamination-balanced", "learning_rate_schedule": "cosine", "weight_decay": 0.05}
     original_threads = torch.get_num_threads()
@@ -409,6 +409,12 @@ def test_contamination_sampling_balances_groups_without_changing_optimizer_step_
     history = json.loads((output / "history.json").read_text())
     run = json.loads((output / "run.json").read_text())
     assert [row["learning_rate"] for row in history] == pytest.approx([0.001, 0.0005])
+    assert run["optimizer"]["schedule_unit"] == "optimizer_update"
+    assert run["optimizer"]["updates_per_epoch"] == 2
+    assert run["optimizer"]["total_updates"] == 4
+    rates = [lr for row in history for lr in row["learning_rates_by_update"]]
+    assert rates == pytest.approx([0.0005 * (1 + np.cos(np.pi * step / 4)) for step in range(4)])
+    assert history[0]["next_learning_rate"] == rates[2]
     assert history[-1]["next_learning_rate"] == 0.0
     assert run["optimizer"]["weight_decay"] == 0.05
     assert run["human_sampling"]["contamination_bearing_episodes"] == ["fixture-episode-0", "fixture-episode-1"]

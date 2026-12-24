@@ -78,9 +78,9 @@ def _support(report, *, diagnostics):
     return signature
 
 
-def _read_case(path, seed, teacher, sampling):
+def _read_case(path, seed, teacher, sampling, *, schedule="fixed", weight_decay=RECIPE["weight_decay"]):
     run = _read_json(path / "run.json")
-    quality = read_trial(path, seed, teacher, human_sampling=sampling)
+    quality = read_trial(path, seed, teacher, human_sampling=sampling, schedule=schedule, weight_decay=weight_decay)
     run_sha = sha256_file(path / "run.json")
     if (run["contract_version"] != CONTRACT_VERSION or run["class_order"] != list(CLASS_NAMES)
             or run["task"] != "cloud_segmentation" or run["device"] != RECIPE["device"]
@@ -103,9 +103,9 @@ def _read_case(path, seed, teacher, sampling):
     if epochs != list(range(1, RECIPE["epochs"] + 1)):
         raise ValueError(f"Incomplete epoch history in {path}")
     losses = [row["validation"]["unweighted_partial_cross_entropy"] for row in history]
-    if (any(not math.isfinite(loss) for loss in losses)
-            or any(row[key] != RECIPE["learning_rate"] for row in history
-                   for key in ("learning_rate", "next_learning_rate"))
+    if (any(not math.isfinite(loss) or loss < 0 for loss in losses)
+            or (schedule == "fixed" and any(row[key] != RECIPE["learning_rate"] for row in history
+                                            for key in ("learning_rate", "next_learning_rate")))
             or quality["best_epoch"] != losses.index(min(losses)) + 1
             or quality["validation"] != history[quality["best_epoch"] - 1]["validation"]
             or quality["last_validation"] != history[-1]["validation"]):

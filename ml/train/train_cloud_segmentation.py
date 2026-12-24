@@ -158,7 +158,10 @@ def train(config):
         raise ValueError("Teacher pool options require an explicit teacher root")
     model = CloudSegmenter(variant=config["variant"]).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
-    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config["epochs"], eta_min=0.0)
+    # An update uses the current rate. Advance once afterwards, including
+    # after the short final batch. The budget ends at zero with no restart.
+    total_updates = config["epochs"] * len(loader)
+    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=total_updates, eta_min=0.0)
                  if schedule == "cosine" else None)
     class_weights = torch.tensor(weights, dtype=torch.float32, device=device)
     baseline = constant_baseline(val_loader, counts)
@@ -178,7 +181,8 @@ def train(config):
            "human_sampling": {"mode": sampling, "training_draws_per_epoch": len(train_data),
                               "contamination_bearing_episodes": qualifying},
            "optimizer": {"type": "AdamW", "learning_rate": learning_rate, "weight_decay": weight_decay,
-                         "learning_rate_schedule": schedule},
+                         "learning_rate_schedule": schedule, "schedule_unit": "optimizer_update",
+                         "updates_per_epoch": len(loader), "total_updates": total_updates},
            "source_sha256": {str(p.relative_to(repo_root)): sha256_file(p) for p in source_files},
            "baseline": baseline, "selection": "minimum unweighted validation partial cross entropy",
            "runtime_eligible": False, "promotion_status": "research", "final_test_used": False,
@@ -192,7 +196,7 @@ def train(config):
     start = time.perf_counter()
     for epoch in range(1, config["epochs"] + 1):
         model.train()
-        epoch_learning_rate = optimizer.param_groups[0]["lr"]
+        update_rates = []
         human_loss, kd_loss, steps, teacher_pixels = 0.0, 0.0, 0, 0
         visited_ids, accepted_classes, human_visits = Counter(), Counter(), Counter()
         teacher_iterator = iter(teacher_loader) if teacher_loader is not None else None
@@ -224,19 +228,20 @@ def train(config):
                 raise RuntimeError("Non-finite loss; stop rather than saving invalid weights")
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0, error_if_nonfinite=True)
+            update_rates.append(optimizer.param_groups[0]["lr"])
             optimizer.step()
+            if scheduler is not None:
+                scheduler.step()
             if sampler is not None:
                 human_visits.update(batch["split_group"])
             human_loss += float(loss_human.detach().item())
             steps += 1
         report = evaluate(model, val_loader, device)
         record = {"epoch": epoch, "train_weighted_ce_batch_mean": human_loss / steps,
-                  "learning_rate": epoch_learning_rate,
+                  "learning_rate": update_rates[0], "learning_rates_by_update": update_rates,
                   "teacher_kl_batch_mean": kd_loss / steps if teacher is not None else None,
                   "teacher_selected_pixels": teacher_pixels, "validation": report,
                   "elapsed_seconds": time.perf_counter() - start}
-        if scheduler is not None:
-            scheduler.step()
         record["next_learning_rate"] = optimizer.param_groups[0]["lr"]
         if sampler is not None:
             record["human_training_visits_by_episode"] = dict(human_visits)
