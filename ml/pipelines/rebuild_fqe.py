@@ -836,6 +836,7 @@ def main(args) -> dict:
     }
     if "candidate" in train_result:
         training_info["candidate"] = train_result["candidate"]
+        training_info["seed"] = train_result["candidate"]["seed"]
         training_info["epochs"] = None
         training_info["optimizer"] = "AdamW (fqe_dev_experiment fixed-update recipe; see candidate config)"
     if eligibility["prototype"] is not None:

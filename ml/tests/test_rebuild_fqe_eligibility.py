@@ -69,7 +69,7 @@ def contract_file(tmp_path, sim):
 
 @pytest.fixture
 def dev_run(tmp_path, sim, contract_file):
-    config = {"schema": dx.CONFIG_SCHEMA, "arm": "synthetic_only", "seed": 0, "batch_size": 8, "updates": 2,
+    config = {"schema": dx.CONFIG_SCHEMA, "arm": "synthetic_only", "seed": 1, "batch_size": 8, "updates": 2,
               "warmup_updates": 1, "checkpoint_every": 2, "device": "cpu", "contract_path": str(contract_file),
               "data_root": str(sim.data_root), "sources": ["fixsim"]}
     (tmp_path / "arm.json").write_text(json.dumps(config))
@@ -179,7 +179,8 @@ def test_public_archive_and_unqualified_npz_are_refused_by_path(tmp_path, sim):
 # End to end (tmp models root)
 # --------------------------------------------------------------------------- #
 def test_from_run_public_candidate_is_not_runtime_eligible(tmp_path, dev_run, sealed):
-    result = rebuild.main(_args("--from-run", str(dev_run), "--models-root", str(tmp_path / "models")))
+    result = rebuild.main(_args("--from-run", str(dev_run), "--seed", "17",
+                                "--models-root", str(tmp_path / "models")))
     info = _metadata(result)["training_info"]
     assert info["runtime_eligible"] is False and info["promotion_status"] == "shadow"
     assert info["promotion_gate"]["real_multi_run_data"] is False
@@ -187,6 +188,7 @@ def test_from_run_public_candidate_is_not_runtime_eligible(tmp_path, dev_run, se
     provenance = info["data_provenance"]
     assert provenance["data_roles"] == ["synthetic_reference"] and provenance["test_evaluated"] is False
     assert info["candidate"]["model_sha256"] == json.loads((dev_run / "run.json").read_text())["final_model_sha256"]
+    assert info["seed"] == info["candidate"]["seed"] == 1
     calibration = json.loads((Path(result["out_dir"]) / "calibration.json").read_text())
     assert calibration["sigma_scale"] is None and calibration["frame_sigma_scale"] is None
     assert calibration["model_sha256"] == _metadata(result)["sha256"]
@@ -408,10 +410,11 @@ def test_generated_synthetic_stays_explicit_path_only(tmp_path, monkeypatch):
         rebuild.main(_args("--synthetic", "--models-root", str(tmp_path / "m0"),
                            "--prototype-runtime-eligible", "--prototype-note", NOTE))
     result = rebuild.main(_args("--synthetic", "--synthetic-runs", "3", "--epochs", "1", "--device", "cpu",
-                                "--models-root", str(tmp_path / "models")))
+                                "--seed", "17", "--models-root", str(tmp_path / "models")))
     info = _metadata(result)["training_info"]
     assert info["runtime_eligible"] is False and info["promotion_gate"]["real_multi_run_data"] is False
     assert info["data_provenance"]["data_roles"] == ["fixture_only"]
+    assert info["seed"] == 17
 
 
 def test_pinned_public_source_recognises_excluded_digest_and_fails_closed(tmp_path, monkeypatch):
