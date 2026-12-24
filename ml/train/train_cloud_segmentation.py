@@ -114,8 +114,15 @@ def train(config):
     torch.use_deterministic_algorithms(True)
     device = choose_device(config["device"])
     identity = inspect_human_dataset(config["human_root"], verify_splits={"train", "validation"})
+    reserved = None
+    if config.get("reserve_calibration"):
+        from ml.coc.calibration_split import calibration_split
+        if config["teacher_root"]:
+            raise ValueError("Calibration episodes require human-only training")
+        reserved = calibration_split(config["human_root"])
     train_data = HumanCloudDataset(config["human_root"], "train", config["size"],
-                                   augment=config["augment"], cache=config["cache"])
+                                   augment=config["augment"], cache=config["cache"],
+                                   training_ids=reserved["samples"]["fit"] if reserved else None)
     validation = HumanCloudDataset(config["human_root"], "validation", config["size"], cache=config["cache"])
     if not len(train_data) or not len(validation):
         raise ValueError("Nonempty train and validation partitions required")
@@ -170,7 +177,10 @@ def train(config):
         "ml/coc/__init__.py", "ml/coc/provenance.py", "ml/models/cloud_classifier.py", "ml/models/cloud_losses.py",
         "ml/eval/cloud_segmentation_metrics.py", "ml/data_pipeline/import_public_cloud.py",
         "ml/data_pipeline/public_common.py", "ml/data_pipeline/lenghu_bulk_dataset.py", "ml/requirements-coc.lock.txt"]]
+    if reserved:
+        source_files.append(repo_root / "ml/coc/calibration_split.py")
     run = {"contract_version": CONTRACT_VERSION, "task": "cloud_segmentation", "class_order": list(CLASS_NAMES),
+           **({"calibration_split": reserved} if reserved else {}),
            "created_at": datetime.now(timezone.utc).isoformat(), "config": config, "device": device,
            "versions": {"python": os.sys.version.split()[0], "torch": str(torch.__version__),
                         "numpy": np.__version__, "pillow": version("pillow")},
@@ -294,6 +304,8 @@ def main():
     p.add_argument("--augment", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--cache", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--human-sampling", choices=["uniform", "contamination-balanced"], default="uniform")
+    p.add_argument("--reserve-calibration", action="store_true", default=argparse.SUPPRESS,
+                   help="Reserve the frozen E4 training episodes before caching or computing class weights")
     p.add_argument("--teacher-root")
     p.add_argument("--teacher-limit", type=int, default=4096)
     p.add_argument("--teacher-pool-seed", type=int, help="Freeze the teacher pool independently of the trial seed")

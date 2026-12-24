@@ -421,6 +421,60 @@ def test_contamination_sampling_balances_groups_without_changing_optimizer_step_
     assert all(sum(row["human_training_visits_by_episode"].values()) == 2 for row in history)
 
 
+def test_calibration_episodes_excluded_before_cache_counts_and_training(human_fixture, tmp_path, monkeypatch):
+    from ml.coc.calibration_split import calibration_split
+    from ml.coc.data import HumanCloudDataset
+    from ml.data_pipeline.import_public_cloud import CloudSegmentationDataset
+    from ml.train.train_cloud_segmentation import train
+
+    root, rows = human_fixture
+    for i in range(3):
+        name = f"new-{i}"
+        image = f"images/{name}.png"
+        rgb = np.full((32, 32, 3), 10 + i, dtype=np.uint8)
+        Image.fromarray(rgb).save(root / image)
+        rows.append(dict(rows[0], sample_id=name, ancestor=name, split_group=name,
+                         image=image, image_sha256=sha256_file(root / image),
+                         rgb_sha256=hashlib.sha256(rgb.tobytes()).hexdigest()))
+    for row in rows:
+        row["pixel_counts"] = {"2": 256}
+    _rewrite_rows(root, rows)
+    manifest = root / "manifest.json"
+    _write_json(manifest, dict(json.loads(manifest.read_text()), record_count=len(rows)))
+    split = calibration_split(root)
+    held, = split["samples"]["calibration"]
+    original = CloudSegmentationDataset.__getitem__
+
+    def checked(self, i):
+        assert self.records[i]["sample_id"] != held
+        assert self.records[i]["split"] != "test"
+        return original(self, i)
+
+    monkeypatch.setattr(CloudSegmentationDataset, "__getitem__", checked)
+    output = tmp_path / "e4"
+    options = dict(human_root=str(root), output=str(output), variant="tiny", size=32,
+                   epochs=1, batch_size=2, learning_rate=.001, device="cpu", threads=1,
+                   seed=17, augment=True, cache=True, teacher_root=None, teacher_weight=0.0,
+                   reserve_calibration=True)
+    threads, deterministic = torch.get_num_threads(), torch.are_deterministic_algorithms_enabled()
+    try:
+        train(options)
+        with pytest.raises(ValueError, match="human-only"):
+            train(dict(options, teacher_root="forbidden", output=str(tmp_path/"teacher-test")))
+    finally:
+        torch.set_num_threads(threads)
+        torch.use_deterministic_algorithms(deterministic)
+    run = json.loads((output / "run.json").read_text())
+    assert run["calibration_split"] == split
+    assert run["training_images"] == 4
+    assert run["training_pixel_counts"] == [1024]*3
+    assert run["optimizer"]["total_updates"] == 2
+    with pytest.raises(ValueError, match="unknown"):
+        HumanCloudDataset(root, "train", training_ids=[rows[2]["sample_id"]])
+    with pytest.raises(ValueError, match="subset"):
+        HumanCloudDataset(root, "validation", training_ids=[held])
+
+
 def test_train_validate_export_and_predict_round_trip_uses_no_final_test(human_fixture, tmp_path):
     pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")

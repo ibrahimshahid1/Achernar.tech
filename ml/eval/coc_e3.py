@@ -32,9 +32,9 @@ RECIPES = {
 NLL = "unweighted_partial_cross_entropy"
 
 
-def check_rates(optimizer, history, schedule, decay):
+def check_rates(optimizer, history, schedule, decay, *, draws_per_epoch=DRAWS_PER_EPOCH):
     """Check each rate against the closed form, independent of PyTorch's recursion."""
-    steps = math.ceil(DRAWS_PER_EPOCH / RECIPE["batch_size"])
+    steps = math.ceil(draws_per_epoch / RECIPE["batch_size"])
     budget = steps * RECIPE["epochs"]
     initial = RECIPE["learning_rate"]
     expected = {"type": "AdamW", "learning_rate": initial, "weight_decay": decay,

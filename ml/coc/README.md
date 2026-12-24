@@ -196,6 +196,48 @@ recall only 0.332. It remains a research baseline. See the
 bound artifacts, parity evidence, previews and limitations. The small variant
 is implemented and tested but has not been trained in this initial experiment.
 
+## Public temperature calibration (E4)
+
+Use the frozen human adapter and a fresh output tree. Each run below
+reserves the same 30 of 167 training episodes before data caching, class
+weighting, augmentation and optimization. Within each camera era and
+contamination-presence group, rank episodes by the SHA-256 of
+`lenghu-e4-v1:<episode>` and reserve the first rounded 18%. The adapter
+and its validation and final test assignments stay unchanged.
+
+```sh
+human=ml/data/public/lenghu_sky8_human
+runs=ml/checkpoints/coc/e4
+for schedule in fixed cosine; do
+  for seed in 17 18 19; do
+    "$COC_PYTHON" -m ml.train.train_cloud_segmentation \
+      --human-root "$human" --reserve-calibration --device cpu --threads 4 \
+      --learning-rate-schedule "$schedule" --weight-decay 0.0001 \
+      --epochs 12 --batch-size 16 --seed "$seed" --output "$runs/$schedule-$seed" || exit 1
+  done
+done
+"$COC_PYTHON" -m ml.eval.coc_e4 --human-root "$human" "$runs" > "$runs/assessment.json"
+```
+
+Run the evaluator on the training host with the same sources and environment.
+It checks checkpoint and partition identities, recorded step rates, training
+pixel counts and validation replay. Even one changed argmax across CPU
+architectures can fail the exact episode comparison.
+
+Each checkpoint gets one positive temperature fitted by unweighted log
+loss on 122 reserved images. The primary comparison uses epoch 12, with
+the lowest validation-loss epoch reported separately. A positive scalar
+preserves class predictions. The report measures 15-bin expected calibration
+error (ECE), log loss, multiclass Brier score, and risk at increasing coverage.
+Tied confidence values stay together, so use the actual retained counts.
+Intervals resample validation episodes, paired across models, with fitted
+temperatures held fixed. Single-episode intervals are unavailable.
+
+The guard compares mean per-seed ECE on all labeled pixels, each camera
+era, labeled contamination, the other labels and the two flagged episodes.
+Inspect the stacked bin counts separately. A change in confidence on this
+development set cannot establish R50 accuracy or authorize control actions.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.

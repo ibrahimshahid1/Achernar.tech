@@ -71,12 +71,19 @@ def inspect_human_dataset(root, verify_assets=True, *, verify_splits=None):
 
 
 class HumanCloudDataset(Dataset):
-    def __init__(self, root, split, size=128, augment=False, cache=False):
+    def __init__(self, root, split, size=128, augment=False, cache=False, *, training_ids=None):
         if size < 32 or size % 16:
             raise ValueError("Training size must be >=32 and a multiple of 16")
         if augment and split != "train":
             raise ValueError("Held-out data must not be augmented")
         self.base = CloudSegmentationDataset(root, split=split, size=size)
+        if training_ids is not None:
+            ids = set(training_ids)
+            if split != "train" or not ids or len(ids) != len(training_ids):
+                raise ValueError("Expected unique training IDs for a training subset")
+            self.base.records = [r for r in self.base.records if r["sample_id"] in ids]
+            if len(self.base.records) != len(ids):
+                raise ValueError("Training subset contains an unknown or ineligible ID")
         self.records = self.base.records
         self.augment = augment
         self.cache = [self.base[i] for i in range(len(self.base))] if cache else None
