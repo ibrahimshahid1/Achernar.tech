@@ -177,6 +177,9 @@ pub struct NoiseRefinement {
     pub source_mask_pixels: Option<u64>,
     /// `source_mask_pixels / usable_pixels`.
     pub source_mask_fraction: Option<f64>,
+    /// Meshes restored to detector-only support in the experimental pass-2 mask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_source_mask_meshes: Option<u32>,
     /// Usable pixels whose RMS is locally invalid (`n_inv`).
     pub invalid_rms_pixels: Option<u64>,
     /// `n_inv / usable_pixels`.
@@ -275,6 +278,9 @@ pub enum NoisePolicy {
     /// cell, with a frame-wide fallback above `rms_max_invalid_fraction`.
     #[default]
     MaskedLocalV2,
+    /// Keep detector-only support where source masking would discard a mesh.
+    #[serde(rename = "masked_local_v2_1")]
+    MaskedLocalV21,
 }
 
 impl NoisePolicy {
@@ -282,6 +288,7 @@ impl NoisePolicy {
         match self {
             NoisePolicy::FrameWideV1 => "frame_wide_v1",
             NoisePolicy::MaskedLocalV2 => "masked_local_v2",
+            NoisePolicy::MaskedLocalV21 => "masked_local_v2_1",
         }
     }
 }
@@ -815,11 +822,11 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
         "maskthresh": 0.0,
         "min_meshes_per_axis": params.min_meshes_per_axis,
     });
-    if params.noise_policy == NoisePolicy::MaskedLocalV2 {
+    if params.noise_policy != NoisePolicy::FrameWideV1 {
         let object = config.as_object_mut().expect("a JSON object");
         object.insert(
             "noise_policy".into(),
-            serde_json::json!(NoisePolicy::MaskedLocalV2.id()),
+            serde_json::json!(params.noise_policy.id()),
         );
         object.insert(
             "source_mask".into(),
@@ -838,6 +845,12 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
                 "max_invalid_fraction": params.rms_max_invalid_fraction,
             }),
         );
+        if params.noise_policy == NoisePolicy::MaskedLocalV21 {
+            object.insert(
+                "source_mask_mesh_support".into(),
+                serde_json::json!("restore_detector_only"),
+            );
+        }
     }
     config
 }

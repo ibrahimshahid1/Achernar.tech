@@ -139,6 +139,41 @@ def test_source_mask_and_pass2(sep):
     np.testing.assert_array_equal(bg.rms_map, b2.rms(dtype=np.float32))
 
 
+def test_experimental_mesh_support_keeps_detector_mask_and_original_limits(sep, monkeypatch):
+    shape = (140, 135)  # partial right and bottom meshes
+    detector = np.zeros(shape, dtype=bool)
+    detector[0, -1] = True
+    detector[64:128, 64:128] = True  # unsupported before pass 2
+    source = np.zeros(shape, dtype=bool)
+    source[:64, -7:] = True  # push one partial tile below half support
+    source[:22, :64] = True  # retain useful masking on a supported tile
+    image = np.random.default_rng(11803).normal(1000.0, 7.0, shape).astype(np.float32)
+    image[detector] = np.nan
+    monkeypatch.setattr(pm, "_source_mask_extract", lambda *args: ([object()], None))
+    monkeypatch.setattr(pm, "build_source_mask", lambda *args: source.copy())
+
+    params = pm.SepBackgroundParams(noise_policy="masked_local_v2_1")
+    original = pm.estimate_spatial_background(image)
+    candidate = pm.estimate_spatial_background(image, params=params)
+    assert candidate.meshes_supported == original.meshes_supported + 1
+    assert candidate.meshes_supported == candidate.meshes_total - 1
+    assert candidate.refinement["restored_source_mask_meshes"] == 1
+    assert candidate.refinement["source_mask_pixels"] == original.refinement["source_mask_pixels"]
+    assert pm.labeller_label_version(params, pm.StarGateParams()) not in pm.READABLE_LABEL_VERSIONS
+
+    effective = detector | source
+    effective[:64, -7:] = detector[:64, -7:]
+    expected = sep.Background(np.where(effective, 0.0, image), mask=effective.astype(np.uint8),
+                              bw=64, bh=64, fw=3, fh=3)
+    np.testing.assert_array_equal(candidate.background_map, expected.back(dtype=np.float32))
+    np.testing.assert_array_equal(candidate.raw_rms_map, expected.rms(dtype=np.float32))
+
+    tight = pm.SepBackgroundParams(noise_policy="masked_local_v2_1", source_mask_max_fraction=1e-4)
+    refusal = pm.estimate_spatial_background(image, params=tight)
+    assert refusal.refinement["pass2_skipped_reason"] == "source_mask_too_large"
+    assert "restored_source_mask_meshes" not in refusal.refinement
+
+
 def test_pass2_is_skipped_for_a_giant_source_mask(sep):
     """A dense field (529 stars every 11 px): segmentation plus 3x ellipses
     cover more than half of the frame."""

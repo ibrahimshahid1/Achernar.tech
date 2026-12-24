@@ -382,6 +382,8 @@ min_meshes_per_axis = 2             # smaller frames: frame_smaller_than_mesh_gr
 # star support (reason rms_map_locally_invalid) instead of withholding the
 # catalog. "frame_wide_v1": decision D-018, one bad RMS pixel makes the
 # noise unresolved for the whole frame (configuration hash unchanged).
+# "masked_local_v2_1" (experimental): retain detector-only support in each
+# mesh that source masking would push below SEP's 50% support threshold.
 noise_policy = "masked_local_v2"
 mask_thresh_sigma = 2.0             # source-mask extraction, x max(R1, cell floor)
 mask_minarea = 5

@@ -226,6 +226,29 @@ def test_method_resolution_and_matrix():
         blend_test="peak_count_v1", regroup_deblended=False).config_sha256()
 
 
+def test_experimental_mesh_method_and_cases_cannot_reenter_v2_holdout(tmp_path):
+    methods = ["python_sep__n21g2", "rust_sep__n21g2"]
+    assert RB.resolve_methods(methods) == methods
+    assert RB.resolve_methods(["mesh_support_candidate"]) == methods
+    assert not set(methods).intersection(RB.resolve_methods(["matrix", "python", "rust"]))
+    with pytest.raises(SystemExit) as rejected:
+        RB.main(["--out", str(tmp_path), "--split", "holdout", "--methods", *methods])
+    assert rejected.value.code == 2
+
+    args = argparse.Namespace(split="holdout", scenarios=["dev_z114_ridge"], holdout_only=False)
+    with pytest.raises(SystemExit, match="experimental development scenario"):
+        RB.build_cases(args)
+    args.split = "dev"
+    core, sweeps, sets = RB.build_cases(args)
+    assert not core and not sweeps and len(sets) == 1
+    frames = sets[0].frames
+    assert len(frames) == 6
+    for empty, stars in zip(frames[::2], frames[1::2]):
+        assert not empty.sources and len(stars.sources) == 24
+        np.testing.assert_array_equal(empty.background, stars.background)
+        np.testing.assert_allclose(stars.image - stars.source_image, empty.image, atol=2e-4, rtol=0)
+
+
 def test_bridge_manifests_use_method_ids_never_plain_backends(tmp_path):
     sc = SC.build_scenario("tiny_frame")
     cases = bridge.write_inputs([sc], tmp_path)

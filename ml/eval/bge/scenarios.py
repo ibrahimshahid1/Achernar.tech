@@ -1628,6 +1628,64 @@ DEV_V2_SWEEPS = {
     "dev_sweep_newtonian": lambda: newtonian_sweep("dev_sweep_newtonian", _dev("dev_sweep_newtonian"), SPLIT_DEV,
                                                    p0=4615.0),
 }
+
+
+def z114_mesh_support_development():
+    """Obstructed-pupil stars on curved sky, with controlled mesh phase.
+
+    These are geometric pupil projections. Optical and detector parameters
+    are scenario inputs, without an instrument-fit or validation claim.
+    """
+    set_id = "dev_z114_mesh_support"
+    seed = 11801
+    width, height = 545, 449  # Include partial tiles on both axes.
+    xx, yy = _grid(width, height)
+    sky = vignetting_background(width, height) + 90.0 * np.exp(-((xx - 310.0) / 46.0) ** 2)
+    frames = []
+    for index, (radius, phase) in enumerate(((12, 32), (24, 32), (36, 32), (24, 0), (36, 0))):
+        centres = [(64 * col + phase + 0.25, 64 * row + phase + 0.75)
+                   for col in (1, 3, 5, 7) for row in (1, 3, 5)]
+        stars = [(x, y, 3e5, _pupil_psf(radius, 0.33, 1.4, 4, 0.035, 0.22,
+                                         modulation=0.18 * abs(x - width / 2) / (width / 2)))
+                 for x, y in centres]
+        params = {"radius_px": radius, "mesh_phase_px": phase, "obstruction_ratio": 0.33,
+                  "spider_vanes": 4, "seeing_sigma_px": 1.4, "flux_adu": 3e5,
+                  "sky": "radial vignetting plus an off-centre diffuse ridge"}
+        frame_id = f"{set_id}_f{index:02d}"
+        frames.append(_v2_frame(frame_id, f"Obstructed-pupil stars, radius {radius} px, phase {phase} px.",
+                                seed, 0, SPLIT_DEV, set_id, stars, params, width, height, sky=sky))
+    return ScenarioSet(set_id, "Z114-inspired obstructed pupils, broad footprints and mesh phase.",
+                       frames, SPLIT_DEV, {"seed": seed, "shared_noise_draw": True})
+
+
+def z114_ridge_development():
+    """Independent paired ridge fields with faint defocused stellar support."""
+    set_id = "dev_z114_ridge"
+    seed = 11802
+    width, height = 480, 384
+    xx, yy = _grid(width, height)
+    frames = []
+    for index, amplitude in enumerate((350.0, 600.0, 850.0)):
+        sky = 900.0 + 0.18 * yy + amplitude * np.exp(-((xx - 105.0 - 0.55 * yy) / 55.0) ** 2)
+        rngs = _frame_rngs(seed, index)
+        psf = _pupil_psf(9.0, 0.33, 1.4, 4, 0.035, 0.22)
+        stars = _star_list(rngs[0], rngs[1], 24, width, height, 1e4, 8e4, psf, margin=26, min_sep=24.0)
+        for stellar in (False, True):
+            params = {"ridge_amplitude_adu": amplitude, "ridge_half_width_px": 55.0, "psf": psf if stellar else None}
+            frame_id = f"{set_id}_a{index}_{'stars' if stellar else 'empty'}"
+            frames.append(_v2_frame(frame_id, f"Diagonal sky ridge {amplitude:.0f} ADU.", seed, index, SPLIT_DEV,
+                                    set_id, stars if stellar else [], params, width, height, sky=sky,
+                                    sigma_adu=6.0, starless=not stellar))
+    return ScenarioSet(set_id, "Diagonal ridge pairs share background and noise, with and without faint stars.",
+                       frames, SPLIT_DEV, {"seed": seed, "paired_noise_draws": True})
+
+
+# These development cases are explicit inputs, outside the frozen v2 matrix.
+DEV_Z114_SETS = {
+    "dev_z114_mesh_support": z114_mesh_support_development,
+    "dev_z114_ridge": z114_ridge_development,
+}
+
 #: Held-out sets (split "holdout"), generated and evaluated once after the
 #: acceptance criteria (ml/eval/bge/acceptance/synthetic-v2.json) were
 #: committed. run_benchmark refuses this split unless that file is tracked

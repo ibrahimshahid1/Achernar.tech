@@ -145,6 +145,11 @@ fn method_variant(id: &str) -> Option<MethodVariant> {
         "rust_sep__n2g1" => (BackgroundBackend::Sep, Some(n2), g1),
         "rust_sep__n1g2" => (BackgroundBackend::Sep, Some(n1), g2),
         "rust_sep__n2g2" => (BackgroundBackend::Sep, Some(n2), g2),
+        "rust_sep__n21g2" => (
+            BackgroundBackend::Sep,
+            Some(NoisePolicy::MaskedLocalV21),
+            g2,
+        ),
         _ => return None,
     };
     Some(MethodVariant {
@@ -422,6 +427,13 @@ mod tests {
                 "rust_sep__n2g2",
                 BackgroundBackend::Sep,
                 NoisePolicy::MaskedLocalV2,
+                BlendTest::DipAnnulusV2,
+                true,
+            ),
+            (
+                "rust_sep__n21g2",
+                BackgroundBackend::Sep,
+                NoisePolicy::MaskedLocalV21,
                 BlendTest::DipAnnulusV2,
                 true,
             ),

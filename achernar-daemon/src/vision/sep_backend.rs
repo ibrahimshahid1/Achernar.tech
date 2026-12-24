@@ -235,7 +235,7 @@ pub fn analyze_sep(
         NoisePolicy::FrameWideV1 => {
             frame_wide_v1(pass1, level1, rms1, &mask, supported, meshes_below_support)
         }
-        NoisePolicy::MaskedLocalV2 => masked_local_v2(
+        NoisePolicy::MaskedLocalV2 | NoisePolicy::MaskedLocalV21 => masked_local_v2(
             frame,
             settings,
             &mask,
@@ -285,7 +285,7 @@ pub fn analyze_sep(
             Some(plane) => (Some(plane), None),
             None => (None, Some(BackgroundReason::InsufficientMeshesForPlane)),
         };
-    let v2 = sep_params.noise_policy == NoisePolicy::MaskedLocalV2;
+    let v2 = sep_params.noise_policy != NoisePolicy::FrameWideV1;
 
     let config = sep_background_config_json(sep_params);
     let result = BackgroundResult {
@@ -755,12 +755,13 @@ fn masked_local_v2(
     let (width, height) = (frame.width, frame.height);
     let sep = &settings.sep;
     let mut refinement = NoiseRefinement {
-        noise_policy: NoisePolicy::MaskedLocalV2,
+        noise_policy: sep.noise_policy,
         pass2_used: false,
         pass2_skipped_reason: None,
         source_mask_objects: None,
         source_mask_pixels: None,
         source_mask_fraction: None,
+        restored_source_mask_meshes: None,
         invalid_rms_pixels: None,
         invalid_rms_fraction: None,
         detection_area_fraction: None,
@@ -793,7 +794,19 @@ fn masked_local_v2(
                 for (c, &m) in combined.iter_mut().zip(mask) {
                     *c |= m;
                 }
-                let supported = mesh_support(Some(&combined), width, height, grid);
+                let mut supported = mesh_support(Some(&combined), width, height, grid);
+                if sep.noise_policy == NoisePolicy::MaskedLocalV21
+                    && fraction <= sep.mask_max_fraction
+                {
+                    refinement.restored_source_mask_meshes = Some(restore_source_mask_meshes(
+                        &mut combined,
+                        mask,
+                        &pass1.supported,
+                        &mut supported,
+                        width,
+                        grid,
+                    ));
+                }
                 let below = supported.iter().filter(|ok| !**ok).count();
                 if fraction > sep.mask_max_fraction || below == supported.len() {
                     refinement.pass2_skipped_reason = Some(Pass2SkipReason::SourceMaskTooLarge);
@@ -853,6 +866,35 @@ fn masked_local_v2(
         floor: validity.floor,
         refinement: Some(refinement),
     })
+}
+
+/// Keep the detector-only input in each newly unsupported mesh. SEP still
+/// estimates, filters and interpolates one coherent grid for the whole frame.
+fn restore_source_mask_meshes(
+    combined: &mut [u8],
+    detector: &[u8],
+    initial: &[bool],
+    supported: &mut [bool],
+    width: usize,
+    grid: MeshGrid,
+) -> u32 {
+    let height = combined.len() / width;
+    let mut restored = 0;
+    for (index, ok) in supported.iter_mut().enumerate() {
+        if *ok || !initial[index] {
+            continue;
+        }
+        let x = (index % grid.nx) * grid.bw;
+        let y = (index / grid.nx) * grid.bh;
+        let end_x = (x + grid.bw).min(width);
+        for row in y..(y + grid.bh).min(height) {
+            let pixels = row * width + x..row * width + end_x;
+            combined[pixels.clone()].copy_from_slice(&detector[pixels]);
+        }
+        *ok = true;
+        restored += 1;
+    }
+    restored
 }
 
 /// SEP background with the combined detector + source mask, and its maps.
@@ -1633,6 +1675,32 @@ mod tests {
         assert!(
             (star.peak_residual - (pixels[80 * width + 96] - level[80 * width + 96])).abs() < 1e-3
         );
+    }
+
+    #[test]
+    fn mesh_support_candidate_restores_only_newly_unsupported_tiles() {
+        let (width, height) = (5, 3);
+        let grid = MeshGrid::for_frame(width, height, 2, 2);
+        let detector = [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0];
+        let mut combined = [1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0];
+        let initial = mesh_support(Some(&detector), width, height, grid);
+        let mut supported = mesh_support(Some(&combined), width, height, grid);
+        assert_eq!(initial, [true, true, true, false, true, true]);
+        assert_eq!(supported, [false, true, false, false, true, true]);
+        assert_eq!(
+            restore_source_mask_meshes(
+                &mut combined,
+                &detector,
+                &initial,
+                &mut supported,
+                width,
+                grid
+            ),
+            2
+        );
+        assert_eq!(supported, initial);
+        assert_eq!(combined, [1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0]);
+        assert_eq!(mesh_support(Some(&combined), width, height, grid), initial);
     }
 
     #[test]
