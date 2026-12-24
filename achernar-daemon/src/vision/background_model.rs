@@ -183,6 +183,9 @@ pub struct NoiseRefinement {
     /// Effective [width, height] of the experimental adaptive grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_mesh_px: Option<[u32; 2]>,
+    /// Unmasked pixels whose stored f32 level changed under v2.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuum_pixels: Option<u64>,
     /// Usable pixels whose RMS is locally invalid (`n_inv`).
     pub invalid_rms_pixels: Option<u64>,
     /// `n_inv / usable_pixels`.
@@ -287,6 +290,9 @@ pub enum NoisePolicy {
     /// Experimental v2.1 with finer meshes under an extended sky ridge.
     #[serde(rename = "masked_local_v2_2")]
     MaskedLocalV22,
+    /// Development experiment protecting sharp edges during sky correction.
+    #[serde(rename = "masked_local_v2_3")]
+    MaskedLocalV23,
 }
 
 pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
@@ -304,7 +310,11 @@ pub(super) fn ridge_filter(fw: u32, fh: u32) -> [u32; 2] {
 
 impl NoisePolicy {
     pub(super) fn restores_mesh_support(self) -> bool {
-        matches!(self, Self::MaskedLocalV21 | Self::MaskedLocalV22)
+        self == Self::MaskedLocalV21 || self.adaptive_grid()
+    }
+
+    pub(super) fn adaptive_grid(self) -> bool {
+        matches!(self, Self::MaskedLocalV22 | Self::MaskedLocalV23)
     }
 
     pub fn id(self) -> &'static str {
@@ -313,6 +323,7 @@ impl NoisePolicy {
             NoisePolicy::MaskedLocalV2 => "masked_local_v2",
             NoisePolicy::MaskedLocalV21 => "masked_local_v2_1",
             NoisePolicy::MaskedLocalV22 => "masked_local_v2_2",
+            NoisePolicy::MaskedLocalV23 => "masked_local_v2_3",
         }
     }
 }
@@ -869,7 +880,10 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
                 "max_invalid_fraction": params.rms_max_invalid_fraction,
             }),
         );
-        if params.noise_policy == NoisePolicy::MaskedLocalV22 {
+        if params.noise_policy == NoisePolicy::MaskedLocalV23 {
+            object.insert("continuum".into(), super::ridge_continuum::config());
+        }
+        if params.noise_policy.adaptive_grid() {
             object.insert(
                 "ridge_mesh".into(),
                 serde_json::json!({

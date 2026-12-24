@@ -284,6 +284,30 @@ def test_rust_port_gate_order_caps_and_crop(sep):
     assert pm.rust_extract_crop(256, 256, 128.5, 128.49, 32) == (113, 112, 32, 32)
 
 
+def test_shape_guard_keeps_catalog_and_only_rejects_on_corrected_sky():
+    gates = pm.StarGateParams(footprint_shape=True)
+    assert gates.config_sha256() == "3f16ddefbf12574aba827fcbc6689dfd29e40bc8a91524d2680d4648cdd86f06"
+    image = (SKY + _gauss(96, 48, 48, 2, 2e4)).astype(np.float32)
+    row = dict(x=48, y=48, npix=25, flux=2e4, peak_raw=1800, xmin=42, xmax=54,
+               ymin=42, ymax=54, a=4, b=2, deblended=False)
+    stars, _ = pm.focus_candidates_from_catalog([row], None, gates)
+    assert stars[0].elongated_footprint
+    kwargs = dict(field_kind="map", level=np.full_like(image, SKY), rms=np.full_like(image, NOISE))
+    before = pm.focus_quality(image, stars, gates=gates, **kwargs)
+    after = pm.focus_quality(image, stars, gates=gates, continuum_applied=True, **kwargs)
+    assert before["candidates"] == after["candidates"]
+    assert len(before["used_stars"]) == 1
+    assert after["star_rejections"]["elongated"] == 1
+    assert not after["used_stars"]
+    assert pm.focus_quality(image, stars, gates=V2, continuum_applied=True, **kwargs)["used_stars"]
+    children, _ = pm.focus_candidates_from_catalog([dict(row, deblended=True)], None, gates)
+    assert not children[0].elongated_footprint
+    assert not pm._elongated_footprint(20, 13)
+    assert pm._elongated_footprint(20, 12.99)
+    assert not pm._elongated_footprint(np.nan, 1)
+    assert not pm._elongated_footprint(0, 0)
+
+
 def test_legacy_crop_sky_and_median_conventions():
     assert pm.rust_local_sky_stats(np.array([1.0, 2.0, 3.0, 4.0], np.float32))[0] == pytest.approx(2.5)
     assert pm.rust_legacy_crop_sky(np.array([1.0, 2.0, 3.0, 4.0], np.float32))[0] == 3.0  # nearest rank

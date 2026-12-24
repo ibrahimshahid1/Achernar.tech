@@ -45,14 +45,17 @@ RUST_VARIANT_IDS = tuple(bridge.RUST_VARIANTS)
 DEFAULT_METHODS = PY_METHODS + tuple(RUST_METHODS)
 MESH_METHODS = ("python_sep__n21g2", "rust_sep__n21g2")
 RIDGE_METHODS = ("python_sep__n22g2", "rust_sep__n22g2")
-EXPERIMENTAL_METHODS = MESH_METHODS + RIDGE_METHODS
+CONTINUUM_METHODS = ("python_sep__n23g2", "rust_sep__n23g2")
+SHAPE_METHODS = ("python_sep__n23g4", "rust_sep__n23g4")
+EXPERIMENTAL_METHODS = MESH_METHODS + RIDGE_METHODS + CONTINUUM_METHODS + SHAPE_METHODS
 V2_PY_VARIANTS = tuple(m for m in PY_VARIANTS if m not in EXPERIMENTAL_METHODS)
 V2_RUST_VARIANTS = tuple(m for m in RUST_VARIANT_IDS if m not in EXPERIMENTAL_METHODS)
 MATRIX_METHODS = PY_METHODS + V2_PY_VARIANTS + V2_RUST_VARIANTS
 METHOD_GROUPS = {"default": DEFAULT_METHODS, "matrix": MATRIX_METHODS, "python": PY_METHODS + V2_PY_VARIANTS,
                  "python_variants": V2_PY_VARIANTS, "rust": tuple(RUST_METHODS) + V2_RUST_VARIANTS,
                  "rust_variants": V2_RUST_VARIANTS, "mesh_support_candidate": MESH_METHODS,
-                 "ridge_candidate": RIDGE_METHODS}
+                 "ridge_candidate": RIDGE_METHODS, "continuum_candidate": CONTINUUM_METHODS,
+                 "shape_candidate": SHAPE_METHODS}
 ACCEPTANCE_RELPATH = "ml/eval/bge/acceptance/synthetic-v2.json"
 METHOD_INFO = {
     "python_sep": {"kind": "python_reference", "label": PM.METHOD_LABELS["python_sep"]},
@@ -552,7 +555,7 @@ PARITY_INVALID_RMS_FRACTION = 1e-3
 #: Accepted stars are the same star when their positions agree within this.
 PARITY_STAR_POSITION_PX = 0.01
 REFINEMENT_EXACT_KEYS = ("noise_policy", "pass2_used", "pass2_skipped_reason", "source_mask_objects",
-                         "source_mask_pixels", "restored_source_mask_meshes", "effective_mesh_px")
+                         "source_mask_pixels", "restored_source_mask_meshes", "effective_mesh_px", "continuum_pixels")
 
 
 def accepted_set_parity(py_used, rs_used) -> dict:
@@ -618,7 +621,7 @@ def parity_v2(py_rec, rs_rec, py_art, rs_art) -> dict:
     out["all_agree"] = bool(out["statuses_agree"] and out["reasons_agree"] and out["refinement_agree"]
                             and out["catalog_platform_aware_agree"] and out["tallies_agree"]
                             and out["gate_diagnostics_agree"] and out["accepted"]["agree"])
-    if (pr or {}).get("noise_policy") in ("masked_local_v2_1", "masked_local_v2_2"):
+    if (pr or {}).get("noise_policy") in ("masked_local_v2_1", "masked_local_v2_2", "masked_local_v2_3"):
         out["background_config_sha_agree"] = pb.get("config_sha256") == rb.get("config_sha256")
         if pb.get("level_status") == "measured":
             map_comparison = parity(py_art, rs_art, py_rec, rs_rec)
@@ -627,6 +630,8 @@ def parity_v2(py_rec, rs_rec, py_art, rs_art) -> dict:
                 out[f"{key}_within_d006_bound"] = map_comparison.get(f"{key}_within_d006_bound", False)
                 out["all_agree"] &= out[f"{key}_within_d006_bound"]
         out["all_agree"] &= out["background_config_sha_agree"]
+        if pr.get("noise_policy") == "masked_local_v2_3":
+            out["all_agree"] &= bool(out["star_gates_sha_agree"])
     return out
 
 
@@ -783,6 +788,13 @@ def main(argv=None) -> int:
     # ---- fixtures
     core, sweeps, sets = build_cases(args)
     cases = core + [fr for sw in sweeps for fr in sw.frames] + [fr for st in sets for fr in st.frames]
+    # Bridge files, truth records and parity results are all keyed by frame
+    # ID. Reject collisions before any scenario can overwrite another.
+    seen = set()
+    for frame in cases:
+        if frame.id in seen:
+            ap.error(f"duplicate benchmark frame ID: {frame.id}")
+        seen.add(frame.id)
     group_of = {sc.id: "core" for sc in core}
     split_of = {sc.id: SC.SPLIT_DEV for sc in core}
     pre_existing = {sc.id: sc.id in SC.PRE_EXISTING_SCENARIOS for sc in core}
@@ -821,8 +833,10 @@ def main(argv=None) -> int:
         "sep_background_masked_local_v2": PM.sep_background_config_for("masked_local_v2"),
         "sep_background_masked_local_v2_1": PM.sep_background_config_for("masked_local_v2_1"),
         "sep_background_masked_local_v2_2": PM.sep_background_config_for("masked_local_v2_2"),
+        "sep_background_masked_local_v2_3": PM.sep_background_config_for("masked_local_v2_3"),
         "star_gates_peak_count_v1": LM.StarGateParams(blend_test="peak_count_v1", regroup_deblended=False).config(),
         "star_gates_dip_annulus_v2": LM.StarGateParams().config(),
+        "star_gates_footprint_shape": LM.StarGateParams(footprint_shape=True).config(),
     }
     config_hashes = {k: config_sha256(v) for k, v in configs.items()}
     contract = {

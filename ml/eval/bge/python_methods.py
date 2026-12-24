@@ -115,6 +115,8 @@ PYTHON_SEP_VARIANTS = {
     "python_sep__n2g2": {"noise_policy": "masked_local_v2", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
     "python_sep__n21g2": {"noise_policy": "masked_local_v2_1", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
     "python_sep__n22g2": {"noise_policy": "masked_local_v2_2", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
+    "python_sep__n23g2": {"noise_policy": "masked_local_v2_3", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
+    "python_sep__n23g4": {"noise_policy": "masked_local_v2_3", "blend_test": "dip_annulus_v2", "regroup_deblended": True, "footprint_shape": True},
 }
 #: SEP's BIG sentinel: the daemon also masks |value| >= 1e30 (usable_data_value).
 SEP_BIG = 1e30
@@ -125,6 +127,8 @@ METHOD_LABELS = {
     "python_sep__n2g2": "Python reference of the daemon SEP path: masked_local_v2 noise, dip_annulus_v2 + regrouping",
     "python_sep__n21g2": "Python reference of the experimental SEP mesh-support policy, dip_annulus_v2 + regrouping",
     "python_sep__n22g2": "Python reference of the experimental SEP adaptive ridge mesh policy, dip_annulus_v2 + regrouping",
+    "python_sep__n23g2": "Python reference of the experimental SEP ridge continuum policy, dip_annulus_v2 + regrouping",
+    "python_sep__n23g4": "Python reference of the experimental SEP ridge continuum policy, dip_annulus_v2 + regrouping + corrected-sky footprint ellipticity",
     "python_sep": "Python SEP 1.4.1 reference (spatial mesh background + RMS map)",
     "python_global_scalar": "Python comparator: global sigma-clipped scalar background (not the Rust legacy method)",
     "oracle_true_background": "Oracle comparator: simulated truth B and R (not a method)",
@@ -632,6 +636,8 @@ def variant_star_gates(method: str):
     g = suffix[-2:]
     if g == "g1":
         return LM.StarGateParams(blend_test="peak_count_v1", regroup_deblended=False)
+    if g == "g4":
+        return LM.StarGateParams(footprint_shape=True)
     if g == "g2":
         return LM.StarGateParams(blend_test="dip_annulus_v2", regroup_deblended=True)
     raise KeyError(method)
@@ -784,6 +790,7 @@ def detect_and_gate(image: np.ndarray, masks: dict, estimate: BackgroundEstimate
     rows = LM.sep_catalog_rows(objects, data, sep)
     candidates, families = LM.focus_candidates_from_catalog(rows, segmap, gates)
     quality = LM.focus_quality(data, candidates, gates=gates, field_kind="map", level=back,
+                               continuum_applied=(estimate.refinement or {}).get("continuum_pixels", 0) > 0,
                                rms=np.asarray(estimate.rms, dtype=np.float32), masks=masks, invalid_mask=invalid,
                                saturation_adu=saturation_adu)
     out.update(

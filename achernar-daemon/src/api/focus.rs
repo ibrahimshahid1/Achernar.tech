@@ -4439,6 +4439,7 @@ mod tests {
             source_mask_fraction: Some(0.01),
             restored_source_mask_meshes: None,
             effective_mesh_px: None,
+            continuum_pixels: None,
             invalid_rms_pixels: Some(0),
             invalid_rms_fraction: Some(0.0),
             detection_area_fraction: Some(1.0),

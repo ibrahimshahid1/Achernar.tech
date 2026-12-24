@@ -129,10 +129,12 @@ fn method_variant(id: &str) -> Option<MethodVariant> {
         StarGateSettings {
             blend_test: BlendTest::PeakCountV1,
             regroup_deblended: false,
+            footprint_shape: false,
         },
         StarGateSettings {
             blend_test: BlendTest::DipAnnulusV2,
             regroup_deblended: true,
+            footprint_shape: false,
         },
     );
     let (n1, n2) = (NoisePolicy::FrameWideV1, NoisePolicy::MaskedLocalV2);
@@ -154,6 +156,19 @@ fn method_variant(id: &str) -> Option<MethodVariant> {
             BackgroundBackend::Sep,
             Some(NoisePolicy::MaskedLocalV22),
             g2,
+        ),
+        "rust_sep__n23g2" => (
+            BackgroundBackend::Sep,
+            Some(NoisePolicy::MaskedLocalV23),
+            g2,
+        ),
+        "rust_sep__n23g4" => (
+            BackgroundBackend::Sep,
+            Some(NoisePolicy::MaskedLocalV23),
+            StarGateSettings {
+                footprint_shape: true,
+                ..g2
+            },
         ),
         _ => return None,
     };
@@ -391,7 +406,8 @@ mod tests {
             gates,
             StarGateSettings {
                 blend_test: BlendTest::PeakCountV1,
-                regroup_deblended: false
+                regroup_deblended: false,
+                footprint_shape: false,
             }
         );
         // Without overlays a plain backend runs the v2 defaults.
@@ -449,8 +465,23 @@ mod tests {
                 BlendTest::DipAnnulusV2,
                 true,
             ),
+            (
+                "rust_sep__n23g2",
+                BackgroundBackend::Sep,
+                NoisePolicy::MaskedLocalV23,
+                BlendTest::DipAnnulusV2,
+                true,
+            ),
+            (
+                "rust_sep__n23g4",
+                BackgroundBackend::Sep,
+                NoisePolicy::MaskedLocalV23,
+                BlendTest::DipAnnulusV2,
+                true,
+            ),
         ] {
             let (settings, gates) = case_settings(&manifest, &case, id).unwrap();
+            assert_eq!(gates.footprint_shape, id == "rust_sep__n23g4");
             assert_eq!(settings.backend, backend, "{id}");
             assert_eq!(settings.sep.noise_policy, policy, "{id}");
             assert_eq!(settings.sep.bw, 32, "{id}: other settings still merge");

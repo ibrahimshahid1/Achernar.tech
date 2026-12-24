@@ -482,3 +482,60 @@ def test_adaptive_mesh_removes_starless_ridge_residuals_and_recovers_pupils():
             previous, _ = RB.run_python(frame, "python_sep__n21g2")
             assert rec["metrics"]["hfr"]["n_matched"] >= previous["metrics"]["hfr"]["n_matched"] > 0
             assert rec["metrics"]["background"]["rmse_adu"] < previous["metrics"]["background"]["rmse_adu"]
+
+
+@pytest.mark.parametrize("group,suffix", [("continuum_candidate", "n23g2"), ("shape_candidate", "n23g4")])
+def test_continuum_candidate_is_explicit_and_development_only(tmp_path, group, suffix):
+    methods = [f"python_sep__{suffix}", f"rust_sep__{suffix}"]
+    assert RB.resolve_methods([group]) == methods
+    assert not set(methods).intersection(RB.resolve_methods(["matrix", "python", "rust", "default"]))
+    for method in methods:
+        with pytest.raises(SystemExit) as rejected:
+            RB.main(["--out", str(tmp_path), "--split", "holdout", "--methods", method])
+        assert rejected.value.code == 2
+
+
+def test_duplicate_frame_ids_fail_before_bridge_inputs(tmp_path, monkeypatch, capsys):
+    frame = next(SC._thin_ridge_frames(132302, "dev_z114_thin_ridge"))
+    monkeypatch.setattr(RB, "build_cases", lambda args: ([frame, frame], [], []))
+    with pytest.raises(SystemExit) as rejected:
+        RB.main(["--out", str(tmp_path), "--split", "dev", "--methods", "shape_candidate"])
+    assert rejected.value.code == 2
+    assert "duplicate benchmark frame ID" in capsys.readouterr().err
+    assert not (tmp_path / "bridge_inputs").exists()
+
+
+def test_thin_ridge_pair_shares_truth_and_noise():
+    frames = SC._thin_ridge_frames(132302, "dev_z114_thin_ridge")
+    empty, stellar = next(frames), next(frames)
+    assert not empty.sources and len(stellar.sources) == 12
+    assert empty.metadata["split"] == stellar.metadata["split"] == "dev"
+    assert empty.metadata["scenario_set"] == stellar.metadata["scenario_set"] == "dev_z114_thin_ridge"
+    assert np.allclose(stellar.image - stellar.source_image, empty.image, atol=0.001, rtol=0)
+    g2, _ = RB.run_python(stellar, "python_sep__n23g2")
+    g4, _ = RB.run_python(stellar, "python_sep__n23g4")
+    assert g2["detection_ran"] and g4["detection_ran"]
+    assert g2["metrics"]["detection"] == g4["metrics"]["detection"]
+
+
+def test_continuum_preserves_raw_extraction_and_broad_moffat_wings():
+    frames = SC._ridge_stress_frames(2026122406, "dev_z114_ridge_stress")
+    empty, stellar = next(frames), next(frames)
+    for frame in (empty, stellar):
+        rec, art = RB.run_python(frame, "python_sep__n23g2")
+        assert rec["status"] == "completed" and rec["detection_ran"]
+        assert rec["refinement"]["continuum_pixels"] > 0
+        assert rec["n_candidates"] == len(art["candidates"])
+        if not frame.sources:
+            assert rec["n_candidates"] == rec["n_accepted"] == 0
+        else:
+            assert rec["metrics"]["hfr"]["n_matched"] > 0
+    # Broad, smooth wings can pass the two-sided flank test. The gradient
+    # directions rotate around each star within a 48 px patch.
+    sweep = SC.sweep_moffat_fixed()
+    for frame in (sweep.frames[0], sweep.frames[-1]):
+        baseline, _ = RB.run_python(frame, "python_sep__n22g2")
+        trial, _ = RB.run_python(frame, "python_sep__n23g2")
+        assert trial["status"] == "completed"
+        assert trial["refinement"]["continuum_pixels"] == 0
+        assert trial["accepted_stars"] == baseline["accepted_stars"]

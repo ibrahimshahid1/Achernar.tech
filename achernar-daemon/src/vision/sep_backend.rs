@@ -278,8 +278,14 @@ pub fn analyze_sep(
             reason: "mesh size must be at least 1 px".into(),
         }));
     }
-    if sep_params.noise_policy == NoisePolicy::MaskedLocalV22
-        && has_extended_ridge(frame, &mask, params.bw, params.bh)
+    let continuum = if sep_params.noise_policy == NoisePolicy::MaskedLocalV23 {
+        super::ridge_continuum::Continuum::prepare(frame, &mask)
+    } else {
+        None
+    };
+    if sep_params.noise_policy.adaptive_grid()
+        && params.bw.min(params.bh) / RIDGE_MESH_DIVISOR >= RIDGE_MIN_TILE_PX
+        && (continuum.is_some() || has_extended_ridge(frame, &mask, params.bw, params.bh))
     {
         params.bw /= RIDGE_MESH_DIVISOR;
         params.bh /= RIDGE_MESH_DIVISOR;
@@ -309,28 +315,32 @@ pub fn analyze_sep(
     let level1 = pass1.back_array().map_err(|e| backend_failure(&e))?;
     let rms1 = pass1.rms_array().map_err(|e| backend_failure(&e))?;
 
-    let maps = match sep_params.noise_policy {
+    let mut maps = match sep_params.noise_policy {
         NoisePolicy::FrameWideV1 => {
             frame_wide_v1(pass1, level1, rms1, &mask, supported, meshes_below_support)
         }
-        NoisePolicy::MaskedLocalV2 | NoisePolicy::MaskedLocalV21 | NoisePolicy::MaskedLocalV22 => {
-            masked_local_v2(
-                frame,
-                settings,
-                &mask,
-                usable_pixels,
-                &params,
-                grid,
-                Pass {
-                    background: pass1,
-                    level: level1,
-                    rms: rms1,
-                    supported,
-                    meshes_below_support,
-                },
-            )?
-        }
+        NoisePolicy::MaskedLocalV2
+        | NoisePolicy::MaskedLocalV21
+        | NoisePolicy::MaskedLocalV22
+        | NoisePolicy::MaskedLocalV23 => masked_local_v2(
+            frame,
+            settings,
+            &mask,
+            usable_pixels,
+            &params,
+            grid,
+            Pass {
+                background: pass1,
+                level: level1,
+                rms: rms1,
+                supported,
+                meshes_below_support,
+            },
+        )?,
     };
+    if let (Some(correction), Some(record)) = (continuum, maps.refinement.as_mut()) {
+        record.continuum_pixels = Some(correction.apply(&mut maps.pass.level, width, &mask));
+    }
     let NoiseMaps {
         pass:
             Pass {
@@ -402,7 +412,9 @@ pub fn analyze_sep(
             saturation_evidence: frame.saturation_evidence().to_string(),
         },
         level: Some(background.global_level()),
-        level_definition: if v2 {
+        level_definition: if sep_params.noise_policy == NoisePolicy::MaskedLocalV23 {
+            format!("{LEVEL_DEFINITION}{LEVEL_DEFINITION_V2_SUFFIX} Scalar, mesh and plane describe SEP before the smooth residual correction applied to the pixel level map.")
+        } else if v2 {
             format!("{LEVEL_DEFINITION}{LEVEL_DEFINITION_V2_SUFFIX}")
         } else {
             LEVEL_DEFINITION.to_string()
@@ -842,7 +854,10 @@ fn masked_local_v2(
         source_mask_pixels: None,
         source_mask_fraction: None,
         restored_source_mask_meshes: None,
-        effective_mesh_px: (sep.noise_policy == NoisePolicy::MaskedLocalV22)
+        continuum_pixels: (sep.noise_policy == NoisePolicy::MaskedLocalV23).then_some(0),
+        effective_mesh_px: sep
+            .noise_policy
+            .adaptive_grid()
             .then_some([grid.bw as u32, grid.bh as u32]),
         invalid_rms_pixels: None,
         invalid_rms_fraction: None,

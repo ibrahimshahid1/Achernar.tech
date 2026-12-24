@@ -97,6 +97,7 @@ LABEL_VERSION = "fqe_sep_spatial_v3"
 LABEL_VERSION_V2 = "fqe_sep_spatial_v2"
 LABEL_VERSION_EXPERIMENTAL = "fqe_sep_spatial_v3_mesh_support_experimental"
 LABEL_VERSION_RIDGE = "fqe_sep_spatial_v3_ridge_mesh_experimental"
+LABEL_VERSION_CONTINUUM = "fqe_sep_spatial_v3_continuum_experimental"
 READABLE_LABEL_VERSIONS = (LABEL_VERSION_V2, LABEL_VERSION)
 
 # SEP noise-map policies (spec §3). frame_wide_v1 is the D-018 behaviour.
@@ -104,7 +105,9 @@ NOISE_POLICY_FRAME_WIDE_V1 = "frame_wide_v1"
 NOISE_POLICY_MASKED_LOCAL_V2 = "masked_local_v2"
 NOISE_POLICY_MASKED_LOCAL_V21 = "masked_local_v2_1"
 NOISE_POLICY_MASKED_LOCAL_V22 = "masked_local_v2_2"
-RESTORE_MESH_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V21, NOISE_POLICY_MASKED_LOCAL_V22)
+NOISE_POLICY_MASKED_LOCAL_V23 = "masked_local_v2_3"
+RIDGE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V22, NOISE_POLICY_MASKED_LOCAL_V23)
+RESTORE_MESH_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V21, *RIDGE_POLICIES)
 NOISE_POLICIES = (NOISE_POLICY_FRAME_WIDE_V1, NOISE_POLICY_MASKED_LOCAL_V2, *RESTORE_MESH_POLICIES)
 RIDGE_MESH_DIVISOR = 4
 RIDGE_MIN_TILE_PX = 16
@@ -327,7 +330,7 @@ class SepBackgroundParams:
             }
             if self.noise_policy in RESTORE_MESH_POLICIES:
                 config["source_mask_mesh_support"] = "restore_detector_only"
-            if self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
+            if self.noise_policy in RIDGE_POLICIES:
                 config["ridge_mesh"] = {
                     "rule": "majority_two_sided_peak_v1",
                     "divisor": RIDGE_MESH_DIVISOR,
@@ -335,6 +338,10 @@ class SepBackgroundParams:
                     "prominence_iqr": RIDGE_PROMINENCE_IQR,
                     "refined_filter": list(_ridge_filter(self.fw, self.fh)),
                 }
+            if self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+                from ml.labels import ridge_continuum
+
+                config["continuum"] = ridge_continuum.config()
         return config
 
     def config_sha256(self, library_version: str = SEP_PINNED_VERSION) -> str:
@@ -990,8 +997,14 @@ def estimate_spatial_background(
             params, version, units, shape, [REASON_FRAME_SMALLER_THAN_MESH_GRID], **common
         )
     grid_params = params
-    if (params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22
-            and _has_extended_ridge(data, excluded, params.bw, params.bh)):
+    continuum = None
+    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+        from ml.labels import ridge_continuum
+
+        continuum = ridge_continuum.prepare(data, excluded)
+    if (params.noise_policy in RIDGE_POLICIES
+            and min(params.bw, params.bh) // RIDGE_MESH_DIVISOR >= RIDGE_MIN_TILE_PX
+            and (continuum is not None or _has_extended_ridge(data, excluded, params.bw, params.bh))):
         fw, fh = _ridge_filter(params.fw, params.fh)
         grid_params = replace(params, bw=params.bw // RIDGE_MESH_DIVISOR, bh=params.bh // RIDGE_MESH_DIVISOR,
                               fw=fw, fh=fh)
@@ -1008,7 +1021,7 @@ def estimate_spatial_background(
         return _masked_local_v2_background(
             sep, version, data, mask, excluded, params,
             detection_params if detection_params is not None else SepDetectionParams(),
-            units, shape, common, mesh, initial_support, grid_params,
+            units, shape, common, mesh, initial_support, grid_params, continuum,
         )
 
     # Masked pixels are excluded by SEP, but NaN/inf must not reach the
@@ -1170,7 +1183,7 @@ def local_rms_validity(rms_map, usable_mask, mesh_sigmas, mesh_grid, fraction: f
 
 def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepBackgroundParams,
                                 detection: "SepDetectionParams", units, shape, common, mesh,
-                                initial_support, grid_params) -> SpatialBackground:
+                                initial_support, grid_params, continuum) -> SpatialBackground:
     """``masked_local_v2`` (docs/bge-v2-spec.md §3): two passes and local validity.
 
     1. Pass 1 = the frame_wide_v1 SEP call (``B1, R1``); ``S1`` is recovered
@@ -1310,8 +1323,10 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
         "invalid_rms_fraction": invalid_fraction,
         "detection_area_fraction": detection_area_fraction,
     }
-    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
+    if params.noise_policy in RIDGE_POLICIES:
         refinement["effective_mesh_px"] = list(mesh_grid)
+    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+        refinement["continuum_pixels"] = continuum.apply(back) if continuum is not None else 0
     if restored_meshes is not None:
         refinement["restored_source_mask_meshes"] = restored_meshes
     diagnostics = {
@@ -1936,6 +1951,8 @@ class StarGateParams:
     ann_min_coverage: float = 0.625
     ann_hole_radius: float = 0.35
     ann_hole_fraction: float = 0.6
+    # Development-only ablation of the focus estimator in the BGE bridge.
+    footprint_shape: bool = False
 
     def __post_init__(self):
         if self.blend_test not in BLEND_TESTS:
@@ -1954,6 +1971,12 @@ class StarGateParams:
 
     def config(self) -> dict:
         """Canonical star-gate configuration record (spec §1.6)."""
+        if self.footprint_shape:
+            config = replace(self, footprint_shape=False).config()
+            # Record the actual f32 comparison limit, as in the Rust bridge.
+            config["footprint_shape"] = {"scope": "corrected_sky_single_unblended",
+                                         "max_ellipticity": float(np.float32(FOCUS_MAX_ELLIPTICITY))}
+            return config
         if self.blend_test == BLEND_TEST_PEAK_COUNT_V1:
             return {
                 "blend_test": BLEND_TEST_PEAK_COUNT_V1,
@@ -2303,6 +2326,7 @@ class FocusCandidate:
     deblended: bool = False
     family_size: int = 1
     members: tuple = ()
+    elongated_footprint: bool = False
 
     def to_json(self) -> dict:
         return {"x": float(self.x), "y": float(self.y), "xmin": int(self.min_x), "xmax": int(self.max_x),
@@ -2483,10 +2507,16 @@ class FocusGateResult:
         return self.gates.config_sha256()
 
 
+def _elongated_footprint(a, b):
+    """Catalog ellipse for a single SEP footprint, independent of crop moments."""
+    return bool(np.isfinite(a) and a > 0 and np.isfinite(b) and b >= 0
+                and np.float32(1.0 - float(b)/float(a)) > np.float32(FOCUS_MAX_ELLIPTICITY))
+
+
 def focus_star_gates(pixels: np.ndarray, candidates: list, *, field_kind: str, level=None, sigma=None,
                      rms=None, masks: Optional[dict] = None, invalid_mask: Optional[np.ndarray] = None,
                      saturation_adu: Optional[float] = None, gates: StarGateParams = StarGateParams(),
-                     has_analysis_descriptor: bool = False) -> FocusGateResult:
+                     has_analysis_descriptor: bool = False, continuum_applied: bool = False) -> FocusGateResult:
     """Port of quality.rs ``measure_stars`` for already sorted ``candidates``.
 
     ``field_kind="uniform"`` is the legacy path (gate sky = crop median and
@@ -2587,7 +2617,8 @@ def focus_star_gates(pixels: np.ndarray, candidates: list, *, field_kind: str, l
             reject("too_few_pixels")
         ellipticity = rust_second_moment_ellipticity(crop, level_c)
         rec["ellipticity"] = float(ellipticity)
-        if ellipticity > np.float32(FOCUS_MAX_ELLIPTICITY):
+        elongated = gates.footprint_shape and continuum_applied and star.elongated_footprint
+        if ellipticity > np.float32(FOCUS_MAX_ELLIPTICITY) or elongated:
             reject("elongated")
         if field_kind == "uniform" and gates.blend_test == BLEND_TEST_PEAK_COUNT_V1:
             result = blend_gate(resid_c, noise_c, gates, v1_values=crop,
@@ -2745,7 +2776,9 @@ def focus_candidates_from_catalog(rows: list, segmap: Optional[np.ndarray], gate
         else:
             cand = FocusCandidate(x=r["x"], y=r["y"], area=int(r["npix"]), flux=r["flux"], peak=r["peak_raw"],
                                   min_x=r["xmin"], max_x=r["xmax"], min_y=r["ymin"], max_y=r["ymax"],
-                                  deblended=bool(r["deblended"]))
+                                  deblended=bool(r["deblended"]),
+                                  elongated_footprint=(gates.footprint_shape and not r["deblended"]
+                                                       and _elongated_footprint(r["a"], r["b"])))
         if cand.area <= FOCUS_MAX_SOURCE_AREA and np.isfinite(cand.flux) and cand.flux > 0:
             out.append(cand)
     return out, families
@@ -3125,6 +3158,8 @@ def _saturation_gate(saturation_level, native_saturation_mask) -> tuple[str, Opt
 
 def labeller_label_version(background_params: SepBackgroundParams, gates: "StarGateParams") -> str:
     """Identify the original, current, or experimental measurement contract."""
+    if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+        return LABEL_VERSION_CONTINUUM
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
         return LABEL_VERSION_RIDGE
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V21:

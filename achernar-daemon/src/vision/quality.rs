@@ -315,6 +315,8 @@ pub struct StarCandidate {
     /// `n >= 2` for a regrouped family of deblended children
     /// (`regroup_deblended`), whose footprint, flux and box are the union.
     pub family_size: u32,
+    #[cfg(test)]
+    elongated_footprint: bool,
 }
 
 /// Which gate-5 blend test runs (`[vision.star_gates] blend_test`).
@@ -351,6 +353,10 @@ pub struct StarGateSettings {
     /// effect when `accept_deblended_for_focus` is on.
     #[serde(default = "default_regroup_deblended")]
     pub regroup_deblended: bool,
+    /// Development ablation in the BGE test bridge only.
+    #[cfg(test)]
+    #[serde(default)]
+    pub footprint_shape: bool,
 }
 
 fn default_regroup_deblended() -> bool {
@@ -362,6 +368,8 @@ impl Default for StarGateSettings {
         Self {
             blend_test: BlendTest::default(),
             regroup_deblended: default_regroup_deblended(),
+            #[cfg(test)]
+            footprint_shape: false,
         }
     }
 }
@@ -375,6 +383,8 @@ pub struct FocusSourcePolicy {
     pub blend_test: BlendTest,
     /// See [`StarGateSettings::regroup_deblended`].
     pub regroup_deblended: bool,
+    #[cfg(test)]
+    pub footprint_shape: bool,
 }
 
 impl Default for FocusSourcePolicy {
@@ -391,6 +401,8 @@ impl FocusSourcePolicy {
             accept_deblended,
             blend_test: star_gates.blend_test,
             regroup_deblended: star_gates.regroup_deblended,
+            #[cfg(test)]
+            footprint_shape: star_gates.footprint_shape,
         }
     }
 
@@ -403,6 +415,19 @@ impl FocusSourcePolicy {
     /// Canonical star-gate configuration record (`docs/bge-v2-spec.md`
     /// §1.6), hashed with [`config_sha256`].
     pub fn config_json(&self) -> serde_json::Value {
+        #[cfg(test)]
+        if self.footprint_shape {
+            let mut base = Self {
+                footprint_shape: false,
+                ..*self
+            }
+            .config_json();
+            base["footprint_shape"] = serde_json::json!({
+                "scope": "corrected_sky_single_unblended",
+                "max_ellipticity": MAX_ELLIPTICITY,
+            });
+            return base;
+        }
         match self.blend_test {
             BlendTest::PeakCountV1 => serde_json::json!({
                 "blend_test": BlendTest::PeakCountV1.id(),
@@ -676,6 +701,20 @@ fn measure_quality(
         );
     }
 
+    // The method hash describes the configured guard even on frames
+    // where the background correction did not change any pixel.
+    #[cfg(test)]
+    let policy = FocusSourcePolicy {
+        footprint_shape: policy.footprint_shape
+            && background
+                .result
+                .refinement
+                .as_ref()
+                .and_then(|r| r.continuum_pixels)
+                .unwrap_or(0)
+                > 0,
+        ..policy
+    };
     let (used_stars, star_rejections, gate_diagnostics) =
         measure_stars(frame, &stars, field, policy);
     let hfrs: Vec<f32> = used_stars.iter().map(|star| star.hfr_px).collect();
@@ -903,6 +942,8 @@ fn detect_star_candidates(
                 max_y: bb_max_y,
                 deblended: false,
                 family_size: 1,
+                #[cfg(test)]
+                elongated_footprint: false,
             });
         }
     }
@@ -948,6 +989,8 @@ fn candidates_from_catalog(
         max_y: object.ymax,
         deblended: object.deblended,
         family_size: 1,
+        #[cfg(test)]
+        elongated_footprint: !object.deblended && elongated_footprint(object.a, object.b),
     };
     if !policy.regroups() {
         return catalog
@@ -1035,6 +1078,8 @@ fn family_candidate<'a>(members: impl Iterator<Item = &'a CatalogSource>) -> Sta
         max_y,
         deblended: true,
         family_size: n,
+        #[cfg(test)]
+        elongated_footprint: false,
     }
 }
 
@@ -1077,6 +1122,18 @@ fn window(
         out.extend_from_slice(&values[row..row + w]);
     }
     out
+}
+
+/// A corrected sky can leave a short, elongated component whose larger
+/// measurement crop still looks round. Keep the original SEP footprint
+/// independent of the crop moments. A regrouped family has no such ellipse.
+#[cfg(test)]
+fn elongated_footprint(a: f32, b: f32) -> bool {
+    a.is_finite()
+        && a > 0.0
+        && b.is_finite()
+        && b >= 0.0
+        && (1.0 - f64::from(b) / f64::from(a)) as f32 > MAX_ELLIPTICITY
 }
 
 /// Measure HFRs for the brightest stars that pass the source-validity gates.
@@ -1248,7 +1305,10 @@ fn measure_stars(
 
         // Gate 4 — second-moment ellipticity (trailed/astigmatic source).
         let ellipticity = second_moment_ellipticity(&crop, cw, ch, |index| sky.level(index));
-        if ellipticity > MAX_ELLIPTICITY {
+        let elongated = ellipticity > MAX_ELLIPTICITY;
+        #[cfg(test)]
+        let elongated = elongated || (policy.footprint_shape && star.elongated_footprint);
+        if elongated {
             tallies.elongated += 1;
             rejected = true;
         }
@@ -2524,11 +2584,21 @@ mod tests {
 
     use super::{BlendTest, FocusSourcePolicy, GateDiagnostics, StarGateSettings};
 
+    #[test]
+    fn footprint_shape_uses_the_existing_ellipticity_limit() {
+        assert!(!super::elongated_footprint(20.0, 13.0));
+        assert!(super::elongated_footprint(20.0, 12.99));
+        assert!(!super::elongated_footprint(0.0, 0.0));
+        assert!(!super::elongated_footprint(f32::NAN, 1.0));
+        assert!(!super::elongated_footprint(2.0, f32::NAN));
+    }
+
     fn v1_policy() -> FocusSourcePolicy {
         FocusSourcePolicy {
             accept_deblended: false,
             blend_test: BlendTest::PeakCountV1,
             regroup_deblended: false,
+            footprint_shape: false,
         }
     }
 

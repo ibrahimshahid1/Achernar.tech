@@ -347,3 +347,53 @@ def test_ridge_grid_matches_explicit_sep_parameters(sep, bw, fw, expected_bw, ex
     assert result.config["bw"] == bw and result.config["fw"] == fw
     np.testing.assert_array_equal(result.background_map, reference.background_map)
     np.testing.assert_array_equal(result.raw_rms_map, reference.raw_rms_map)
+
+
+def test_continuum_masks_partial_blocks_and_counts_effective_changes():
+    from ml.labels import ridge_continuum as rc
+
+    y, _ = np.mgrid[:119, :129]
+    image = (900 + 400 * np.exp(-((y - 58) / 20)**2)
+             + np.random.default_rng(1984).normal(0, 5, y.shape)).astype(np.float32)
+    mask = np.zeros_like(image, dtype=bool)
+    mask[:, -1] = mask[-1, :] = True
+    mask[27:30, 67:71] = True
+    original = rc.prepare(image, mask)
+    image[mask] = np.nan
+    masked = rc.prepare(image, mask)
+    assert original is not None and masked is not None
+    np.testing.assert_array_equal(original.means, masked.means)
+    np.testing.assert_array_equal(original.weights, masked.weights)
+    assert original.sigma == masked.sigma
+    level = np.full_like(image, 900)
+    changed = masked.apply(level)
+    assert changed == np.count_nonzero(level != 900) > 0
+    assert np.all(level[mask] == 900)
+    # Corrections below one stored float32 step do not count as changes.
+    masked.means[:] = 900.000001
+    masked.sigma = 1e-8
+    assert masked.apply(np.full_like(image, 900)) == 0
+
+
+def test_continuum_requires_both_flanks_without_crossing_a_detector_gap():
+    from ml.labels import ridge_continuum as rc
+
+    means = np.zeros((16, 28))
+    means[:, 8:20] = 100
+    protected = np.zeros_like(means, dtype=bool)
+    assert rc._spans(means, protected, 1)
+    means[:, 12:16] = np.nan
+    assert not rc._spans(means, ~np.isfinite(means), 1)
+    assert not rc._spans(means.T, ~np.isfinite(means.T), 1)
+
+
+def test_continuum_requires_multiple_patches_with_aligned_gradients():
+    from ml.labels import ridge_continuum as rc
+
+    y, x = np.mgrid[:12, :36]
+    protected = np.zeros_like(x, dtype=bool)
+    assert rc._coherent(x.astype(float), protected, 0.5)
+    radial = ((x % 12) - 5.5)**2 + (y - 5.5)**2
+    assert not rc._coherent(radial, protected, 0.5)
+    protected[:, :12] = True
+    assert not rc._coherent(x.astype(float), protected, 0.5)

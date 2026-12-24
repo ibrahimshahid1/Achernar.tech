@@ -69,13 +69,13 @@ benchmark command itself requires SEP.
 
 ## Experimental mesh policies (development only)
 
-Compare the production noise policy with two opt-in experiments using the
+Compare the production noise policy with opt-in experiments using the
 same dip/annulus and deblend-regrouping gates. Run from the repository root.
 
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -95,10 +95,42 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   Detection uses the reported background and RMS, with no object filtering
   before the raw catalog is recorded.
 
-Both groups are excluded from `default` and `matrix` and refused for
+- `continuum_candidate` (`n23g2`) also tests for a smooth residual ridge.
+  It estimates pixel noise from the median absolute mixed difference over
+  usable 2×2 samples. Sharp fourth differences on 4 px block means protect
+  stellar edges. A strict majority of rows or columns (at least three) must
+  contain both a rise and a later fall exceeding four pixel-noise sigmas on
+  a 16 px grid. Detector gaps break these profiles. In at least three disjoint
+  48 px patches, gradient tensor coherence must exceed 0.9 and one eighth
+  of the 4 px blocks must show unprotected gradients above one sigma. This
+  checks for aligned flanks, which helps preserve smooth, broad stellar wings.
+  Either the coarse ridge test or this new test can select the finer grid.
+  Only the new test enables a bilinear correction to the final SEP background
+  map. The correction tapers near sharp edges and masks and ramps up from
+  two to four sigmas of residual. It leaves the SEP RMS and scalar estimates
+  unchanged on that grid. `refinement.continuum_pixels` counts actual changes
+  to stored background levels outside the detector mask. Very narrow ridges
+  can still trigger the edge protection and break up into false sources.
+
+- `shape_candidate` (`n23g4`) uses the same correction and raw catalog.
+  When the correction changes at least one background pixel, it also checks
+  the SEP footprint ellipse of each single, unblended source against the
+  existing focus ellipticity limit (1 − b/a ≤ 0.35). A short ridge fragment
+  may look round in the larger crop. Regrouped families retain the original
+  crop and blend tests. This additional check shares the `elongated` tally
+  and preserves the original candidate order and examination budget.
+
+These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and
 HFR bias alongside off-source detections. A broad stellar profile can still
 contaminate fine meshes or be detected as multiple arcs.
+
+Use `--scenarios dev_z114_thin_ridge` for 40 additional development pairs.
+The primary 1/e half-width is 5–10 or 10–16 px. Half the pairs include a
+second ridge, and half in each group bend sinusoidally. The 12 stars in
+each stellar frame have a common pupil radius of 8, 13, 19, 25 or 32 px.
+Each pair shares a noise draw. In particular, count false detections even
+when no usable focus measurement survives.
 
 For a wider stress test, use `--scenarios dev_z114_ridge_stress` with the
 same methods. The 48 pairs share their noise and sky within each pair. The

@@ -1732,11 +1732,64 @@ def z114_ridge_stress():
                        frames, SPLIT_DEV, {"seed": seed, "paired_noise_draws": True})
 
 
+def _thin_ridge_frames(seed, set_id):
+    """Forty matched pairs with primary ridges narrower than a refined tile."""
+    width, height = 468, 397
+    x, y = _grid(width, height)
+    x, y = x - width / 2, y - height / 2
+    rng = np.random.default_rng(seed)
+
+    def ridge(angle, scale, bent):
+        offset = rng.uniform(-68, 68)
+        t = x * np.cos(angle) + y * np.sin(angle) - offset
+        if bent:
+            t += 12 * np.sin((y * np.cos(angle) - x * np.sin(angle)) / 70)
+        amplitude = rng.uniform(210, 900)
+        settings = dict(angle_rad=angle, width_px=scale, amplitude_adu=amplitude, offset_px=offset)
+        return amplitude * np.exp(-(t / scale)**2), settings
+
+    for index in range(40):
+        angle = rng.uniform(-np.pi/2, np.pi/2)
+        radius = (8, 13, 19, 25, 32)[index % 5]
+        kind = ("single_narrow", "single_broad", "cross_narrow", "cross_broad")[index // 10]
+        scale = rng.uniform(5, 10) if "narrow" in kind else rng.uniform(10, 16)
+        bent = index % 10 >= 5
+        sky = 950 - .001*(x**2 + y**2) + .15*x
+        primary, params = ridge(angle, scale, bent)
+        sky += primary
+        if kind.startswith("cross"):
+            other, params["second_ridge"] = ridge(angle + rng.uniform(.9, 2.1), rng.uniform(8, 32), bent)
+            sky += other
+        sigma = rng.uniform(5., 10.)
+        stars = []
+        for cx in (65, 175, 285, 400):
+            for cy in (68, 195, 323):
+                psf = _pupil_psf(float(radius), rng.uniform(.25, .36), rng.uniform(1.15, 2), 4,
+                                 rng.uniform(.01, .035), angle, modulation=rng.uniform(.05, .22),
+                                 modulation_angle_rad=rng.uniform(-np.pi, np.pi))
+                stars.append((cx + rng.uniform(-7, 7), cy + rng.uniform(-7, 7),
+                              rng.uniform(100, 330)*np.pi*radius*radius, psf))
+        params.update(kind=kind, bent=bent, pupil_radius_px=radius, sigma_adu=sigma)
+        for stellar in (False, True):
+            frame_id = f"{set_id}_{kind}_{index:02d}_{'stars' if stellar else 'empty'}"
+            yield _v2_frame(frame_id, "Thin angular ridge with paired pupils.", seed, index, SPLIT_DEV,
+                            set_id, stars if stellar else [], params, width, height, sky=sky,
+                            sigma_adu=sigma, starless=not stellar)
+
+
+def z114_thin_ridge():
+    set_id, seed = "dev_z114_thin_ridge", 132302
+    return ScenarioSet(set_id, "Paired 5–16 px ridges with and without curvature and crossings.",
+                       list(_thin_ridge_frames(seed, set_id)), SPLIT_DEV,
+                       {"seed": seed, "paired_noise_draws": True})
+
+
 # These development cases are explicit inputs, outside the frozen v2 matrix.
 DEV_Z114_SETS = {
     "dev_z114_mesh_support": z114_mesh_support_development,
     "dev_z114_ridge": z114_ridge_development,
     "dev_z114_ridge_stress": z114_ridge_stress,
+    "dev_z114_thin_ridge": z114_thin_ridge,
 }
 
 #: Held-out sets (split "holdout"), generated and evaluated once after the
