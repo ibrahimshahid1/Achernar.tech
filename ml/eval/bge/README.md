@@ -75,7 +75,7 @@ same dip/annulus and deblend-regrouping gates. Run from the repository root.
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -119,6 +119,21 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   may look round in the larger crop. Regrouped families retain the original
   crop and blend tests. This additional check shares the `elongated` tally
   and preserves the original candidate order and examination budget.
+
+- `curvature_candidate` (`n24g4`) keeps the `n23g4` focus gates. For thin
+  ridges that resemble stellar edges, it tests alignment of the Laplacian
+  gradient over 13×13 blocks. The gradient RMS must exceed twice the estimated
+  pixel noise, the central 3×3 energy density must be at least half that of
+  the full window, and tensor coherence must reach 0.8. Aligned windows must
+  reach at least a quarter of rows or columns. This permits the ridge to
+  continue across short gaps in alignment at junctions. The original flank
+  and gradient tests still apply. Within six blocks of the aligned windows
+  a separable five-sample quadratic fit replaces bilinear residual interpolation.
+  Its weight falls to two thirds and one third over the next two blocks.
+  The fit skips stencils touching excluded pixels. Elsewhere the block
+  correction remains in effect. Compact sources close to a ridge are still
+  at risk of oversubtraction. Inspect genuine matches and HFR bias alongside
+  changes in fragment counts.
 
 These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and

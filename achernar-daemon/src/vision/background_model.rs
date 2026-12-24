@@ -293,6 +293,9 @@ pub enum NoisePolicy {
     /// Development experiment protecting sharp edges during sky correction.
     #[serde(rename = "masked_local_v2_3")]
     MaskedLocalV23,
+    /// Development experiment resolving thinner ridges in the sky map.
+    #[serde(rename = "masked_local_v2_4")]
+    MaskedLocalV24,
 }
 
 pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
@@ -314,7 +317,11 @@ impl NoisePolicy {
     }
 
     pub(super) fn adaptive_grid(self) -> bool {
-        matches!(self, Self::MaskedLocalV22 | Self::MaskedLocalV23)
+        self == Self::MaskedLocalV22 || self.continuum()
+    }
+
+    pub(super) fn continuum(self) -> bool {
+        matches!(self, Self::MaskedLocalV23 | Self::MaskedLocalV24)
     }
 
     pub fn id(self) -> &'static str {
@@ -324,6 +331,7 @@ impl NoisePolicy {
             NoisePolicy::MaskedLocalV21 => "masked_local_v2_1",
             NoisePolicy::MaskedLocalV22 => "masked_local_v2_2",
             NoisePolicy::MaskedLocalV23 => "masked_local_v2_3",
+            NoisePolicy::MaskedLocalV24 => "masked_local_v2_4",
         }
     }
 }
@@ -880,8 +888,11 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
                 "max_invalid_fraction": params.rms_max_invalid_fraction,
             }),
         );
-        if params.noise_policy == NoisePolicy::MaskedLocalV23 {
-            object.insert("continuum".into(), super::ridge_continuum::config());
+        if params.noise_policy.continuum() {
+            object.insert(
+                "continuum".into(),
+                super::ridge_continuum::config(params.noise_policy == NoisePolicy::MaskedLocalV24),
+            );
         }
         if params.noise_policy.adaptive_grid() {
             object.insert(

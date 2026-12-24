@@ -1,4 +1,4 @@
-"""Development-only smooth sky correction for masked_local_v2_3.
+"""Development-only smooth sky correction for masked_local_v2_3 and masked_local_v2_4.
 
 Work on 4 px blocks. Fourth differences distinguish sharp edges from a
 slowly varying sky. Keep those edges and their surroundings out of the
@@ -24,11 +24,20 @@ RESIDUAL_SIGMA = 2
 DIAGONAL_MAD = 1.3489795003921634
 
 
-def config():
-    return {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
+def config(*, curvature=False):
+    settings = {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
             "min_coherence": MIN_COHERENCE, "min_patches": MIN_PATCHES, "block_px": BLOCK, "edge_sigma": EDGE_SIGMA,
             "step_sigma": STEP_SIGMA, "protect_blocks": PROTECT_BLOCKS, "taper_blocks": TAPER_BLOCKS,
             "residual_sigma": RESIDUAL_SIGMA}
+    if curvature:
+        settings["rule"] = "curvature_residual_v2"
+        settings["curvature"] = {
+            "energy_floor_sigma": ENERGY_FLOOR_SIGMA, "local_taper_blocks": TAPER_BLOCKS,
+            "tensor_radius_blocks": TENSOR_RADIUS, "min_coherence": CURVATURE_COHERENCE,
+            "continuation_blocks": CONTINUATION_BLOCKS, "kernel": list(KERNEL),
+            "center_min_fraction": 0.5, "axis_min_fraction": 0.25,
+        }
+    return settings
 
 
 def _blocks(data):
@@ -139,7 +148,94 @@ class Continuum:
         return changed
 
 
-def prepare(data, excluded):
+TENSOR_RADIUS = 6
+ENERGY_FLOOR_SIGMA = 2
+CURVATURE_COHERENCE = 0.8
+CONTINUATION_BLOCKS = 8
+KERNEL = (-3, 12, 17, 12, -3)
+
+
+def _continuation(means, sigma):
+    """Test for aligned curvature gradients, including across a junction.
+
+    Center energy keeps distant edges from voting for nearby stellar rims.
+    Both the existing 16 px flanks and 48 px gradient checks still apply.
+    """
+    a = np.pad(means, 1, mode="edge")
+    laplace = ((a[2:, 1:-1] - 2 * means + a[:-2, 1:-1])
+               + (a[1:-1, 2:] - 2 * means + a[1:-1, :-2]))
+    gy, gx = np.gradient(laplace)
+    invalid = ~(np.isfinite(gy) & np.isfinite(gx) & np.isfinite(laplace))
+    gy[invalid] = gx[invalid] = 0
+
+    def total(z, radius=TENSOR_RADIUS):
+        # Integral image over a square neighbourhood. Missing stencils
+        # cast no vote. Keep the same denominator at the frame edges.
+        size = 2 * radius + 1
+        summed = np.pad(z, radius).cumsum(axis=1).cumsum(axis=0)
+        summed = np.pad(summed, ((1, 0), (1, 0)))
+        return (summed[size:, size:] - summed[:-size, size:]
+                - summed[size:, :-size] + summed[:-size, :-size])
+
+    xx, yy, xy = total(gx * gx), total(gy * gy), total(gx * gy)
+    energy = xx + yy
+    center = total(gx * gx, 1) + total(gy * gy, 1)
+    area = (2 * TENSOR_RADIUS + 1)**2
+    # Reject noise-only directions and cancellation in flat windows.
+    strong = (energy > area * (ENERGY_FLOOR_SIGMA * sigma)**2) & (2 * center * area >= 9 * energy)
+    aligned = (xx - yy)**2 + 4 * xy**2 >= (CURVATURE_COHERENCE * energy)**2
+    supported = strong & aligned & np.isfinite(laplace)
+    local = np.zeros_like(means)
+    if not any(4 * axis.sum() >= axis.size for axis in (supported.any(0), supported.any(1))):
+        return local
+    for radius in range(1, CONTINUATION_BLOCKS + 1):
+        supported = _dilate(supported)
+        if radius + TAPER_BLOCKS > CONTINUATION_BLOCKS:
+            local += supported
+    return local / TAPER_BLOCKS
+
+
+@dataclass
+class Curvature:
+    data: np.ndarray
+    coarse: Continuum
+    local: np.ndarray
+
+    def apply(self, level):
+        """Blend a local five-sample quadratic fit with the smooth block model."""
+        base = level.copy()
+        self.coarse.apply(base)
+        # Retain complete horizontal fits before writing the level. NaNs
+        # prevent any correction that would touch an excluded pixel.
+        h, w = level.shape
+        horizontal = np.empty((h, w), dtype=np.float64)
+        for start in range(0, h, 128):
+            strip = slice(start, start + 128)
+            residual = self.data[strip].astype(np.float64) - level[strip]
+            residual[self.coarse.excluded[strip]] = np.nan
+            extended = np.pad(residual, ((0, 0), (2, 2)), mode="edge")
+            horizontal[strip] = sum(c * extended[:, k:k+w] for k, c in enumerate(KERNEL)) / 35
+
+        scale = RESIDUAL_SIGMA * self.coarse.sigma
+        xi = np.minimum(np.arange(w) // BLOCK, self.local.shape[1] - 1)
+        yi = np.minimum(np.arange(h) // BLOCK, self.local.shape[0] - 1)
+        changed = 0
+        for start in range(0, h, 128):
+            strip = slice(start, start + 128)
+            y = np.arange(start, min(start + 128, h))
+            sky = sum(c * horizontal[np.clip(y + k - 2, 0, h - 1)] for k, c in enumerate(KERNEL)) / 35
+            sky[~np.isfinite(sky)] = 0
+            alpha = self.local[yi[strip, None], xi]
+            weight = self.coarse.weights[yi[strip, None], xi]
+            correction = sky * np.clip(np.abs(sky) / scale - 1, 0, 1) * weight
+            fine = (level[strip] + correction).astype(np.float32)
+            updated = (base[strip] + alpha * (fine.astype(np.float64) - base[strip])).astype(np.float32)
+            changed += int(np.count_nonzero(updated != level[strip]))
+            level[strip] = updated
+        return changed
+
+
+def prepare(data, excluded, *, curvature=False):
     """Return no correction without supported structure on both flanks."""
     if min(data.shape) < 3 * BLOCK * BLOCK:
         return None
@@ -161,6 +257,9 @@ def prepare(data, excluded):
     protected = ~valid
     protected[:, 2:-2] |= np.abs(np.diff(means, 4, axis=1)) > limit
     protected[2:-2] |= np.abs(np.diff(means, 4, axis=0)) > limit
+    local = _continuation(means, sigma) if curvature else None
+    if local is not None:
+        protected &= ~valid | (local == 0)
     protected = _dilate(_dilate(protected))
     if not _spans(means, protected, sigma) or not _coherent(means, protected, sigma):
         return None
@@ -169,4 +268,7 @@ def prepare(data, excluded):
         protected = _dilate(protected)
         if radius >= PROTECT_BLOCKS:
             weights += ~protected
-    return Continuum(means, weights / TAPER_BLOCKS, sigma, excluded)
+    coarse = Continuum(means, weights / TAPER_BLOCKS, sigma, excluded)
+    if local is not None and local.any():
+        return Curvature(data, coarse, local)
+    return coarse

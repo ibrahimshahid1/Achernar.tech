@@ -278,8 +278,12 @@ pub fn analyze_sep(
             reason: "mesh size must be at least 1 px".into(),
         }));
     }
-    let continuum = if sep_params.noise_policy == NoisePolicy::MaskedLocalV23 {
-        super::ridge_continuum::Continuum::prepare(frame, &mask)
+    let continuum = if sep_params.noise_policy.continuum() {
+        super::ridge_continuum::Continuum::prepare(
+            frame,
+            &mask,
+            sep_params.noise_policy == NoisePolicy::MaskedLocalV24,
+        )
     } else {
         None
     };
@@ -322,7 +326,8 @@ pub fn analyze_sep(
         NoisePolicy::MaskedLocalV2
         | NoisePolicy::MaskedLocalV21
         | NoisePolicy::MaskedLocalV22
-        | NoisePolicy::MaskedLocalV23 => masked_local_v2(
+        | NoisePolicy::MaskedLocalV23
+        | NoisePolicy::MaskedLocalV24 => masked_local_v2(
             frame,
             settings,
             &mask,
@@ -339,7 +344,11 @@ pub fn analyze_sep(
         )?,
     };
     if let (Some(correction), Some(record)) = (continuum, maps.refinement.as_mut()) {
-        record.continuum_pixels = Some(correction.apply(&mut maps.pass.level, width, &mask));
+        record.continuum_pixels = Some(if sep_params.noise_policy == NoisePolicy::MaskedLocalV24 {
+            correction.apply_curvature(&mut maps.pass.level, frame, &mask)
+        } else {
+            correction.apply(&mut maps.pass.level, width, &mask)
+        });
     }
     let NoiseMaps {
         pass:
@@ -412,7 +421,7 @@ pub fn analyze_sep(
             saturation_evidence: frame.saturation_evidence().to_string(),
         },
         level: Some(background.global_level()),
-        level_definition: if sep_params.noise_policy == NoisePolicy::MaskedLocalV23 {
+        level_definition: if sep_params.noise_policy.continuum() {
             format!("{LEVEL_DEFINITION}{LEVEL_DEFINITION_V2_SUFFIX} Scalar, mesh and plane describe SEP before the smooth residual correction applied to the pixel level map.")
         } else if v2 {
             format!("{LEVEL_DEFINITION}{LEVEL_DEFINITION_V2_SUFFIX}")
@@ -854,7 +863,7 @@ fn masked_local_v2(
         source_mask_pixels: None,
         source_mask_fraction: None,
         restored_source_mask_meshes: None,
-        continuum_pixels: (sep.noise_policy == NoisePolicy::MaskedLocalV23).then_some(0),
+        continuum_pixels: sep.noise_policy.continuum().then_some(0),
         effective_mesh_px: sep
             .noise_policy
             .adaptive_grid()

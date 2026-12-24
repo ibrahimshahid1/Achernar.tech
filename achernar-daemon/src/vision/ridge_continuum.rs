@@ -1,4 +1,4 @@
-//! Development-only smooth sky correction for masked_local_v2_3.
+//! Development-only smooth sky correction for masked_local_v2_3 and masked_local_v2_4.
 //! See ml/labels/ridge_continuum.py for the matching reference.
 
 use super::quality::LumaFrame;
@@ -15,8 +15,8 @@ const RESIDUAL_SIGMA: usize = 2;
 // Median absolute difference with coefficients [+1,-1,-1,+1] on unit Gaussian noise.
 const DIAGONAL_MAD: f64 = 1.3489795003921634;
 
-pub(super) fn config() -> serde_json::Value {
-    serde_json::json!({
+pub(super) fn config(curvature: bool) -> serde_json::Value {
+    let mut config = serde_json::json!({
         "rule": "smooth_residual_v3",
         "patch_blocks": PATCH_BLOCKS,
         "min_coherence": MIN_COHERENCE,
@@ -27,7 +27,17 @@ pub(super) fn config() -> serde_json::Value {
         "protect_blocks": PROTECT_BLOCKS,
         "taper_blocks": TAPER_BLOCKS,
         "residual_sigma": RESIDUAL_SIGMA,
-    })
+    });
+    if curvature {
+        config["rule"] = "curvature_residual_v2".into();
+        config["curvature"] = serde_json::json!({
+            "energy_floor_sigma": ENERGY_FLOOR_SIGMA, "local_taper_blocks": TAPER_BLOCKS,
+            "tensor_radius_blocks": TENSOR_RADIUS, "min_coherence": CURVATURE_COHERENCE,
+            "continuation_blocks": CONTINUATION_BLOCKS, "kernel": KERNEL,
+            "center_min_fraction": 0.5, "axis_min_fraction": 0.25,
+        });
+    }
+    config
 }
 
 pub(super) struct Continuum {
@@ -35,6 +45,7 @@ pub(super) struct Continuum {
     ny: usize,
     means: Vec<f64>,
     weights: Vec<u8>,
+    local: Vec<u8>,
     sigma: f64,
 }
 
@@ -170,8 +181,97 @@ fn coherent(means: &[f64], protected: &[bool], nx: usize, ny: usize, sigma: f64)
     false
 }
 
+const TENSOR_RADIUS: usize = 6;
+const ENERGY_FLOOR_SIGMA: usize = 2;
+const CURVATURE_COHERENCE: f64 = 0.8;
+const CONTINUATION_BLOCKS: usize = 8;
+const KERNEL: [i32; 5] = [-3, 12, 17, 12, -3];
+
+/// A narrow filament can trip the same fourth difference as a pupil rim.
+/// Check whether its curvature gradients agree over a wider neighbourhood.
+/// Center energy rejects windows that merely graze a distant stellar edge.
+fn continuation(means: &[f64], nx: usize, ny: usize, sigma: f64) -> Vec<u8> {
+    let laplacian: Vec<_> = (0..means.len())
+        .map(|i| {
+            let (x, y) = (i % nx, i / nx);
+            let second = |p: usize, n: usize, s: usize| {
+                means[i - usize::from(p > 0) * s] - 2.0 * means[i]
+                    + means[i + usize::from(p + 1 < n) * s]
+            };
+            second(x, nx, 1) + second(y, ny, nx)
+        })
+        .collect();
+    // Integral image of [dx², dy², dx dy]. Invalid stencils never vote.
+    let stride = nx + 1;
+    let mut sums = vec![[0.0; 3]; stride * (ny + 1)];
+    for y in 0..ny {
+        let mut row = [0.0; 3];
+        for x in 0..nx {
+            let i = y * nx + x;
+            let slope = |p: usize, n: usize, s: usize| {
+                let lo = usize::from(p > 0);
+                let hi = usize::from(p + 1 < n);
+                (laplacian[i + hi * s] - laplacian[i - lo * s]) / (lo + hi) as f64
+            };
+            let (dx, dy) = (slope(x, nx, 1), slope(y, ny, nx));
+            if laplacian[i].is_finite() && dx.is_finite() && dy.is_finite() {
+                row[0] += dx * dx;
+                row[1] += dy * dy;
+                row[2] += dx * dy;
+            }
+            let j = (y + 1) * stride + x + 1;
+            for k in 0..3 {
+                sums[j][k] = row[k] + sums[j - stride][k];
+            }
+        }
+    }
+    let mut aligned = vec![false; means.len()];
+    let (mut rows, mut cols) = (vec![false; ny], vec![false; nx]);
+    for (i, hit) in aligned.iter_mut().enumerate() {
+        if !laplacian[i].is_finite() {
+            continue;
+        }
+        let (x, y) = (i % nx, i / nx);
+        let total = |r: usize, k: usize| {
+            let (x0, x1) = (x.saturating_sub(r), (x + r + 1).min(nx));
+            let (y0, y1) = (y.saturating_sub(r) * stride, (y + r + 1).min(ny) * stride);
+            sums[y1 + x1][k] - sums[y0 + x1][k] - sums[y1 + x0][k] + sums[y0 + x0][k]
+        };
+        let a = total(TENSOR_RADIUS, 0);
+        let b = total(TENSOR_RADIUS, 1);
+        let c = total(TENSOR_RADIUS, 2);
+        let energy = a + b;
+        let center = total(1, 0) + total(1, 1);
+        let area = ((2 * TENSOR_RADIUS + 1) * (2 * TENSOR_RADIUS + 1)) as f64;
+        // Suppress noise-dominated directions and cancellation in flat windows.
+        if energy > area * (ENERGY_FLOOR_SIGMA as f64 * sigma).powi(2)
+            && 2.0 * center * area >= 9.0 * energy
+            && (a - b).powi(2) + 4.0 * c * c >= (CURVATURE_COHERENCE * energy).powi(2)
+        {
+            *hit = true;
+            rows[y] = true;
+            cols[x] = true;
+        }
+    }
+    let spans_axis = |axis: &[bool]| axis.iter().filter(|&&v| v).count() * 4 >= axis.len();
+    if !spans_axis(&rows) && !spans_axis(&cols) {
+        return Vec::new();
+    }
+    // Cross-fade back to the block model outside coherent curvature.
+    let mut local = vec![0; means.len()];
+    for radius in 1..=CONTINUATION_BLOCKS {
+        aligned = dilate(&aligned, nx);
+        if radius + TAPER_BLOCKS > CONTINUATION_BLOCKS {
+            for (weight, &hit) in local.iter_mut().zip(&aligned) {
+                *weight += u8::from(hit);
+            }
+        }
+    }
+    local
+}
+
 impl Continuum {
-    pub(super) fn prepare(frame: &LumaFrame, mask: &[u8]) -> Option<Self> {
+    pub(super) fn prepare(frame: &LumaFrame, mask: &[u8], curvature: bool) -> Option<Self> {
         let (width, height) = (frame.width, frame.height);
         let (nx, ny) = (width / BLOCK, height / BLOCK);
         if nx.min(ny) < 3 * BLOCK {
@@ -224,6 +324,16 @@ impl Continuum {
                 || (x >= 2 && x + 2 < nx && sharp(1))
                 || (y >= 2 && y + 2 < ny && sharp(nx));
         }
+        let local = if curvature {
+            continuation(&means, nx, ny, sigma)
+        } else {
+            Vec::new()
+        };
+        for (i, &weight) in local.iter().enumerate() {
+            if weight > 0 && means[i].is_finite() {
+                protected[i] = false;
+            }
+        }
         let mut protected = dilate(&dilate(&protected, nx), nx);
         if !spans(&means, &protected, nx, ny, sigma) || !coherent(&means, &protected, nx, ny, sigma)
         {
@@ -243,8 +353,80 @@ impl Continuum {
             ny,
             means,
             weights,
+            local,
             sigma,
         })
+    }
+
+    /// Apply a separable five-sample quadratic fit to the residual, keeping
+    /// one stencil of rows in memory. Read every source row before updating it.
+    pub(super) fn apply_curvature(
+        mut self,
+        level: &mut [f32],
+        frame: &LumaFrame,
+        mask: &[u8],
+    ) -> u64 {
+        let (width, height) = (frame.width, frame.height);
+        if self.local.is_empty() {
+            return self.apply(level, width, mask);
+        }
+        let scale = RESIDUAL_SIGMA as f64 * self.sigma;
+        let (nx, ny) = (self.nx, self.ny);
+        let local = std::mem::take(&mut self.local);
+        let weights = self.weights.clone();
+        let mut coarse = level.to_vec();
+        self.apply(&mut coarse, width, mask);
+        let mut rows = vec![0.0; 5 * width];
+        let mut changed = 0;
+        for y in 0..height {
+            // At y=0 prepare the first three rows. At the bottom, clamp
+            // references to the final row instead of reading it twice.
+            let first = if y == 0 { 0 } else { y + 2 };
+            for j in first..(y + 3).min(height) {
+                for x in 0..width {
+                    let mut sum = 0.0;
+                    for (k, weight) in KERNEL.iter().enumerate() {
+                        let i = j * width + (x + k).saturating_sub(2).min(width - 1);
+                        if mask[i] != 0 {
+                            sum = f64::NAN;
+                            break;
+                        }
+                        sum +=
+                            f64::from(*weight) * (f64::from(frame.pixels[i]) - f64::from(level[i]));
+                    }
+                    rows[(j % 5) * width + x] = sum / 35.0;
+                }
+            }
+            let base = (y / BLOCK).min(ny - 1) * nx;
+            for x in 0..width {
+                let idx = base + (x / BLOCK).min(nx - 1);
+                let weight = weights[idx];
+                if weight == 0 || mask[y * width + x] != 0 {
+                    continue;
+                }
+                let mut sky = 0.0;
+                for (k, coef) in KERNEL.iter().enumerate() {
+                    let j = (y + k).saturating_sub(2).min(height - 1);
+                    sky += f64::from(*coef) * rows[(j % 5) * width + x];
+                }
+                if !sky.is_finite() {
+                    sky = 0.0;
+                }
+                sky /= 35.0;
+                let w = f64::from(weight) / TAPER_BLOCKS as f64;
+                let correction = sky * (sky.abs() / scale - 1.0).clamp(0.0, 1.0) * w;
+                let cell = &mut level[y * width + x];
+                let fine = (f64::from(*cell) + correction) as f32;
+                let alpha = f64::from(local[idx]) / TAPER_BLOCKS as f64;
+                let base_value = f64::from(coarse[y * width + x]);
+                let updated = (base_value + alpha * (f64::from(fine) - base_value)) as f32;
+                if updated != *cell {
+                    *cell = updated;
+                    changed += 1;
+                }
+            }
+        }
+        changed
     }
 
     /// Add a significant smooth residual to the level in place. The SEP
@@ -256,6 +438,7 @@ impl Continuum {
             ref mut means,
             weights,
             sigma,
+            ..
         } = self;
         for (i, value) in means.iter_mut().enumerate() {
             let start = ((i / nx) * width + i % nx) * BLOCK;
@@ -305,6 +488,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn curvature_requires_supported_energy() {
+        let center: Vec<_> = (0..64 * 64)
+            .map(|i| {
+                let x = (i % 64) as f64 - 31.;
+                let y = (i / 64) as f64 - 31.;
+                500. * (-(x * x + y * y) / 3.24).exp()
+            })
+            .collect();
+        assert!(continuation(&center, 64, 64, 1.).is_empty());
+        let stripe: Vec<_> = center.chunks_exact(64).nth(31).unwrap().repeat(64);
+        let weights = continuation(&stripe, 64, 64, 1.);
+        assert_eq!(weights[31], TAPER_BLOCKS as u8);
+        assert_eq!(weights[0], 0);
+    }
+
+    #[test]
+    fn curvature_keeps_quadratics_and_skips_excluded_stencils() {
+        let (width, height) = (19, 17);
+        let mut pixels: Vec<f32> = (0..width * height)
+            .map(|i| {
+                let (x, y) = (i % width, i / width);
+                (900 + x * x + 2 * y * y + x * y) as f32
+            })
+            .collect();
+        let mut mask = vec![0; width * height];
+        mask[8 * width + 9] = 1;
+        for row in mask.chunks_exact_mut(width) {
+            row[width - 1] = 1;
+        }
+        for (value, &m) in pixels.iter_mut().zip(&mask) {
+            if m != 0 {
+                *value = f32::NAN;
+            }
+        }
+        let frame = LumaFrame {
+            width,
+            height,
+            pixels,
+            max_adu: 65535.,
+            saturation_adu: None,
+            masks: Default::default(),
+            analysis_descriptor: None,
+        };
+        let mut level = vec![800.; width * height];
+        let correction = Continuum {
+            nx: 4,
+            ny: 4,
+            means: vec![0.; 16],
+            weights: vec![TAPER_BLOCKS as u8; 16],
+            local: vec![TAPER_BLOCKS as u8; 16],
+            sigma: 1.,
+        };
+        let changed = correction.apply_curvature(&mut level, &frame, &mask);
+        assert_eq!(
+            changed as usize,
+            level.iter().filter(|&&v| v != 800.).count()
+        );
+        for (i, &value) in level.iter().enumerate() {
+            let (x, y) = (i % width, i / width);
+            if x >= width - 3 || ((7..=11).contains(&x) && (6..=10).contains(&y)) {
+                assert_eq!(value, 800.);
+            } else if x >= 2 && (2..height - 2).contains(&y) {
+                assert_eq!(value, frame.pixels[i]);
+            }
+        }
+    }
+
+    #[test]
     fn aligned_gradients_need_independent_unmasked_patches() {
         let (nx, ny) = (3 * PATCH_BLOCKS, PATCH_BLOCKS);
         let mut means: Vec<_> = (0..nx * ny).map(|i| (i % nx) as f64).collect();
@@ -347,6 +598,7 @@ mod tests {
                 ny: 4,
                 means: vec![background; 16],
                 weights: vec![TAPER_BLOCKS as u8; 16],
+                local: vec![TAPER_BLOCKS as u8; 16],
                 sigma,
             }
             .apply(level, width, &mask)

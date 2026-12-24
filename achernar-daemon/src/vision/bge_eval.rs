@@ -170,6 +170,14 @@ fn method_variant(id: &str) -> Option<MethodVariant> {
                 ..g2
             },
         ),
+        "rust_sep__n24g4" => (
+            BackgroundBackend::Sep,
+            Some(NoisePolicy::MaskedLocalV24),
+            StarGateSettings {
+                footprint_shape: true,
+                ..g2
+            },
+        ),
         _ => return None,
     };
     Some(MethodVariant {
@@ -479,9 +487,19 @@ mod tests {
                 BlendTest::DipAnnulusV2,
                 true,
             ),
+            (
+                "rust_sep__n24g4",
+                BackgroundBackend::Sep,
+                NoisePolicy::MaskedLocalV24,
+                BlendTest::DipAnnulusV2,
+                true,
+            ),
         ] {
             let (settings, gates) = case_settings(&manifest, &case, id).unwrap();
-            assert_eq!(gates.footprint_shape, id == "rust_sep__n23g4");
+            assert_eq!(
+                gates.footprint_shape,
+                matches!(id, "rust_sep__n23g4" | "rust_sep__n24g4")
+            );
             assert_eq!(settings.backend, backend, "{id}");
             assert_eq!(settings.sep.noise_policy, policy, "{id}");
             assert_eq!(settings.sep.bw, 32, "{id}: other settings still merge");

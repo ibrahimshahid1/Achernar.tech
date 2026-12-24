@@ -98,6 +98,7 @@ LABEL_VERSION_V2 = "fqe_sep_spatial_v2"
 LABEL_VERSION_EXPERIMENTAL = "fqe_sep_spatial_v3_mesh_support_experimental"
 LABEL_VERSION_RIDGE = "fqe_sep_spatial_v3_ridge_mesh_experimental"
 LABEL_VERSION_CONTINUUM = "fqe_sep_spatial_v3_continuum_experimental"
+LABEL_VERSION_CURVATURE = "fqe_sep_spatial_v3_curvature_experimental"
 READABLE_LABEL_VERSIONS = (LABEL_VERSION_V2, LABEL_VERSION)
 
 # SEP noise-map policies (spec §3). frame_wide_v1 is the D-018 behaviour.
@@ -106,7 +107,9 @@ NOISE_POLICY_MASKED_LOCAL_V2 = "masked_local_v2"
 NOISE_POLICY_MASKED_LOCAL_V21 = "masked_local_v2_1"
 NOISE_POLICY_MASKED_LOCAL_V22 = "masked_local_v2_2"
 NOISE_POLICY_MASKED_LOCAL_V23 = "masked_local_v2_3"
-RIDGE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V22, NOISE_POLICY_MASKED_LOCAL_V23)
+NOISE_POLICY_MASKED_LOCAL_V24 = "masked_local_v2_4"
+CONTINUUM_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V23, NOISE_POLICY_MASKED_LOCAL_V24)
+RIDGE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V22, *CONTINUUM_POLICIES)
 RESTORE_MESH_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V21, *RIDGE_POLICIES)
 NOISE_POLICIES = (NOISE_POLICY_FRAME_WIDE_V1, NOISE_POLICY_MASKED_LOCAL_V2, *RESTORE_MESH_POLICIES)
 RIDGE_MESH_DIVISOR = 4
@@ -338,10 +341,10 @@ class SepBackgroundParams:
                     "prominence_iqr": RIDGE_PROMINENCE_IQR,
                     "refined_filter": list(_ridge_filter(self.fw, self.fh)),
                 }
-            if self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+            if self.noise_policy in CONTINUUM_POLICIES:
                 from ml.labels import ridge_continuum
 
-                config["continuum"] = ridge_continuum.config()
+                config["continuum"] = ridge_continuum.config(curvature=self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24)
         return config
 
     def config_sha256(self, library_version: str = SEP_PINNED_VERSION) -> str:
@@ -998,10 +1001,10 @@ def estimate_spatial_background(
         )
     grid_params = params
     continuum = None
-    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+    if params.noise_policy in CONTINUUM_POLICIES:
         from ml.labels import ridge_continuum
 
-        continuum = ridge_continuum.prepare(data, excluded)
+        continuum = ridge_continuum.prepare(data, excluded, curvature=params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24)
     if (params.noise_policy in RIDGE_POLICIES
             and min(params.bw, params.bh) // RIDGE_MESH_DIVISOR >= RIDGE_MIN_TILE_PX
             and (continuum is not None or _has_extended_ridge(data, excluded, params.bw, params.bh))):
@@ -1325,7 +1328,7 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
     }
     if params.noise_policy in RIDGE_POLICIES:
         refinement["effective_mesh_px"] = list(mesh_grid)
-    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
+    if params.noise_policy in CONTINUUM_POLICIES:
         refinement["continuum_pixels"] = continuum.apply(back) if continuum is not None else 0
     if restored_meshes is not None:
         refinement["restored_source_mask_meshes"] = restored_meshes
@@ -3158,6 +3161,8 @@ def _saturation_gate(saturation_level, native_saturation_mask) -> tuple[str, Opt
 
 def labeller_label_version(background_params: SepBackgroundParams, gates: "StarGateParams") -> str:
     """Identify the original, current, or experimental measurement contract."""
+    if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24:
+        return LABEL_VERSION_CURVATURE
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:
         return LABEL_VERSION_CONTINUUM
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:

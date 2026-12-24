@@ -484,7 +484,8 @@ def test_adaptive_mesh_removes_starless_ridge_residuals_and_recovers_pupils():
             assert rec["metrics"]["background"]["rmse_adu"] < previous["metrics"]["background"]["rmse_adu"]
 
 
-@pytest.mark.parametrize("group,suffix", [("continuum_candidate", "n23g2"), ("shape_candidate", "n23g4")])
+@pytest.mark.parametrize("group,suffix", [("continuum_candidate", "n23g2"), ("shape_candidate", "n23g4"),
+                                           ("curvature_candidate", "n24g4")])
 def test_continuum_candidate_is_explicit_and_development_only(tmp_path, group, suffix):
     methods = [f"python_sep__{suffix}", f"rust_sep__{suffix}"]
     assert RB.resolve_methods([group]) == methods
@@ -539,3 +540,37 @@ def test_continuum_preserves_raw_extraction_and_broad_moffat_wings():
         assert trial["status"] == "completed"
         assert trial["refinement"]["continuum_pixels"] == 0
         assert trial["accepted_stars"] == baseline["accepted_stars"]
+
+
+def test_curvature_clears_thin_crossing_without_changing_focus_gate():
+    frames = SC._thin_ridge_frames(132302, "dev_z114_thin_ridge")
+    empty = next(f for f in frames if f.metadata["params"]["kind"] == "cross_narrow")
+    stellar = next(frames)
+    for frame in (empty, stellar):
+        previous, _ = RB.run_python(frame, "python_sep__n23g4")
+        trial, art = RB.run_python(frame, "python_sep__n24g4")
+        assert trial["detection_ran"] and trial["status"] == "completed"
+        assert trial["star_gates_config_sha256"] == previous["star_gates_config_sha256"]
+        assert trial["refinement"]["continuum_pixels"] > 0
+        assert trial["n_candidates"] == len(art["candidates"])
+        if not frame.sources:
+            assert trial["n_candidates"] == trial["n_accepted"] == 0
+            assert trial["metrics"]["background"]["rmse_adu"] < previous["metrics"]["background"]["rmse_adu"]
+        else:
+            assert trial["metrics"]["hfr"]["n_matched"] > 0
+
+
+def test_curvature_keeps_compact_star_away_from_thin_ridge():
+    # The centroid straddles four 4px block corners. Its flux is spread
+    # too widely for the fourth-difference edge screen to protect it.
+    y, x = np.mgrid[:288, :384]
+    sky = 1200 + 600 * np.exp(-((x - 96) / 6.5)**2)
+    star = 130 * np.exp(-((x - 291.5)**2 + (y - 139.5)**2) / (2 * 1.2**2))
+    image = (sky + star + np.random.default_rng(1489).normal(0, 7, x.shape)).astype(np.float32)
+    bg = PM.python_sep_variant_background(image, {}, "masked_local_v2_4")
+    result = PM.detect_and_gate(image, {}, bg, PM.variant_star_gates("python_sep__n24g4"))
+    assert bg.refinement["continuum_pixels"] > 0
+    assert image[140, 292] - bg.back[140, 292] > 90
+    assert result["n_accepted"] == 1
+    accepted = result["accepted"][0]
+    assert math.hypot(accepted["x"] - 291.5, accepted["y"] - 139.5) < 0.5

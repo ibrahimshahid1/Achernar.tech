@@ -397,3 +397,35 @@ def test_continuum_requires_multiple_patches_with_aligned_gradients():
     assert not rc._coherent(radial, protected, 0.5)
     protected[:, :12] = True
     assert not rc._coherent(x.astype(float), protected, 0.5)
+
+
+def test_curvature_requires_extended_aligned_structure():
+    from ml.labels import ridge_continuum as rc
+
+    y, x = np.mgrid[:64, :64]
+    stripe = 500 * np.exp(-((x - 31) / 1.8)**2)
+    center = 500 * np.exp(-((x - 31)**2 + (y - 31)**2) / 1.8**2)
+    assert rc._continuation(stripe, 1)[:, 31].all()
+    assert rc._continuation(stripe.T, 1)[31].all()
+    assert not rc._continuation(center, 1).any()
+    assert not rc._continuation(np.zeros_like(stripe), 1).any()
+
+
+def test_curvature_fit_preserves_quadratics_and_excludes_whole_mask_stencil():
+    from ml.labels import ridge_continuum as rc
+
+    y, x = np.mgrid[:17, :19]
+    sky = (900 + x*x + 2*y*y + x*y).astype(np.float32)
+    masked = np.zeros_like(sky, dtype=bool)
+    masked[8, 9] = True
+    masked[:, -1] = True
+    sky[masked] = np.nan
+    level = np.full_like(sky, 800)
+    coarse = rc.Continuum(np.full((4, 4), 900.), np.ones((4, 4)), 1, masked)
+    fit = rc.Curvature(sky, coarse, np.ones((4, 4)))
+    changed = fit.apply(level)
+    assert changed == np.count_nonzero(level != 800)
+    assert np.all(level[6:11, 7:12] == 800) and np.all(level[:, -3:] == 800)
+    interior = (x >= 2) & (x < 16) & (y >= 2) & (y < 15)
+    interior[6:11, 7:12] = False
+    np.testing.assert_array_equal(level[interior], sky[interior])
