@@ -436,3 +436,49 @@ def test_evaluator_reads_the_committed_criteria_without_writing_it(tmp_path):
     verdict = json.loads((tmp_path / "verdict.json").read_text())
     assert [c["id"] for c in verdict["criteria"]] == [f"A{k}" for k in range(1, 12)]
     assert verdict["summary"]["pass"] + verdict["summary"]["fail"] + verdict["summary"]["not_evaluable"] == 11
+
+
+def test_rotated_ridge_stress_pairs_cover_each_geometry_and_share_noise():
+    set_id = "dev_z114_ridge_stress"
+    args = argparse.Namespace(split="holdout", scenarios=[set_id], holdout_only=False)
+    with pytest.raises(SystemExit, match="experimental development scenario"):
+        RB.build_cases(args)
+    frames = SC._ridge_stress_frames(2026122406, set_id)
+    counts = {}
+    for empty, stellar in zip(frames, frames, strict=True):
+        assert empty.metadata["starless"] and not stellar.metadata["starless"]
+        assert empty.metadata["split"] == stellar.metadata["split"] == "dev"
+        assert not empty.sources and len(stellar.sources) == 12
+        np.testing.assert_array_equal(empty.background, stellar.background)
+        np.testing.assert_allclose(stellar.image - stellar.source_image, empty.image, atol=3e-4, rtol=0)
+        kind = empty.metadata["params"]["kind"]
+        key = kind, stellar.sources[0].psf["r_out_px"]
+        counts[key] = counts.get(key, 0) + 1
+    assert counts == {(kind, r): 3 for kind in ("single_broad", "single_narrow", "crossed_broad", "crossed_narrow")
+                      for r in (6, 12, 18, 26)}
+
+
+def test_adaptive_ridge_mesh_is_dev_only(tmp_path):
+    methods = ["python_sep__n22g2", "rust_sep__n22g2"]
+    assert RB.resolve_methods(["ridge_candidate"]) == methods
+    assert not set(methods).intersection(RB.resolve_methods(["matrix", "python", "rust", "default"]))
+    for method in methods:
+        with pytest.raises(SystemExit) as rejected:
+            RB.main(["--out", str(tmp_path), "--split", "holdout", "--methods", method])
+        assert rejected.value.code == 2
+
+
+def test_adaptive_mesh_removes_starless_ridge_residuals_and_recovers_pupils():
+    for frame in SC.z114_ridge_development().frames:
+        rec, art = RB.run_python(frame, "python_sep__n22g2")
+        assert rec["status"] == "completed" and rec["detection_ran"]
+        assert rec["refinement"]["effective_mesh_px"] == [16, 16]
+        assert rec["refinement"]["detection_area_fraction"] > 0.99
+        assert rec["metrics"]["detection"]["false_detections"] == 0
+        if not frame.sources:
+            assert art["candidates"] == []
+            assert rec["n_accepted"] == 0
+        else:
+            previous, _ = RB.run_python(frame, "python_sep__n21g2")
+            assert rec["metrics"]["hfr"]["n_matched"] >= previous["metrics"]["hfr"]["n_matched"] > 0
+            assert rec["metrics"]["background"]["rmse_adu"] < previous["metrics"]["background"]["rmse_adu"]

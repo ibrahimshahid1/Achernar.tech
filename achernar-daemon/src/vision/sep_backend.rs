@@ -41,7 +41,8 @@ use super::background_model::{
     BackgroundSupport, CatalogSource, CropSkySource, DetectionMethod, DetectionProvenance,
     LevelStatus, MeshSummary, NoisePolicy, NoiseRefinement, NoiseSource, NoiseStatus,
     Pass2SkipReason, PlaneFit, SepDetectionParams, SourceCatalog, BACKGROUND_SCHEMA_VERSION,
-    MASK_DEBLEND_CONT, SEP_LIBRARY_VERSION,
+    MASK_DEBLEND_CONT, RIDGE_MESH_DIVISOR, RIDGE_MIN_TILE_PX, RIDGE_PROMINENCE_IQR,
+    SEP_LIBRARY_VERSION,
 };
 use super::quality::{frame_geometry_valid, LumaFrame};
 
@@ -136,6 +137,74 @@ const RMS_DEFINITION_V2: &str = "SEP 1.4.1 sep_bkg_globalrms: median of the nx*n
      positive mesh sigma when the cell has none). Locally invalid pixels are excluded from \
      detection and from star measurement support.";
 
+/// Experimental v2.2. Measure a two-sided peak on supported, full-size
+/// tile medians, relative to the quieter tiles' IQR. Compact sources or
+/// monotone gradients should not change the grid. As in the Python reference
+/// all quartile ranks are floor(p*n), and differences are evaluated as f64.
+fn has_extended_ridge(frame: &LumaFrame, mask: &[u8], bw: usize, bh: usize) -> bool {
+    let (nx, ny) = (frame.width / bw, frame.height / bh);
+    if nx.min(ny) < 3 || bw.min(bh) / RIDGE_MESH_DIVISOR < RIDGE_MIN_TILE_PX {
+        return false;
+    }
+    let mut levels = vec![None; nx * ny];
+    let mut widths = Vec::with_capacity(nx * ny);
+    let mut tile = Vec::with_capacity(bw * bh);
+    for (index, level) in levels.iter_mut().enumerate() {
+        tile.clear();
+        let (x, y) = (index % nx * bw, index / nx * bh);
+        for row in y..y + bh {
+            let start = row * frame.width + x;
+            tile.extend(
+                (start..start + bw)
+                    .filter(|&i| mask[i] == 0)
+                    .map(|i| frame.pixels[i]),
+            );
+        }
+        let n = tile.len();
+        if 2 * n < bw * bh {
+            continue;
+        }
+        let (lo, median, hi) = tile.select_nth_unstable_by(n / 2, f32::total_cmp);
+        *level = Some(f64::from(*median));
+        let q1 = *lo.select_nth_unstable_by(n / 4, f32::total_cmp).1;
+        let q3 = *hi
+            .select_nth_unstable_by(3 * n / 4 - n / 2 - 1, f32::total_cmp)
+            .1;
+        widths.push(f64::from(q3) - f64::from(q1));
+    }
+    if widths.is_empty() {
+        return false;
+    }
+    let rank = widths.len() / 4;
+    let threshold =
+        RIDGE_PROMINENCE_IQR as f64 * *widths.select_nth_unstable_by(rank, f64::total_cmp).1;
+    if threshold <= 0.0 {
+        return false;
+    }
+    let spans = |lines: usize, length: usize, stride: usize, step: usize| {
+        let mut count = 0;
+        for line in 0..lines {
+            let (mut peak, mut left, mut right) = (f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY);
+            for k in 0..length {
+                if let Some(value) = levels[line * stride + k * step] {
+                    if value > peak {
+                        left = left.min(right);
+                        peak = value;
+                        right = value;
+                    } else {
+                        right = right.min(value);
+                    }
+                }
+            }
+            if peak - left.max(right) >= threshold {
+                count += 1;
+            }
+        }
+        count >= 3 && count > lines / 2
+    };
+    spans(ny, nx, nx, 1) || spans(nx, ny, 1, nx)
+}
+
 /// Runs the SEP background and, when the noise is measured, SEP extraction
 /// on `frame` with `settings.sep` / `settings.detection`.
 ///
@@ -196,7 +265,7 @@ pub fn analyze_sep(
             ),
         ));
     }
-    let params = BackgroundParams {
+    let mut params = BackgroundParams {
         bw: sep_params.bw as usize,
         bh: sep_params.bh as usize,
         fw: sep_params.fw as usize,
@@ -208,6 +277,15 @@ pub fn analyze_sep(
             name: "bw/bh",
             reason: "mesh size must be at least 1 px".into(),
         }));
+    }
+    if sep_params.noise_policy == NoisePolicy::MaskedLocalV22
+        && has_extended_ridge(frame, &mask, params.bw, params.bh)
+    {
+        params.bw /= RIDGE_MESH_DIVISOR;
+        params.bh /= RIDGE_MESH_DIVISOR;
+        let [fw, fh] = super::background_model::ridge_filter(sep_params.fw, sep_params.fh);
+        params.fw = fw as usize;
+        params.fh = fh as usize;
     }
     let grid = MeshGrid::for_frame(width, height, params.bw, params.bh);
     // SEP's bad-mesh rule (background.c:backstat, BACK_MINGOODFRAC 0.5 of
@@ -235,21 +313,23 @@ pub fn analyze_sep(
         NoisePolicy::FrameWideV1 => {
             frame_wide_v1(pass1, level1, rms1, &mask, supported, meshes_below_support)
         }
-        NoisePolicy::MaskedLocalV2 | NoisePolicy::MaskedLocalV21 => masked_local_v2(
-            frame,
-            settings,
-            &mask,
-            usable_pixels,
-            &params,
-            grid,
-            Pass {
-                background: pass1,
-                level: level1,
-                rms: rms1,
-                supported,
-                meshes_below_support,
-            },
-        )?,
+        NoisePolicy::MaskedLocalV2 | NoisePolicy::MaskedLocalV21 | NoisePolicy::MaskedLocalV22 => {
+            masked_local_v2(
+                frame,
+                settings,
+                &mask,
+                usable_pixels,
+                &params,
+                grid,
+                Pass {
+                    background: pass1,
+                    level: level1,
+                    rms: rms1,
+                    supported,
+                    meshes_below_support,
+                },
+            )?
+        }
     };
     let NoiseMaps {
         pass:
@@ -762,6 +842,8 @@ fn masked_local_v2(
         source_mask_pixels: None,
         source_mask_fraction: None,
         restored_source_mask_meshes: None,
+        effective_mesh_px: (sep.noise_policy == NoisePolicy::MaskedLocalV22)
+            .then_some([grid.bw as u32, grid.bh as u32]),
         invalid_rms_pixels: None,
         invalid_rms_fraction: None,
         detection_area_fraction: None,
@@ -795,9 +877,7 @@ fn masked_local_v2(
                     *c |= m;
                 }
                 let mut supported = mesh_support(Some(&combined), width, height, grid);
-                if sep.noise_policy == NoisePolicy::MaskedLocalV21
-                    && fraction <= sep.mask_max_fraction
-                {
+                if sep.noise_policy.restores_mesh_support() && fraction <= sep.mask_max_fraction {
                     refinement.restored_source_mask_meshes = Some(restore_source_mask_meshes(
                         &mut combined,
                         mask,
@@ -1501,6 +1581,43 @@ mod tests {
         assert!(analysis.catalog.is_none());
         assert_eq!(analysis.catalog_error.as_deref(), Some(NOISE_UNRESOLVED));
         assert!(analysis.field.is_some());
+    }
+
+    #[test]
+    fn adaptive_grid_tracks_extended_ridges_and_keeps_compact_stars() {
+        let (width, height) = (480, 384);
+        let mut cfg = settings();
+        cfg.sep.noise_policy = NoisePolicy::MaskedLocalV22;
+        let mut pixels = sky(width, height, 6.0, 701, |x, y| {
+            900.0 + 0.18 * y + 600.0 * (-((x - 105.0 - 0.55 * y) / 55.0).powi(2)).exp()
+        });
+        let analysis = analyze_sep(&frame(pixels.clone(), width, height), &cfg).unwrap();
+        let refinement = analysis.result.refinement.unwrap();
+        assert_eq!(refinement.effective_mesh_px, Some([16, 16]));
+        assert_eq!(analysis.result.mesh.unwrap().nx, 30);
+        assert!(refinement.detection_area_fraction.unwrap() > 0.99);
+        assert!(analysis.catalog.unwrap().objects.is_empty());
+
+        add_star(&mut pixels, width, 310.0, 250.0, 2.0, 2000.0);
+        let with_star = analyze_sep(&frame(pixels, width, height), &cfg).unwrap();
+        let catalog = with_star.catalog.unwrap();
+        assert_eq!(catalog.objects.len(), 1);
+        assert!((catalog.objects[0].x - 310.0).abs() < 1.0);
+        assert!((catalog.objects[0].y - 250.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn adaptive_grid_ignores_partial_tiles_and_masked_peaks() {
+        let (width, height) = (390, 328);
+        let pixels = sky(width, height, 5.0, 702, |x, y| {
+            let peak = (128.0..192.0).contains(&y) || y >= 320.0 || x >= 384.0;
+            900.0 + 0.1 * x + if peak { 500.0 } else { 0.0 }
+        });
+        let frame = frame(pixels, width, height);
+        let mut mask = vec![0; width * height];
+        assert!(has_extended_ridge(&frame, &mask, 64, 64));
+        mask[128 * width..161 * width].fill(1);
+        assert!(!has_extended_ridge(&frame, &mask, 64, 64));
     }
 
     #[test]

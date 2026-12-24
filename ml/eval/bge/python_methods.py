@@ -114,6 +114,7 @@ PYTHON_SEP_VARIANTS = {
     "python_sep__n1g2": {"noise_policy": "frame_wide_v1", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
     "python_sep__n2g2": {"noise_policy": "masked_local_v2", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
     "python_sep__n21g2": {"noise_policy": "masked_local_v2_1", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
+    "python_sep__n22g2": {"noise_policy": "masked_local_v2_2", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
 }
 #: SEP's BIG sentinel: the daemon also masks |value| >= 1e30 (usable_data_value).
 SEP_BIG = 1e30
@@ -123,6 +124,7 @@ METHOD_LABELS = {
     "python_sep__n1g2": "Python reference of the daemon SEP path: frame_wide_v1 noise, dip_annulus_v2 + regrouping",
     "python_sep__n2g2": "Python reference of the daemon SEP path: masked_local_v2 noise, dip_annulus_v2 + regrouping",
     "python_sep__n21g2": "Python reference of the experimental SEP mesh-support policy, dip_annulus_v2 + regrouping",
+    "python_sep__n22g2": "Python reference of the experimental SEP adaptive ridge mesh policy, dip_annulus_v2 + regrouping",
     "python_sep": "Python SEP 1.4.1 reference (spatial mesh background + RMS map)",
     "python_global_scalar": "Python comparator: global sigma-clipped scalar background (not the Rust legacy method)",
     "oracle_true_background": "Oracle comparator: simulated truth B and R (not a method)",

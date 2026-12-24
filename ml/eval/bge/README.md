@@ -67,6 +67,48 @@ ERROR with "missing prerequisite: sep==1.4.1" when the pinned wheel is
 absent; the others (truth, metrics, bridge, statuses) run without it. The
 benchmark command itself requires SEP.
 
+## Experimental mesh policies (development only)
+
+Compare the production noise policy with two opt-in experiments using the
+same dip/annulus and deblend-regrouping gates. Run from the repository root.
+
+```sh
+python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
+    --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate
+```
+
+- `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
+  that would lose SEP's 50% coverage after source masking.
+- `ridge_candidate` (`n22g2`) adds a scale choice before both SEP passes.
+  Each fully contained, at least half-supported tile contributes a median and
+  an interquartile range (IQR). A row or column votes when its highest median
+  rises above the lowest median on **each** side by at least eight times the
+  lower quartile of tile IQRs. A strict majority of rows or columns, at least
+  three votes, triggers refinement. Both axes must have at least three full
+  tiles and the reference IQR must be positive.
+- Refinement divides both tile dimensions by four (integer division) only
+  when each resulting dimension is at least 16 px. The standard 3×3 median
+  filter widens to 5×5 on this grid to reduce subtraction of broad pupils.
+  Custom filter dimensions stay unchanged. The hashed config records this
+  rule and `refinement.effective_mesh_px` records the actual grid spacing.
+  Detection uses the reported background and RMS, with no object filtering
+  before the raw catalog is recorded.
+
+Both groups are excluded from `default` and `matrix` and refused for
+`--split holdout`. Inspect on-source fragments, unmatched focus stars and
+HFR bias alongside off-source detections. A broad stellar profile can still
+contaminate fine meshes or be detected as multiple arcs.
+
+For a wider stress test, use `--scenarios dev_z114_ridge_stress` with the
+same methods. The 48 pairs share their noise and sky within each pair. The
+primary Gaussian ridge has a 1/e half-width of 18–35 or 45–79 px. Half of
+the scenes add a crossing ridge. Each populated field contains 12 pupils
+with outer radius 6, 12, 18 or 26 px. Compare raw false detections and
+false focus accepts on empty frames separately from matches, fragments
+and unmatched focus accepts on stellar frames. Retain frames where
+detection ran but no usable star provided an HFR.
+
 ## Three comparisons, three interpretations
 
 1. **Simulated truth** — correctness under controlled assumptions; not

@@ -1680,10 +1680,63 @@ def z114_ridge_development():
                        frames, SPLIT_DEV, {"seed": seed, "paired_noise_draws": True})
 
 
+def _ridge_stress_frames(seed, set_id):
+    """Paired development stress test with varied widths, crossings and defocus.
+
+    Keep the geometry draw order fixed to reproduce the independent 48 pairs.
+    Within each pair the detector noise stream and the sky are identical.
+    """
+    width, height = 463, 373
+    xx, yy = _grid(width, height)
+    x, y = xx - width / 2, yy - height / 2
+    rng = np.random.default_rng(seed)
+    for index in range(48):
+        crossed, narrow = index >= 24, (index // 12) % 2 == 1
+        scale = float(rng.uniform(18, 35) if narrow else rng.uniform(45, 79))
+        amplitude = float(rng.uniform(250, 850))
+        angle = float(rng.uniform(0, np.pi))
+        offset = float(rng.uniform(-80, 80))
+        noise = float(rng.uniform(4, 10))
+        t = x * np.cos(angle) + y * np.sin(angle) - offset
+        sky = 1350 - 0.0015 * (x*x + y*y) + 0.1*y - 0.05*x + amplitude * np.exp(-(t/scale)**2)
+        second = None
+        if crossed:
+            a = angle + rng.uniform(0.7, 2.3)
+            b = rng.uniform(-70, 70)
+            t = x * np.cos(a) + y * np.sin(a) - b
+            amp, s = rng.uniform(230, 540), rng.uniform(35, 67)
+            sky += amp * np.exp(-(t/s)**2)
+            second = dict(angle_rad=float(a), offset_px=float(b), amplitude_adu=float(amp), width_px=float(s))
+        radius = (6, 12, 18, 26)[index % 4]
+        pupil = _pupil_psf(radius, 0.31, 1.45, 4, 0.012, angle, modulation=0.15, modulation_angle_rad=1.8)
+        stars = [(float(cx + rng.uniform(-9, 9)), float(cy + rng.uniform(-9, 9)),
+                  float(rng.uniform(120, 340) * np.pi * radius**2), pupil)
+                 for cy in (70, 187, 302) for cx in (65, 175, 285, 395)]
+        kind = ("crossed" if crossed else "single") + ("_narrow" if narrow else "_broad")
+        params = dict(kind=kind, amplitude_adu=amplitude, width_px=scale, angle_rad=angle,
+                      offset_px=offset, second_ridge=second, pupil_radius_px=radius, sigma_adu=noise)
+        for stellar in (False, True):
+            frame_id = f"{set_id}_{kind}_{index:02d}_{'stars' if stellar else 'empty'}"
+            frame = _v2_frame(frame_id, "Rotated ridges and paired pupils.", seed, index, SPLIT_DEV,
+                              set_id, stars if stellar else [], params, width, height, sky=sky,
+                              sigma_adu=noise, starless=not stellar)
+            frame.metadata["rng"] = ("Geometry and flux use default_rng(seed) in pair order. "
+                                     "Noise uses stream 2 of SeedSequence([seed, index]).")
+            yield frame
+
+
+def z114_ridge_stress():
+    set_id, seed = "dev_z114_ridge_stress", 2026122406
+    frames = list(_ridge_stress_frames(seed, set_id))
+    return ScenarioSet(set_id, "Single and crossed ridges at two width ranges with four pupil radii.",
+                       frames, SPLIT_DEV, {"seed": seed, "paired_noise_draws": True})
+
+
 # These development cases are explicit inputs, outside the frozen v2 matrix.
 DEV_Z114_SETS = {
     "dev_z114_mesh_support": z114_mesh_support_development,
     "dev_z114_ridge": z114_ridge_development,
+    "dev_z114_ridge_stress": z114_ridge_stress,
 }
 
 #: Held-out sets (split "holdout"), generated and evaluated once after the

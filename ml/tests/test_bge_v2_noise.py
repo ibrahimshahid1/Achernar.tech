@@ -293,3 +293,57 @@ def test_amendment_a1_extraction_noise_and_the_sep_first_row_defect(sep):
     np.testing.assert_array_equal(err[~masked], bg.rms_map[~masked])
     assert (bg.rms_map[masked] < 0).any() and (err > 0).all()
     assert pm.estimate_spatial_background(image, params=V1).extraction_rms() is None  # v1: unresolved here
+
+
+def test_ridge_selector_requires_both_flanks_and_majority_support():
+    """Outliers, gradients, partial edge tiles and masks cannot vote as ridges."""
+    rng = np.random.default_rng(11804)
+    data = rng.normal(1000, 5, (6 * 64 + 29, 7 * 64 + 9)).astype(np.float32)
+    excluded = np.zeros_like(data, dtype=bool)
+    data[-29:, :] += 500
+    data[:, -9:] += 500
+    data[10:25, 190:260] += 2000
+    assert not pm._has_extended_ridge(data, excluded, 64, 64)
+    assert not pm._has_extended_ridge(data + np.arange(data.shape[1]), excluded, 64, 64)
+    data[:3 * 64, 192:256] += 300
+    assert not pm._has_extended_ridge(data, excluded, 64, 64)
+    data[3 * 64:4 * 64, 192:256] += 300
+    assert pm._has_extended_ridge(data, excluded, 64, 64)
+    assert pm._has_extended_ridge(data.T, excluded.T, 64, 64)
+    excluded[3 * 64:4 * 64, 192:225] = True
+    assert not pm._has_extended_ridge(data, excluded, 64, 64)
+
+
+def test_adaptive_mesh_provenance_and_smooth_sky_equivalence(sep):
+    old = pm.SepBackgroundParams(noise_policy="masked_local_v2_1")
+    new = pm.SepBackgroundParams(noise_policy="masked_local_v2_2")
+    assert pm.labeller_label_version(new, pm.StarGateParams()) not in pm.READABLE_LABEL_VERSIONS
+    assert new.config_sha256() != old.config_sha256()
+    image, xs, ys = _ridge(amplitude=0.0)
+    image += _star(xs, ys, 150, 180, sigma=16)
+    base = pm.estimate_spatial_background(image, params=old)
+    smooth = pm.estimate_spatial_background(image, params=new)
+    assert smooth.refinement["effective_mesh_px"] == [64, 64]
+    np.testing.assert_array_equal(smooth.background_map, base.background_map)
+    np.testing.assert_array_equal(smooth.raw_rms_map, base.raw_rms_map)
+    ridge, _, _ = _ridge()
+    ridge[:7, :] = np.nan
+    adapted = pm.estimate_spatial_background(ridge, params=new)
+    assert adapted.config_sha256 == smooth.config_sha256 == new.config_sha256()
+    assert adapted.refinement["effective_mesh_px"] == [16, 16]
+    assert adapted.mesh_grid == (32, 32)
+    assert adapted.extraction_mask()[:7, :].all()
+
+
+@pytest.mark.parametrize("bw,fw,expected_bw,expected_fw", [(64, 3, 16, 5), (64, 1, 16, 1), (32, 3, 32, 3)])
+def test_ridge_grid_matches_explicit_sep_parameters(sep, bw, fw, expected_bw, expected_fw):
+    image, _, _ = _ridge()
+    adaptive = pm.SepBackgroundParams(noise_policy="masked_local_v2_2", bw=bw, bh=bw, fw=fw, fh=fw)
+    explicit = pm.SepBackgroundParams(noise_policy="masked_local_v2_1", bw=expected_bw, bh=expected_bw,
+                                      fw=expected_fw, fh=expected_fw)
+    result = pm.estimate_spatial_background(image, params=adaptive)
+    reference = pm.estimate_spatial_background(image, params=explicit)
+    assert result.refinement["effective_mesh_px"] == [expected_bw, expected_bw]
+    assert result.config["bw"] == bw and result.config["fw"] == fw
+    np.testing.assert_array_equal(result.background_map, reference.background_map)
+    np.testing.assert_array_equal(result.raw_rms_map, reference.raw_rms_map)

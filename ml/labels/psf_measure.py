@@ -96,13 +96,20 @@ LABEL_SCHEMA_VERSION = "fqe-sep-label-v2"
 LABEL_VERSION = "fqe_sep_spatial_v3"
 LABEL_VERSION_V2 = "fqe_sep_spatial_v2"
 LABEL_VERSION_EXPERIMENTAL = "fqe_sep_spatial_v3_mesh_support_experimental"
+LABEL_VERSION_RIDGE = "fqe_sep_spatial_v3_ridge_mesh_experimental"
 READABLE_LABEL_VERSIONS = (LABEL_VERSION_V2, LABEL_VERSION)
 
 # SEP noise-map policies (spec §3). frame_wide_v1 is the D-018 behaviour.
 NOISE_POLICY_FRAME_WIDE_V1 = "frame_wide_v1"
 NOISE_POLICY_MASKED_LOCAL_V2 = "masked_local_v2"
 NOISE_POLICY_MASKED_LOCAL_V21 = "masked_local_v2_1"
-NOISE_POLICIES = (NOISE_POLICY_FRAME_WIDE_V1, NOISE_POLICY_MASKED_LOCAL_V2, NOISE_POLICY_MASKED_LOCAL_V21)
+NOISE_POLICY_MASKED_LOCAL_V22 = "masked_local_v2_2"
+RESTORE_MESH_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V21, NOISE_POLICY_MASKED_LOCAL_V22)
+NOISE_POLICIES = (NOISE_POLICY_FRAME_WIDE_V1, NOISE_POLICY_MASKED_LOCAL_V2, *RESTORE_MESH_POLICIES)
+RIDGE_MESH_DIVISOR = 4
+RIDGE_MIN_TILE_PX = 16
+RIDGE_FILTER_TILES = 5
+RIDGE_PROMINENCE_IQR = 8
 # masked_local_v2 outcomes (spec §3.4-3.5).
 PASS2_SKIP_SOURCE_MASK_FAILED = "source_mask_failed"
 PASS2_SKIP_SOURCE_MASK_TOO_LARGE = "source_mask_too_large"
@@ -318,8 +325,16 @@ class SepBackgroundParams:
                 "fraction": float(self.rms_local_fraction),
                 "max_invalid_fraction": float(self.rms_max_invalid_fraction),
             }
-            if self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V21:
+            if self.noise_policy in RESTORE_MESH_POLICIES:
                 config["source_mask_mesh_support"] = "restore_detector_only"
+            if self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
+                config["ridge_mesh"] = {
+                    "rule": "majority_two_sided_peak_v1",
+                    "divisor": RIDGE_MESH_DIVISOR,
+                    "min_tile_px": RIDGE_MIN_TILE_PX,
+                    "prominence_iqr": RIDGE_PROMINENCE_IQR,
+                    "refined_filter": list(_ridge_filter(self.fw, self.fh)),
+                }
         return config
 
     def config_sha256(self, library_version: str = SEP_PINNED_VERSION) -> str:
@@ -836,6 +851,54 @@ def rms_map_validity(rms_map: np.ndarray, usable_mask: np.ndarray, mesh_grid) ->
     return reasons, diagnostics
 
 
+def _ridge_filter(fw, fh):
+    # Preserve a wider median footprint for broad defocused sources on a
+    # refined grid. Retain explicitly nonstandard filter dimensions.
+    return (RIDGE_FILTER_TILES, RIDGE_FILTER_TILES) if (fw, fh) == (3, 3) else (int(fw), int(fh))
+
+
+def _has_extended_ridge(data, excluded, bw, bh):
+    """Find a strong two-sided peak spanning most coarse rows or columns.
+
+    Tile medians resist compact stars. Estimate contrast against the quieter
+    tiles (lower quartile of their IQRs) as the ridge itself inflates scatter.
+    Use order statistics at floor(p*n), with float64 differences, in both
+    implementations. Ignore partial tiles and tiles below 50% support.
+    """
+    ny, nx = data.shape[0] // bh, data.shape[1] // bw
+    if min(nx, ny) < 3 or min(bw, bh) // RIDGE_MESH_DIVISOR < RIDGE_MIN_TILE_PX:
+        return False
+    levels = np.full((ny, nx), np.nan)
+    widths = []
+    for row in range(ny):
+        for col in range(nx):
+            tile = np.s_[row * bh:(row + 1) * bh, col * bw:(col + 1) * bw]
+            values = data[tile][~excluded[tile]]
+            n = values.size
+            if 2 * n < bw * bh:
+                continue
+            ranks = [n // 4, n // 2, 3 * n // 4]
+            values.partition(ranks)
+            levels[row, col] = values[ranks[1]]
+            widths.append(float(values[ranks[2]]) - float(values[ranks[0]]))
+    if not widths:
+        return False
+    threshold = RIDGE_PROMINENCE_IQR * sorted(widths)[len(widths) // 4]
+    if threshold <= 0:
+        return False
+
+    def peak(line):
+        line = line[np.isfinite(line)]
+        if line.size < 3:
+            return False
+        k = int(np.argmax(line))
+        return (0 < k < line.size - 1
+                and line[k] - max(line[:k].min(), line[k + 1:].min()) >= threshold)
+
+    return any(sum(1 for line in axis if peak(line)) >= max(3, len(axis) // 2 + 1)
+               for axis in (levels, levels.T))
+
+
 def estimate_spatial_background(
     image: np.ndarray,
     *,
@@ -926,7 +989,13 @@ def estimate_spatial_background(
         return _unavailable_background(
             params, version, units, shape, [REASON_FRAME_SMALLER_THAN_MESH_GRID], **common
         )
-    initial_support = _supported_meshes(excluded, params.bw, params.bh)
+    grid_params = params
+    if (params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22
+            and _has_extended_ridge(data, excluded, params.bw, params.bh)):
+        fw, fh = _ridge_filter(params.fw, params.fh)
+        grid_params = replace(params, bw=params.bw // RIDGE_MESH_DIVISOR, bh=params.bh // RIDGE_MESH_DIVISOR,
+                              fw=fw, fh=fh)
+    initial_support = _supported_meshes(excluded, grid_params.bw, grid_params.bh)
     ny, nx = initial_support.shape
     supported, total = int(initial_support.sum()), initial_support.size
     mesh = dict(mesh_grid=(nx, ny), meshes_supported=supported, meshes_total=total)
@@ -939,7 +1008,7 @@ def estimate_spatial_background(
         return _masked_local_v2_background(
             sep, version, data, mask, excluded, params,
             detection_params if detection_params is not None else SepDetectionParams(),
-            units, shape, common, mesh, initial_support,
+            units, shape, common, mesh, initial_support, grid_params,
         )
 
     # Masked pixels are excluded by SEP, but NaN/inf must not reach the
@@ -1101,7 +1170,7 @@ def local_rms_validity(rms_map, usable_mask, mesh_sigmas, mesh_grid, fraction: f
 
 def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepBackgroundParams,
                                 detection: "SepDetectionParams", units, shape, common, mesh,
-                                initial_support) -> SpatialBackground:
+                                initial_support, grid_params) -> SpatialBackground:
     """``masked_local_v2`` (docs/bge-v2-spec.md §3): two passes and local validity.
 
     1. Pass 1 = the frame_wide_v1 SEP call (``B1, R1``); ``S1`` is recovered
@@ -1124,14 +1193,14 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
     """
     usable = ~mask
     usable_count = int(usable.sum())
-    mesh_grid = (int(params.bw), int(params.bh))
+    mesh_grid = (int(grid_params.bw), int(grid_params.bh))
 
     def unavailable(reason, error):
         return _unavailable_background(params, version, units, shape, [reason], backend_error=error,
                                        **common, **mesh)
 
     try:
-        back, rms, globalback, globalrms = _sep_background_maps(sep, data, excluded, params)
+        back, rms, globalback, globalrms = _sep_background_maps(sep, data, excluded, grid_params)
     except Exception as exc:  # SEP raises plain Exception / MemoryError
         return unavailable(REASON_BACKEND_FAILURE, str(exc))
     if not (bool(np.isfinite(back[usable]).all()) and np.isfinite(globalback)):
@@ -1164,11 +1233,11 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
                 skip = PASS2_SKIP_SOURCE_MASK_TOO_LARGE
                 skip_detail = f"{n_source} source-masked of {usable_count} usable pixels"
             else:
-                bw, bh = int(params.bw), int(params.bh)
+                bw, bh = mesh_grid
                 support = _supported_meshes(combined, bw, bh)
                 ny2, nx2 = support.shape
                 total2 = support.size
-                if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V21:
+                if params.noise_policy in RESTORE_MESH_POLICIES:
                     restore = initial_support & ~support
                     for row, col in np.argwhere(restore):
                         tile = np.s_[row * bh:(row + 1) * bh, col * bw:(col + 1) * bw]
@@ -1181,7 +1250,7 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
                     skip_detail = "every mesh is below SEP's 50% support under the combined mask"
                 else:
                     try:
-                        back2, rms2, globalback2, globalrms2 = _sep_background_maps(sep, data, combined, params)
+                        back2, rms2, globalback2, globalrms2 = _sep_background_maps(sep, data, combined, grid_params)
                     except Exception as exc:
                         skip, skip_detail = PASS2_SKIP_BACKEND_FAILURE, str(exc)
                     else:
@@ -1241,6 +1310,8 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
         "invalid_rms_fraction": invalid_fraction,
         "detection_area_fraction": detection_area_fraction,
     }
+    if params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
+        refinement["effective_mesh_px"] = list(mesh_grid)
     if restored_meshes is not None:
         refinement["restored_source_mask_meshes"] = restored_meshes
     diagnostics = {
@@ -3054,6 +3125,8 @@ def _saturation_gate(saturation_level, native_saturation_mask) -> tuple[str, Opt
 
 def labeller_label_version(background_params: SepBackgroundParams, gates: "StarGateParams") -> str:
     """Identify the original, current, or experimental measurement contract."""
+    if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V22:
+        return LABEL_VERSION_RIDGE
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V21:
         return LABEL_VERSION_EXPERIMENTAL
     if (background_params.noise_policy == NOISE_POLICY_FRAME_WIDE_V1

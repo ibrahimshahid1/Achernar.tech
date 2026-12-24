@@ -180,6 +180,9 @@ pub struct NoiseRefinement {
     /// Meshes restored to detector-only support in the experimental pass-2 mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restored_source_mask_meshes: Option<u32>,
+    /// Effective [width, height] of the experimental adaptive grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_mesh_px: Option<[u32; 2]>,
     /// Usable pixels whose RMS is locally invalid (`n_inv`).
     pub invalid_rms_pixels: Option<u64>,
     /// `n_inv / usable_pixels`.
@@ -281,14 +284,35 @@ pub enum NoisePolicy {
     /// Keep detector-only support where source masking would discard a mesh.
     #[serde(rename = "masked_local_v2_1")]
     MaskedLocalV21,
+    /// Experimental v2.1 with finer meshes under an extended sky ridge.
+    #[serde(rename = "masked_local_v2_2")]
+    MaskedLocalV22,
+}
+
+pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
+pub(super) const RIDGE_MIN_TILE_PX: usize = 16;
+pub(super) const RIDGE_PROMINENCE_IQR: usize = 8;
+
+/// Widen the standard median footprint on a refined grid to preserve
+/// broad defocused sources. Keep nonstandard filters as configured.
+pub(super) fn ridge_filter(fw: u32, fh: u32) -> [u32; 2] {
+    match (fw, fh) {
+        (3, 3) => [5, 5],
+        _ => [fw, fh],
+    }
 }
 
 impl NoisePolicy {
+    pub(super) fn restores_mesh_support(self) -> bool {
+        matches!(self, Self::MaskedLocalV21 | Self::MaskedLocalV22)
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             NoisePolicy::FrameWideV1 => "frame_wide_v1",
             NoisePolicy::MaskedLocalV2 => "masked_local_v2",
             NoisePolicy::MaskedLocalV21 => "masked_local_v2_1",
+            NoisePolicy::MaskedLocalV22 => "masked_local_v2_2",
         }
     }
 }
@@ -845,7 +869,19 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
                 "max_invalid_fraction": params.rms_max_invalid_fraction,
             }),
         );
-        if params.noise_policy == NoisePolicy::MaskedLocalV21 {
+        if params.noise_policy == NoisePolicy::MaskedLocalV22 {
+            object.insert(
+                "ridge_mesh".into(),
+                serde_json::json!({
+                    "rule": "majority_two_sided_peak_v1",
+                    "divisor": RIDGE_MESH_DIVISOR,
+                    "min_tile_px": RIDGE_MIN_TILE_PX,
+                    "prominence_iqr": RIDGE_PROMINENCE_IQR,
+                    "refined_filter": ridge_filter(params.fw, params.fh),
+                }),
+            );
+        }
+        if params.noise_policy.restores_mesh_support() {
             object.insert(
                 "source_mask_mesh_support".into(),
                 serde_json::json!("restore_detector_only"),
