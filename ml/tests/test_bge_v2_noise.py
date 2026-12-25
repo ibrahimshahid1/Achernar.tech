@@ -537,3 +537,58 @@ def test_compact_sky_fit_retains_peak_on_and_away_from_masked_crossing(row, col)
     # Without an extended ridge the star alone cannot activate a fit.
     assert rc.prepare((1000 + star).astype(np.float32), excluded, curvature=True,
                       bridge_gaps=True, protect_points=True) is None
+
+
+def test_compact_profiles_remove_only_the_isolated_peak_from_the_working_sky():
+    from ml.labels import ridge_continuum as rc
+
+    values, kernels, norms = rc._profiles()
+    assert values.shape == (63, 19, 19)
+    assert kernels.shape == (63, 121) and (norms > 0).all()
+    # A cubic sky has zero fourth differences. Fit an off-centre peak
+    # without subtracting the gradient from the working plane.
+    y, x = np.mgrid[-24:25, -24:25]
+    sky = 980 + x + 2*y + 0.004*x**3
+    scale = 0.25 * 3.5**2 / (2**(1 / 3.5) - 1)
+    image = (sky + 260 * (1 + ((x - 0.5)**2 + y*y) / scale)**-3.5).astype(np.float32)
+    original = image.copy()
+    excluded = np.zeros_like(image, dtype=bool)
+    peaks = np.zeros_like(excluded)
+    peaks[24, 24] = True
+    local = np.ones((12, 12))
+    plane = np.full_like(image, 10)
+    rc._fit_profiles(image, excluded, peaks, local, plane)
+    inside = (abs(x) <= 9) & (abs(y) <= 9)
+    np.testing.assert_allclose(plane[inside], sky[inside], atol=0.001, rtol=0)
+    assert np.all(plane[~inside] == 10)
+    np.testing.assert_array_equal(image, original)
+
+
+@pytest.mark.parametrize("problem", ["mask", "overlap", "edge", "flat", "poor_fit", "outside"])
+def test_compact_profiles_retain_prior_working_plane_without_support(problem):
+    from ml.labels import ridge_continuum as rc
+
+    image = np.full((49, 49), 900, dtype=np.float32)
+    image[15:34, 15:34] += 200 * rc._profiles()[0][31]
+    excluded = np.zeros_like(image, dtype=bool)
+    peaks = np.zeros_like(excluded)
+    peaks[24, 24] = True
+    local = np.ones((12, 12))
+    if problem == "mask":
+        excluded[24, 33] = True
+    elif problem == "overlap":
+        peaks[24, 42] = True
+    elif problem == "edge":
+        peaks[24, 24] = False
+        peaks[8, 8] = True
+    elif problem == "flat":
+        image[:] = 900
+    elif problem == "poor_fit":
+        image[::2, ::2] += 800
+        image[1::2, 1::2] -= 800
+        image[19:22, 19:22] += 1200
+    elif problem == "outside":
+        local[:] = 0
+    plane = np.full_like(image, 10)
+    rc._fit_profiles(image, excluded, peaks, local, plane)
+    assert np.all(plane == 10)

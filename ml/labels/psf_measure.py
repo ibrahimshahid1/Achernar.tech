@@ -101,6 +101,7 @@ LABEL_VERSION_CONTINUUM = "fqe_sep_spatial_v3_continuum_experimental"
 LABEL_VERSION_CURVATURE = "fqe_sep_spatial_v3_curvature_experimental"
 LABEL_VERSION_GAP = "fqe_sep_spatial_v3_gap_experimental"
 LABEL_VERSION_COMPACT = "fqe_sep_spatial_v3_compact_experimental"
+LABEL_VERSION_PROFILE = "fqe_sep_spatial_v3_profile_experimental"
 READABLE_LABEL_VERSIONS = (LABEL_VERSION_V2, LABEL_VERSION)
 
 # SEP noise-map policies (spec §3). frame_wide_v1 is the D-018 behaviour.
@@ -112,7 +113,9 @@ NOISE_POLICY_MASKED_LOCAL_V23 = "masked_local_v2_3"
 NOISE_POLICY_MASKED_LOCAL_V24 = "masked_local_v2_4"
 NOISE_POLICY_MASKED_LOCAL_V25 = "masked_local_v2_5"
 NOISE_POLICY_MASKED_LOCAL_V26 = "masked_local_v2_6"
-GAP_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V25, NOISE_POLICY_MASKED_LOCAL_V26)
+NOISE_POLICY_MASKED_LOCAL_V27 = "masked_local_v2_7"
+COMPACT_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V26, NOISE_POLICY_MASKED_LOCAL_V27)
+GAP_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V25, *COMPACT_POLICIES)
 CURVATURE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V24, *GAP_POLICIES)
 CONTINUUM_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V23, *CURVATURE_POLICIES)
 RIDGE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V22, *CONTINUUM_POLICIES)
@@ -353,7 +356,8 @@ class SepBackgroundParams:
                 config["continuum"] = ridge_continuum.config(
                     curvature=self.noise_policy in CURVATURE_POLICIES,
                     bridge_gaps=self.noise_policy in GAP_POLICIES,
-                    protect_points=self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V26,
+                    protect_points=self.noise_policy in COMPACT_POLICIES,
+                    use_profiles=self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V27,
                 )
         return config
 
@@ -1017,7 +1021,8 @@ def estimate_spatial_background(
         continuum = ridge_continuum.prepare(
             data, excluded, curvature=params.noise_policy in CURVATURE_POLICIES,
             bridge_gaps=params.noise_policy in GAP_POLICIES,
-            protect_points=params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V26,
+            protect_points=params.noise_policy in COMPACT_POLICIES,
+            use_profiles=params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V27,
         )
     if (params.noise_policy in RIDGE_POLICIES
             and min(params.bw, params.bh) // RIDGE_MESH_DIVISOR >= RIDGE_MIN_TILE_PX
@@ -3190,6 +3195,8 @@ def _saturation_gate(saturation_level, native_saturation_mask) -> tuple[str, Opt
 
 def labeller_label_version(background_params: SepBackgroundParams, gates: "StarGateParams") -> str:
     """Identify the original, current, or experimental measurement contract."""
+    if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V27:
+        return LABEL_VERSION_PROFILE
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V26:
         return LABEL_VERSION_COMPACT
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V25:

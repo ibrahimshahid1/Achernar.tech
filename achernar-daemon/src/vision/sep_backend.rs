@@ -329,7 +329,8 @@ pub fn analyze_sep(
         | NoisePolicy::MaskedLocalV23
         | NoisePolicy::MaskedLocalV24
         | NoisePolicy::MaskedLocalV25
-        | NoisePolicy::MaskedLocalV26 => masked_local_v2(
+        | NoisePolicy::MaskedLocalV26
+        | NoisePolicy::MaskedLocalV27 => masked_local_v2(
             frame,
             settings,
             &mask,

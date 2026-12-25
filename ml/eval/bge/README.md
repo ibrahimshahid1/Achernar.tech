@@ -75,7 +75,7 @@ same dip/annulus and deblend-regrouping gates. Run from the repository root.
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate compact_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate compact_candidate profile_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -160,6 +160,22 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   taper, SEP input, RMS checks, raw extraction criteria or focus gates.
   A sharp junction or bright pupil rim can still resemble a compact peak.
   Compare shared-star HFR errors separately from newly recovered stars.
+
+- `profile_candidate` (`n27g4`) starts from `n26g4`. Simple disk
+  interpolation can absorb stellar wings and bias HFR downward. For
+  isolated compact peaks this variant estimates the stellar contribution
+  to the sky stencil using 63 circular Moffat profiles with β = 3.5.
+  Widths range from 2 to 5 px FWHM in 0.5 px steps. Each axis has
+  subpixel offsets of −0.5, 0 or 0.5 px. The fit compares the sum of
+  horizontal and vertical fourth differences, which cancels locally
+  cubic sky structure. The strongest positive projection supplies the
+  least squares amplitude. Correction requires a normalized projection
+  of at least 0.5, full detector support in a 19×19 window and no other
+  peak whose window would overlap. Otherwise the `n26g4` interpolation
+  remains. Only the temporary sky stencil has the fitted flux removed.
+  Detection and HFR still use the original image and the measured sky.
+  Compare HFR bias by brightness, shape and distance from the ridge.
+  Strongly elongated or defocused sources can fall outside this model.
 
 These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and

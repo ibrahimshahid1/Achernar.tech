@@ -6,6 +6,7 @@ ridge test and protect them when interpolating the residual sky.
 """
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -26,7 +27,7 @@ GAP_REACH = PROTECT_BLOCKS + TAPER_BLOCKS
 DIAGONAL_MAD = 1.3489795003921634
 
 
-def config(*, curvature=False, bridge_gaps=False, protect_points=False):
+def config(*, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False):
     settings = {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
             "min_coherence": MIN_COHERENCE, "min_patches": MIN_PATCHES, "block_px": BLOCK, "edge_sigma": EDGE_SIGMA,
             "step_sigma": STEP_SIGMA, "protect_blocks": PROTECT_BLOCKS, "taper_blocks": TAPER_BLOCKS,
@@ -50,6 +51,13 @@ def config(*, curvature=False, bridge_gaps=False, protect_points=False):
         settings["compact_protection"] = {
             "rule": "biaxial_fourth_difference_v1", "threshold_sigma": POINT_SIGMA,
             "step_px": POINT_STEP, "peak_radius_px": POINT_STEP, "footprint_radius_px": POINT_RADIUS,
+        }
+    if use_profiles:
+        settings["rule"] = "curvature_residual_v5"
+        settings["profile"] = {
+            "rule": "isolated_moffat_fourth_projection_v1",
+            "beta": PROFILE_BETA, "fwhm_px": list(PROFILE_WIDTHS), "offsets_px": list(PROFILE_OFFSETS),
+            "radius_px": PROFILE_RADIUS, "min_projection": MIN_PROJECTION,
         }
     return settings
 
@@ -301,7 +309,7 @@ POINT_RADIUS = 2 * POINT_STEP
 POINT_SIGMA = 5
 
 
-def _point_mask(data, excluded, sigma):
+def _point_mask(data, excluded, sigma, peaks=None):
     """Find peaks with sharp positive fourth differences on both axes."""
     radius, step = POINT_RADIUS, POINT_STEP
     h, w = data.shape
@@ -333,16 +341,79 @@ def _point_mask(data, excluded, sigma):
                 footprint = np.zeros_like(excluded)
                 y, x = np.mgrid[-radius:radius+1, -radius:radius+1]
                 disk = x*x + y*y <= radius*radius
+            if peaks is not None:
+                peaks[start + j, i + radius] = True
             top = start + j - radius
             footprint[top:top+2*radius+1, i:i+2*radius+1] |= disk
     return footprint
 
 
-def _gap_samples(data, excluded, local, targets):
-    """Provide stencil samples only near an independently selected ridge."""
+PROFILE_RADIUS = 9
+PROFILE_BETA = 3.5
+PROFILE_WIDTHS = (2., 2.5, 3., 3.5, 4., 4.5, 5.)
+PROFILE_OFFSETS = (-0.5, 0., 0.5)
+MIN_PROJECTION = 0.5
+
+
+def _profile_response(patch):
+    """Summed fourth differences reject a locally cubic sky."""
+    c = patch[..., 4:-4, 4:-4]
+    dx = (6*c - 4*(patch[..., 4:-4, 2:-6] + patch[..., 4:-4, 6:-2])
+          + patch[..., 4:-4, :-8] + patch[..., 4:-4, 8:])
+    dy = (6*c - 4*(patch[..., 2:-6, 4:-4] + patch[..., 6:-2, 4:-4])
+          + patch[..., :-8, 4:-4] + patch[..., 8:, 4:-4])
+    return dx + dy
+
+
+@lru_cache(maxsize=1)
+def _profiles():
+    """Match the Rust order of vertical offset, width, horizontal offset."""
+    r = PROFILE_RADIUS
+    y, x = np.mgrid[-r:r+1, -r:r+1]
+    dy, width, dx = np.meshgrid(PROFILE_OFFSETS, PROFILE_WIDTHS, PROFILE_OFFSETS, indexing="ij")
+    distance2 = (x - dx.reshape(-1, 1, 1))**2 + (y - dy.reshape(-1, 1, 1))**2
+    scale = 0.25 * width.reshape(-1, 1, 1)**2 / (2**(1 / PROFILE_BETA) - 1)
+    values = (1 + distance2 / scale)**(-PROFILE_BETA)
+    kernels = _profile_response(values).reshape(len(values), -1)
+    norms = np.linalg.norm(kernels, axis=1)
+    return values, kernels / norms[:, None], norms
+
+
+def _fit_profiles(original, excluded, peaks, local, plane):
+    """Replace only isolated, fully supported disks with a fitted profile."""
+    near = _gap_support(local)
+    r = PROFILE_RADIUS
+    h, w = original.shape
+    for y, x in zip(*np.nonzero(peaks)):
+        if y < r or x < r or y+r >= h or x+r >= w or not near[y // BLOCK, x // BLOCK]:
+            continue
+        # Disjoint 19x19 supports, including peaks whose fit might fail.
+        neighbours = peaks[max(0, y-2*r):y+2*r+1, max(0, x-2*r):x+2*r+1]
+        window = np.s_[y-r:y+r+1, x-r:x+r+1]
+        if np.count_nonzero(neighbours) != 1 or excluded[window].any():
+            continue
+        patch = original[window].astype(np.float64)
+        observed = _profile_response(patch).ravel()
+        values, kernels, norms = _profiles()
+        scores = kernels @ observed
+        best = np.argmax(scores)
+        score = scores[best]
+        if score > 0 and score**2 >= MIN_PROJECTION**2 * (observed @ observed):
+            # Least squares amplitude in fourth-difference space. Always
+            # subtract from the original observations in this window.
+            plane[window] = patch - (score / norms[best]) * values[best]
+
+
+def _gap_support(local):
     near = local > 0
     for _ in range(GAP_REACH):
         near = _dilate(near)
+    return near
+
+
+def _gap_samples(data, excluded, local, targets):
+    """Provide stencil samples only near an independently selected ridge."""
+    near = _gap_support(local)
     for start in range(0, data.shape[0], 128):
         y, x = np.nonzero(targets[start:start + 128])
         y += start
@@ -365,7 +436,7 @@ def _protection(means, valid, sigma, local):
     return _dilate(_dilate(protected))
 
 
-def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_points=False):
+def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False):
     """Return no correction without supported structure on both flanks."""
     if min(data.shape) < 3 * BLOCK * BLOCK:
         return None
@@ -405,12 +476,15 @@ def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_point
         if protect_points:
             # Each compact source borrows sky only from observed samples
             # outside every peak disk. Keep the prior support and taper.
-            points = _point_mask(original, excluded, sigma)
+            peaks = np.zeros_like(excluded) if use_profiles else None
+            points = _point_mask(original, excluded, sigma, peaks)
             if points is not None:
                 for y, x, values in _gap_samples(original, excluded | points, local, points):
                     if data is original:
                         data = original.copy()
                     data[y, x] = values
+                if use_profiles and data is not original:
+                    _fit_profiles(original, excluded, peaks, local, data)
                 supported = np.isfinite(means)
                 means[supported] = _blocks(data).transpose(0, 2, 1, 3)[supported].mean(axis=(1, 2), dtype=np.float64)
     weights = np.zeros_like(means)

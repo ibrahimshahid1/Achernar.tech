@@ -302,6 +302,9 @@ pub enum NoisePolicy {
     /// Development experiment protecting compact sources inside the ridge fit.
     #[serde(rename = "masked_local_v2_6")]
     MaskedLocalV26,
+    /// Development experiment protecting the wings of isolated compact sources.
+    #[serde(rename = "masked_local_v2_7")]
+    MaskedLocalV27,
 }
 
 pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
@@ -335,7 +338,11 @@ impl NoisePolicy {
     }
 
     pub(super) fn bridge_gaps(self) -> bool {
-        matches!(self, Self::MaskedLocalV25 | Self::MaskedLocalV26)
+        self == Self::MaskedLocalV25 || self.protect_points()
+    }
+
+    pub(super) fn protect_points(self) -> bool {
+        matches!(self, Self::MaskedLocalV26 | Self::MaskedLocalV27)
     }
 
     pub fn id(self) -> &'static str {
@@ -348,6 +355,7 @@ impl NoisePolicy {
             NoisePolicy::MaskedLocalV24 => "masked_local_v2_4",
             NoisePolicy::MaskedLocalV25 => "masked_local_v2_5",
             NoisePolicy::MaskedLocalV26 => "masked_local_v2_6",
+            NoisePolicy::MaskedLocalV27 => "masked_local_v2_7",
         }
     }
 }

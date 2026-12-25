@@ -47,12 +47,20 @@ pub(super) fn config(policy: NoisePolicy) -> serde_json::Value {
             "weight_power": 6,
         });
     }
-    if policy == NoisePolicy::MaskedLocalV26 {
+    if policy.protect_points() {
         config["rule"] = "curvature_residual_v4".into();
         config["compact_protection"] = serde_json::json!({
             "rule": "biaxial_fourth_difference_v1",
             "threshold_sigma": POINT_SIGMA, "step_px": POINT_STEP,
             "peak_radius_px": POINT_STEP, "footprint_radius_px": POINT_RADIUS,
+        });
+    }
+    if policy == NoisePolicy::MaskedLocalV27 {
+        config["rule"] = "curvature_residual_v5".into();
+        config["profile"] = serde_json::json!({
+            "rule": "isolated_moffat_fourth_projection_v1",
+            "beta": PROFILE_BETA, "fwhm_px": PROFILE_WIDTHS, "offsets_px": PROFILE_OFFSETS,
+            "radius_px": PROFILE_RADIUS, "min_projection": MIN_PROJECTION,
         });
     }
     config
@@ -408,8 +416,10 @@ fn point_response(data: &[f32], mask: &[u8], width: usize, x: usize, y: usize, l
     score
 }
 
-/// Bit 1 belongs only to this private stencil mask. Its disk spans
-/// the radius of the evidence, without extending the detector mask.
+// Flags in a private stencil mask. Only DETECTOR denotes a real exclusion.
+const DETECTOR: u8 = 1;
+const DISK: u8 = 2;
+const PEAK: u8 = 4;
 fn point_mask(data: &[f32], mask: &[u8], width: usize, sigma: f64) -> Option<Vec<u8>> {
     let limit = POINT_SIGMA as f64 * 70f64.sqrt() * sigma;
     let mut selected = None;
@@ -425,16 +435,133 @@ fn point_mask(data: &[f32], mask: &[u8], width: usize, sigma: f64) -> Option<Vec
             }
             let footprint = selected
                 .get_or_insert_with(|| mask.iter().map(|&m| u8::from(m != 0)).collect::<Vec<_>>());
+            footprint[y * width + x] |= PEAK;
             for j in y - POINT_RADIUS..=y + POINT_RADIUS {
                 for i in x - POINT_RADIUS..=x + POINT_RADIUS {
                     if i.abs_diff(x).pow(2) + j.abs_diff(y).pow(2) <= POINT_RADIUS.pow(2) {
-                        footprint[j * width + i] |= 2;
+                        footprint[j * width + i] |= DISK;
                     }
                 }
             }
         }
     }
     selected
+}
+
+const PROFILE_RADIUS: usize = 9;
+const PROFILE_SIDE: usize = 2 * PROFILE_RADIUS + 1;
+const RESPONSE_SIDE: usize = PROFILE_SIDE - 2 * POINT_RADIUS;
+const PROFILE_BETA: f64 = 3.5;
+const PROFILE_WIDTHS: [f64; 7] = [2., 2.5, 3., 3.5, 4., 4.5, 5.];
+const PROFILE_OFFSETS: [f64; 3] = [-0.5, 0., 0.5];
+const MIN_PROJECTION: f64 = 0.5;
+
+struct Profile {
+    values: [f64; PROFILE_SIDE * PROFILE_SIDE],
+    response: [f64; RESPONSE_SIDE * RESPONSE_SIDE],
+    norm: f64,
+}
+
+fn profile_response(
+    values: &[f64; PROFILE_SIDE * PROFILE_SIDE],
+) -> [f64; RESPONSE_SIDE * RESPONSE_SIDE] {
+    std::array::from_fn(|k| {
+        let i =
+            (k / RESPONSE_SIDE + POINT_RADIUS) * PROFILE_SIDE + k % RESPONSE_SIDE + POINT_RADIUS;
+        let fourth = |s: usize| {
+            6. * values[i] - 4. * (values[i - s] + values[i + s])
+                + values[i - 2 * s]
+                + values[i + 2 * s]
+        };
+        fourth(POINT_STEP) + fourth(POINT_STEP * PROFILE_SIDE)
+    })
+}
+
+/// 63 circular templates. Compare fourth differences so a locally cubic
+/// sky cannot force the fitted amplitude. The normalized projection
+/// gives the least squares gain times the unnormalized response norm.
+fn profiles() -> &'static [Profile] {
+    static BANK: std::sync::OnceLock<Vec<Profile>> = std::sync::OnceLock::new();
+    BANK.get_or_init(|| {
+        let mut bank = Vec::with_capacity(PROFILE_WIDTHS.len() * PROFILE_OFFSETS.len().pow(2));
+        for dy in PROFILE_OFFSETS {
+            for width in PROFILE_WIDTHS {
+                let scale = 0.25 * width * width / (2f64.powf(1. / PROFILE_BETA) - 1.);
+                for dx in PROFILE_OFFSETS {
+                    let values = std::array::from_fn(|i| {
+                        let x = (i % PROFILE_SIDE) as f64 - PROFILE_RADIUS as f64 - dx;
+                        let y = (i / PROFILE_SIDE) as f64 - PROFILE_RADIUS as f64 - dy;
+                        (1. + (x * x + y * y) / scale).powf(-PROFILE_BETA)
+                    });
+                    let mut response = profile_response(&values);
+                    let norm = response.iter().map(|x| x * x).sum::<f64>().sqrt();
+                    for r in &mut response {
+                        *r /= norm;
+                    }
+                    bank.push(Profile {
+                        values,
+                        response,
+                        norm,
+                    });
+                }
+            }
+        }
+        bank
+    })
+}
+
+/// Overlapping windows, missing detector support and poor profile matches
+/// retain the prior disk interpolation. No fitted value becomes an anchor.
+fn fit_profile(data: &[f32], footprint: &[u8], width: usize, index: usize, plane: &mut [f32]) {
+    let (x, y) = (index % width, index / width);
+    let h = data.len() / width;
+    let r = PROFILE_RADIUS;
+    if x < r || y < r || x + r >= width || y + r >= h {
+        return;
+    }
+    let left = x.saturating_sub(2 * r);
+    let right = (x + 2 * r + 1).min(width);
+    for row in y.saturating_sub(2 * r)..(y + 2 * r + 1).min(h) {
+        for j in row * width + left..row * width + right {
+            if j != index && footprint[j] & PEAK != 0 {
+                return;
+            }
+        }
+    }
+    let start = index - r * width - r;
+    let offset = |k: usize| start + (k / PROFILE_SIDE) * width + k % PROFILE_SIDE;
+    let mut patch = [0.; PROFILE_SIDE * PROFILE_SIDE];
+    for (k, value) in patch.iter_mut().enumerate() {
+        let i = offset(k);
+        if footprint[i] & DETECTOR != 0 {
+            return;
+        }
+        *value = f64::from(data[i]);
+    }
+    let observed = profile_response(&patch);
+    let mut best = 0.;
+    let mut model = None;
+    for p in profiles() {
+        let score = observed
+            .iter()
+            .zip(&p.response)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+        if score > best {
+            best = score;
+            model = Some(p);
+        }
+    }
+    let Some(p) = model else {
+        return;
+    };
+    if best * best < MIN_PROJECTION.powi(2) * observed.iter().map(|v| v * v).sum::<f64>() {
+        return;
+    }
+    let amplitude = best / p.norm;
+    for (k, value) in patch.iter().enumerate() {
+        plane[offset(k)] = (value - amplitude * p.values[k]) as f32;
+    }
 }
 
 impl Continuum {
@@ -454,6 +581,7 @@ impl Continuum {
         frame: &LumaFrame,
         mask: &[u8],
         workspace: &mut Option<(Vec<f32>, Vec<u8>)>,
+        use_profiles: bool,
     ) {
         let width = frame.width;
         let Some(footprint) = point_mask(&frame.pixels, mask, width, self.sigma) else {
@@ -461,7 +589,7 @@ impl Continuum {
         };
         let near = self.gap_support();
         for (i, &flag) in footprint.iter().enumerate() {
-            if flag & 2 == 0 {
+            if flag & DISK == 0 {
                 continue;
             }
             let x = (i % width / BLOCK).min(self.nx - 1);
@@ -476,6 +604,13 @@ impl Continuum {
             }
         }
         if let Some((plane, _)) = workspace {
+            if use_profiles {
+                for (i, &flag) in footprint.iter().enumerate() {
+                    if flag & PEAK != 0 && near[(i / width / BLOCK) * self.nx + i % width / BLOCK] {
+                        fit_profile(&frame.pixels, &footprint, width, i, plane);
+                    }
+                }
+            }
             for (i, value) in self.means.iter_mut().enumerate() {
                 if value.is_finite() {
                     let start = ((i / self.nx) * width + i % self.nx) * BLOCK;
@@ -606,8 +741,13 @@ impl Continuum {
         } else {
             None
         };
-        if policy == NoisePolicy::MaskedLocalV26 {
-            self.protect_points(frame, mask, &mut workspace);
+        if policy.protect_points() {
+            self.protect_points(
+                frame,
+                mask,
+                &mut workspace,
+                policy == NoisePolicy::MaskedLocalV27,
+            );
         }
         let (plane, missing) = workspace
             .as_ref()
@@ -730,6 +870,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn profiles_require_complete_isolated_support() {
+        assert_eq!(profiles().len(), 63);
+        let side = 49;
+        let center = side * 24 + 24;
+        let mut data = vec![900f32; side * side];
+        let model = &profiles()[31];
+        for k in 0..model.values.len() {
+            data[(15 + k / PROFILE_SIDE) * side + 15 + k % PROFILE_SIDE] +=
+                (250. * model.values[k]) as f32;
+        }
+        let mut footprint = vec![0; data.len()];
+        footprint[center] = PEAK | DISK;
+        let mut plane = vec![10f32; data.len()];
+        for (index, flag) in [
+            (center + PROFILE_RADIUS, DETECTOR),
+            (center + 2 * PROFILE_RADIUS, PEAK),
+        ] {
+            footprint[index] = flag;
+            fit_profile(&data, &footprint, side, center, &mut plane);
+            assert!(plane.iter().all(|&v| v == 10.));
+            footprint[index] = 0;
+        }
+        fit_profile(
+            &vec![900.; data.len()],
+            &footprint,
+            side,
+            center,
+            &mut plane,
+        );
+        assert!(plane.iter().all(|&v| v == 10.));
+        fit_profile(&data, &footprint, side, center, &mut plane);
+        assert!((plane[center] - 900.).abs() < 0.001);
+        assert_eq!(plane[center + PROFILE_RADIUS + 1], 10.);
+    }
+
+    #[test]
     fn compact_point_needs_both_axes_and_original_support() {
         let mut pixels = vec![100f32; 32 * 32];
         let mut mask = vec![0u8; pixels.len()];
@@ -740,8 +916,8 @@ mod tests {
         let center = 16 * 32 + 16;
         pixels[center] += 200.;
         let footprint = point_mask(&pixels, &mask, 32, 5.).unwrap();
-        assert_eq!(footprint[center], 2);
-        assert_eq!(footprint.iter().filter(|&&m| m == 2).count(), 49);
+        assert_eq!(footprint[center], DISK | PEAK);
+        assert_eq!(footprint.iter().filter(|&&m| m & DISK != 0).count(), 49);
         mask[center + POINT_STEP] = 1;
         assert!(point_mask(&pixels, &mask, 32, 5.).is_none());
     }
