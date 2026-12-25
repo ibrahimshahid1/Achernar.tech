@@ -1,4 +1,4 @@
-"""Development-only smooth sky correction for masked_local_v2_3 and masked_local_v2_4.
+"""Development-only smooth sky correction for experimental masked local policies.
 
 Work on 4 px blocks. Fourth differences distinguish sharp edges from a
 slowly varying sky. Keep those edges and their surroundings out of the
@@ -19,12 +19,14 @@ MIN_PATCHES = 3
 PROTECT_BLOCKS = 3
 TAPER_BLOCKS = 3
 RESIDUAL_SIGMA = 2
+MAX_GAP = BLOCK * PROTECT_BLOCKS
+GAP_REACH = PROTECT_BLOCKS + TAPER_BLOCKS
 # Median absolute value of the 2x2 diagonal difference of independent
 # unit Gaussian samples, with coefficients [1,-1,-1,1].
 DIAGONAL_MAD = 1.3489795003921634
 
 
-def config(*, curvature=False):
+def config(*, curvature=False, bridge_gaps=False):
     settings = {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
             "min_coherence": MIN_COHERENCE, "min_patches": MIN_PATCHES, "block_px": BLOCK, "edge_sigma": EDGE_SIGMA,
             "step_sigma": STEP_SIGMA, "protect_blocks": PROTECT_BLOCKS, "taper_blocks": TAPER_BLOCKS,
@@ -36,6 +38,12 @@ def config(*, curvature=False):
             "tensor_radius_blocks": TENSOR_RADIUS, "min_coherence": CURVATURE_COHERENCE,
             "continuation_blocks": CONTINUATION_BLOCKS, "kernel": list(KERNEL),
             "center_min_fraction": 0.5, "axis_min_fraction": 0.25,
+        }
+    if bridge_gaps:
+        settings["rule"] = "curvature_residual_v3"
+        settings["gap_interpolation"] = {
+            "rule": "bracketed_hermite_v1", "max_missing_samples": MAX_GAP,
+            "reach_blocks": GAP_REACH, "weight_power": 6,
         }
     return settings
 
@@ -200,19 +208,21 @@ class Curvature:
     data: np.ndarray
     coarse: Continuum
     local: np.ndarray
+    stencil_mask: np.ndarray | None = None
 
     def apply(self, level):
         """Blend a local five-sample quadratic fit with the smooth block model."""
         base = level.copy()
         self.coarse.apply(base)
         # Retain complete horizontal fits before writing the level. NaNs
-        # prevent any correction that would touch an excluded pixel.
+        # invalidate fits touching any unsupported stencil samples.
+        missing = self.coarse.excluded if self.stencil_mask is None else self.stencil_mask
         h, w = level.shape
         horizontal = np.empty((h, w), dtype=np.float64)
         for start in range(0, h, 128):
             strip = slice(start, start + 128)
             residual = self.data[strip].astype(np.float64) - level[strip]
-            residual[self.coarse.excluded[strip]] = np.nan
+            residual[missing[strip]] = np.nan
             extended = np.pad(residual, ((0, 0), (2, 2)), mode="edge")
             horizontal[strip] = sum(c * extended[:, k:k+w] for k, c in enumerate(KERNEL)) / 35
 
@@ -228,6 +238,7 @@ class Curvature:
             alpha = self.local[yi[strip, None], xi]
             weight = self.coarse.weights[yi[strip, None], xi]
             correction = sky * np.clip(np.abs(sky) / scale - 1, 0, 1) * weight
+            correction[self.coarse.excluded[strip]] = 0
             fine = (level[strip] + correction).astype(np.float32)
             updated = (base[strip] + alpha * (fine.astype(np.float64) - base[strip])).astype(np.float32)
             changed += int(np.count_nonzero(updated != level[strip]))
@@ -235,7 +246,83 @@ class Curvature:
         return changed
 
 
-def prepare(data, excluded, *, curvature=False):
+def _gap_estimates(data, excluded, y, x):
+    """Interpolate short gaps along observed chords, never from other estimates."""
+    h, w = data.shape
+    total = np.zeros(y.size)
+    norm = np.zeros(y.size)
+
+    def anchor(dy, dx):
+        distance = np.zeros(y.size, dtype=int)
+        values = np.full(y.size, np.nan)
+        outer = np.full(y.size, np.nan)
+        for step in range(1, MAX_GAP + 2):
+            row, col = y + dy * step, x + dx * step
+            inside = (row >= 0) & (col >= 0) & (row < h) & (col < w)
+            ok = inside & ~excluded[row.clip(0, h - 1), col.clip(0, w - 1)]
+            if step > 1:
+                slope = ok & (distance == step - 1)
+                outer[slope] = data[row[slope], col[slope]]
+                if distance.all():
+                    break
+            hit = ok & (distance == 0)
+            distance[hit] = step
+            values[hit] = data[row[hit], col[hit]]
+        return distance, values, outer
+
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        left, a, before = anchor(-dy, -dx)
+        right, b, after = anchor(dy, dx)
+        span = np.maximum(1, left + right)
+        ok = (left > 0) & (right > 0) & (span <= MAX_GAP + 1)
+        t = left / span
+        value = a + (b - a) * t
+        # Cubic Hermite with one-sided slopes. Use the secant alone
+        # when either endpoint lacks an adjacent outer observation.
+        slope = (b - a) / span
+        term = t * (1 - t) * span * ((1 - t) * (a - before - slope) + t * (slope - after + b))
+        value += np.where(np.isfinite(term), term, 0)
+        length2 = span * span * (dx * dx + dy * dy)
+        weight = 1 / (length2 * length2 * length2)
+        total[ok] += value[ok] * weight[ok]
+        norm[ok] += weight[ok]
+    valid = norm > 0
+    return y[valid], x[valid], total[valid] / norm[valid]
+
+
+def _gap_workspace(data, excluded, local):
+    """Provide stencil samples only near an independently selected ridge."""
+    near = local > 0
+    for _ in range(GAP_REACH):
+        near = _dilate(near)
+    plane = missing = None
+    for start in range(0, data.shape[0], 128):
+        y, x = np.nonzero(excluded[start:start + 128])
+        y += start
+        use = near[np.minimum(y // BLOCK, near.shape[0] - 1), np.minimum(x // BLOCK, near.shape[1] - 1)]
+        if not use.any():
+            continue
+        y, x, values = _gap_estimates(data, excluded, y[use], x[use])
+        if y.size:
+            if plane is None:
+                plane, missing = data.copy(), excluded.copy()
+            plane[y, x] = values
+            missing[y, x] = False
+    return (plane, missing) if plane is not None else None
+
+
+def _protection(means, valid, sigma, local):
+    # Fourth difference coefficients [1,-4,6,-4,1] have squared norm 70.
+    limit = EDGE_SIGMA * np.sqrt(70) * sigma / BLOCK
+    protected = ~valid
+    protected[:, 2:-2] |= np.abs(np.diff(means, 4, axis=1)) > limit
+    protected[2:-2] |= np.abs(np.diff(means, 4, axis=0)) > limit
+    if local is not None:
+        protected &= ~valid | (local == 0)
+    return _dilate(_dilate(protected))
+
+
+def prepare(data, excluded, *, curvature=False, bridge_gaps=False):
     """Return no correction without supported structure on both flanks."""
     if min(data.shape) < 3 * BLOCK * BLOCK:
         return None
@@ -252,17 +339,21 @@ def prepare(data, excluded, *, curvature=False):
         return None
     means = np.full(valid.shape, np.nan)
     means[valid] = samples.mean(axis=(1, 2), dtype=np.float64)
-    # Fourth difference coefficients [1,-4,6,-4,1] have squared norm 70.
-    limit = EDGE_SIGMA * np.sqrt(70) * sigma / BLOCK
-    protected = ~valid
-    protected[:, 2:-2] |= np.abs(np.diff(means, 4, axis=1)) > limit
-    protected[2:-2] |= np.abs(np.diff(means, 4, axis=0)) > limit
     local = _continuation(means, sigma) if curvature else None
-    if local is not None:
-        protected &= ~valid | (local == 0)
-    protected = _dilate(_dilate(protected))
+    protected = _protection(means, valid, sigma, local)
     if not _spans(means, protected, sigma) or not _coherent(means, protected, sigma):
         return None
+    # No estimated sample may contribute to activation, noise, or the
+    # curvature tensor. Retain the detector mask on the exported level.
+    missing = None
+    if bridge_gaps and local is not None and local.any() and excluded.any():
+        workspace = _gap_workspace(data, excluded, local)
+        if workspace is not None:
+            data, missing = workspace
+            supported = ~_blocks(missing).any(axis=(1, 3))
+            new = supported & ~valid
+            means[new] = _blocks(data).transpose(0, 2, 1, 3)[new].mean(axis=(1, 2), dtype=np.float64)
+            protected = _protection(means, supported, sigma, local)
     weights = np.zeros_like(means)
     for radius in range(3, PROTECT_BLOCKS + TAPER_BLOCKS):
         protected = _dilate(protected)
@@ -270,5 +361,5 @@ def prepare(data, excluded, *, curvature=False):
             weights += ~protected
     coarse = Continuum(means, weights / TAPER_BLOCKS, sigma, excluded)
     if local is not None and local.any():
-        return Curvature(data, coarse, local)
+        return Curvature(data, coarse, local, missing)
     return coarse

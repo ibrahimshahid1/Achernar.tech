@@ -75,7 +75,7 @@ same dip/annulus and deblend-regrouping gates. Run from the repository root.
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -135,10 +135,40 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   at risk of oversubtraction. Inspect genuine matches and HFR bias alongside
   changes in fragment counts.
 
+- `gap_candidate` (`n25g4`) keeps the curvature activation, noise estimate
+  and focus criteria. Near a selected ridge, an excluded pixel can supply
+  a **temporary stencil estimate** if observed samples bracket at most 12
+  missing positions along a row, column or diagonal. Each chord uses cubic
+  Hermite interpolation with one-sided slopes, or linear interpolation
+  without both outer samples. Chord weights scale as inverse length to the
+  sixth power. Only gaps within six blocks of positive curvature weight
+  qualify. These estimates support the correction and its edge taper only.
+  They never serve as interpolation anchors, vote for ridge alignment, enter
+  SEP or make a detector pixel usable. Wider gaps can still leave residual
+  detections. Compare with `n24g4` on masked and unmasked pairs.
+
 These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and
 HFR bias alongside off-source detections. A broad stellar profile can still
 contaminate fine meshes or be detected as multiple arcs.
+
+For these experimental mesh policies, the Python reference preserves the
+exact zero scatter of an observed 1×1 bottom-right mesh in each SEP pass.
+The symmetric median filter at this corner contains only that node. Rounding
+during spline inversion can otherwise hide the zero and permit detection
+where Rust reports `zero_empirical_scatter`. SEP interpolates an excluded
+singleton, so this rule applies only to an observed sample.
+
+Use `--scenarios dev_z114_masked_crossing` to isolate compact-source loss
+from mask handling. Eight skies each have a clean copy, an excluded
+rectangle at the junction and a diagonal detector defect. Each copy has
+the same noise with and without ten Moffat stars. Each star's truth includes
+`ridge_offset_px` (0, 6, 16, 32 or 56) and `injected_flux_adu` (1,800 or
+7,200). For a paired flux check, subtract the estimated background change
+between the stellar and empty frames from the known source image, then
+project the residual onto the original source in a centered 17×17 window.
+Report this fraction separately from focus matches and half-flux radius.
+The 24 pairs represent eight distinct sky and noise realizations.
 
 Use `--scenarios dev_z114_thin_ridge` for 40 additional development pairs.
 The primary 1/e half-width is 5–10 or 10–16 px. Half the pairs include a

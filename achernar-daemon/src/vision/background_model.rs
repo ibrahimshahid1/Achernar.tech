@@ -296,6 +296,9 @@ pub enum NoisePolicy {
     /// Development experiment resolving thinner ridges in the sky map.
     #[serde(rename = "masked_local_v2_4")]
     MaskedLocalV24,
+    /// Development experiment estimating sky across small detector gaps.
+    #[serde(rename = "masked_local_v2_5")]
+    MaskedLocalV25,
 }
 
 pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
@@ -321,7 +324,11 @@ impl NoisePolicy {
     }
 
     pub(super) fn continuum(self) -> bool {
-        matches!(self, Self::MaskedLocalV23 | Self::MaskedLocalV24)
+        self == Self::MaskedLocalV23 || self.curvature()
+    }
+
+    pub(super) fn curvature(self) -> bool {
+        matches!(self, Self::MaskedLocalV24 | Self::MaskedLocalV25)
     }
 
     pub fn id(self) -> &'static str {
@@ -332,6 +339,7 @@ impl NoisePolicy {
             NoisePolicy::MaskedLocalV22 => "masked_local_v2_2",
             NoisePolicy::MaskedLocalV23 => "masked_local_v2_3",
             NoisePolicy::MaskedLocalV24 => "masked_local_v2_4",
+            NoisePolicy::MaskedLocalV25 => "masked_local_v2_5",
         }
     }
 }
@@ -891,7 +899,10 @@ pub fn sep_background_config_json(params: &SepBackgroundParams) -> serde_json::V
         if params.noise_policy.continuum() {
             object.insert(
                 "continuum".into(),
-                super::ridge_continuum::config(params.noise_policy == NoisePolicy::MaskedLocalV24),
+                super::ridge_continuum::config(
+                    params.noise_policy.curvature(),
+                    params.noise_policy == NoisePolicy::MaskedLocalV25,
+                ),
             );
         }
         if params.noise_policy.adaptive_grid() {

@@ -1,4 +1,4 @@
-//! Development-only smooth sky correction for masked_local_v2_3 and masked_local_v2_4.
+//! Development-only smooth sky correction for experimental masked local policies.
 //! See ml/labels/ridge_continuum.py for the matching reference.
 
 use super::quality::LumaFrame;
@@ -15,7 +15,7 @@ const RESIDUAL_SIGMA: usize = 2;
 // Median absolute difference with coefficients [+1,-1,-1,+1] on unit Gaussian noise.
 const DIAGONAL_MAD: f64 = 1.3489795003921634;
 
-pub(super) fn config(curvature: bool) -> serde_json::Value {
+pub(super) fn config(curvature: bool, bridge_gaps: bool) -> serde_json::Value {
     let mut config = serde_json::json!({
         "rule": "smooth_residual_v3",
         "patch_blocks": PATCH_BLOCKS,
@@ -35,6 +35,15 @@ pub(super) fn config(curvature: bool) -> serde_json::Value {
             "tensor_radius_blocks": TENSOR_RADIUS, "min_coherence": CURVATURE_COHERENCE,
             "continuation_blocks": CONTINUATION_BLOCKS, "kernel": KERNEL,
             "center_min_fraction": 0.5, "axis_min_fraction": 0.25,
+        });
+    }
+    if bridge_gaps {
+        config["rule"] = "curvature_residual_v3".into();
+        config["gap_interpolation"] = serde_json::json!({
+            "rule": "bracketed_hermite_v1",
+            "max_missing_samples": MAX_GAP,
+            "reach_blocks": GAP_REACH,
+            "weight_power": 6,
         });
     }
     config
@@ -270,7 +279,134 @@ fn continuation(means: &[f64], nx: usize, ny: usize, sigma: f64) -> Vec<u8> {
     local
 }
 
+fn protection(means: &[f64], nx: usize, ny: usize, sigma: f64, local: &[u8]) -> Vec<bool> {
+    // Fourth difference coefficients [1,-4,6,-4,1] have squared norm 70.
+    let limit = EDGE_SIGMA as f64 * 70.0_f64.sqrt() * sigma / BLOCK as f64;
+    let mut protected = vec![false; nx * ny];
+    for (i, hit) in protected.iter_mut().enumerate() {
+        let sharp = |s: usize| {
+            let d = means[i - 2 * s] - 4.0 * means[i - s] + 6.0 * means[i] - 4.0 * means[i + s]
+                + means[i + 2 * s];
+            d.abs() > limit
+        };
+        let (x, y) = (i % nx, i / nx);
+        *hit = !means[i].is_finite()
+            || (x >= 2 && x + 2 < nx && sharp(1))
+            || (y >= 2 && y + 2 < ny && sharp(nx));
+    }
+    for (i, &weight) in local.iter().enumerate() {
+        if weight > 0 && means[i].is_finite() {
+            protected[i] = false;
+        }
+    }
+    dilate(&dilate(&protected, nx), nx)
+}
+
+fn taper(mut protected: Vec<bool>, nx: usize) -> Vec<u8> {
+    let mut weights = vec![0u8; protected.len()];
+    for radius in 3..PROTECT_BLOCKS + TAPER_BLOCKS {
+        protected = dilate(&protected, nx);
+        if radius >= PROTECT_BLOCKS {
+            for (w, &hit) in weights.iter_mut().zip(&protected) {
+                *w += u8::from(!hit);
+            }
+        }
+    }
+    weights
+}
+
+const MAX_GAP: usize = BLOCK * PROTECT_BLOCKS;
+const GAP_REACH: usize = PROTECT_BLOCKS + TAPER_BLOCKS;
+
+/// Estimate the missing sample from observations bracketing a short gap.
+/// Four independent directions handle slanted gaps. The inverse sixth
+/// power of chord length favors the nearest pair of observed endpoints.
+fn gap_value(data: &[f32], mask: &[u8], width: usize, index: usize) -> Option<f32> {
+    let (x, y) = (index % width, index / width);
+    let height = data.len() / width;
+    let sample = |dx: isize, dy: isize, d: usize| -> Option<f64> {
+        let col = x.checked_add_signed(dx * d as isize)?;
+        let row = y.checked_add_signed(dy * d as isize)?;
+        if col >= width || row >= height || mask[row * width + col] != 0 {
+            return None;
+        }
+        Some(f64::from(data[row * width + col]))
+    };
+    let anchor = |dx, dy| (1..=MAX_GAP).find_map(|d| sample(dx, dy, d).map(|v| (d, v)));
+    let mut sum = 0.0;
+    let mut norm = 0.0;
+    for (dx, dy) in [(1, 0), (0, 1), (1, 1), (-1, 1)] {
+        let (Some((l, a)), Some((r, b))) = (anchor(-dx, -dy), anchor(dx, dy)) else {
+            continue;
+        };
+        if l + r > MAX_GAP + 1 {
+            continue;
+        }
+        let span = (l + r) as f64;
+        let t = l as f64 / span;
+        let mut value = a + (b - a) * t;
+        // Cubic Hermite with one-sided slopes, linear if either slope
+        // is unavailable. No estimate may become another gap's anchor.
+        if let (Some(left), Some(right)) = (sample(-dx, -dy, l + 1), sample(dx, dy, r + 1)) {
+            let slope = (b - a) / span;
+            value +=
+                t * (1. - t) * span * ((1. - t) * (a - left - slope) + t * (slope - right + b));
+        }
+        let length2 = span * span * (dx * dx + dy * dy) as f64;
+        let weight = 1. / length2.powi(3);
+        sum += value * weight;
+        norm += weight;
+    }
+    (norm > 0.).then(|| (sum / norm) as f32)
+}
+
 impl Continuum {
+    /// The interpolated workspace is private to the already selected
+    /// correction. Keep the detector mask on SEP, output and focus crops.
+    fn gap_workspace(&mut self, frame: &LumaFrame, mask: &[u8]) -> Option<(Vec<f32>, Vec<u8>)> {
+        if !mask.iter().any(|&m| m != 0) {
+            return None;
+        }
+        let width = frame.width;
+        let mut near: Vec<_> = self.local.iter().map(|&v| v != 0).collect();
+        for _ in 0..GAP_REACH {
+            near = dilate(&near, self.nx);
+        }
+        let mut workspace = None;
+        for (i, &m) in mask.iter().enumerate() {
+            if m == 0 {
+                continue;
+            }
+            let x = (i % width / BLOCK).min(self.nx - 1);
+            let y = (i / width / BLOCK).min(self.ny - 1);
+            if !near[y * self.nx + x] {
+                continue;
+            }
+            if let Some(value) = gap_value(&frame.pixels, mask, width, i) {
+                let (plane, missing) =
+                    workspace.get_or_insert_with(|| (frame.pixels.clone(), mask.to_vec()));
+                plane[i] = value;
+                missing[i] = 0;
+            }
+        }
+        let (plane, missing) = workspace?;
+        for (i, value) in self.means.iter_mut().enumerate() {
+            if value.is_finite() {
+                continue;
+            }
+            let start = ((i / self.nx) * width + i % self.nx) * BLOCK;
+            if (0..BLOCK).all(|row| {
+                let j = start + row * width;
+                missing[j..j + BLOCK].iter().all(|&m| m == 0)
+            }) {
+                *value = mean(&plane, width, start);
+            }
+        }
+        let protected = protection(&self.means, self.nx, self.ny, self.sigma, &self.local);
+        self.weights = taper(protected, self.nx);
+        Some((plane, missing))
+    }
+
     pub(super) fn prepare(frame: &LumaFrame, mask: &[u8], curvature: bool) -> Option<Self> {
         let (width, height) = (frame.width, frame.height);
         let (nx, ny) = (width / BLOCK, height / BLOCK);
@@ -310,44 +446,17 @@ impl Continuum {
         if !sigma.is_finite() || sigma <= 0.0 {
             return None;
         }
-        // Fourth difference coefficients [1,-4,6,-4,1] have squared norm 70.
-        let limit = EDGE_SIGMA as f64 * 70.0_f64.sqrt() * sigma / BLOCK as f64;
-        let mut protected = vec![false; nx * ny];
-        for (i, hit) in protected.iter_mut().enumerate() {
-            let sharp = |s: usize| {
-                let d = means[i - 2 * s] - 4.0 * means[i - s] + 6.0 * means[i] - 4.0 * means[i + s]
-                    + means[i + 2 * s];
-                d.abs() > limit
-            };
-            let (x, y) = (i % nx, i / nx);
-            *hit = !means[i].is_finite()
-                || (x >= 2 && x + 2 < nx && sharp(1))
-                || (y >= 2 && y + 2 < ny && sharp(nx));
-        }
         let local = if curvature {
             continuation(&means, nx, ny, sigma)
         } else {
             Vec::new()
         };
-        for (i, &weight) in local.iter().enumerate() {
-            if weight > 0 && means[i].is_finite() {
-                protected[i] = false;
-            }
-        }
-        let mut protected = dilate(&dilate(&protected, nx), nx);
+        let protected = protection(&means, nx, ny, sigma, &local);
         if !spans(&means, &protected, nx, ny, sigma) || !coherent(&means, &protected, nx, ny, sigma)
         {
             return None;
         }
-        let mut weights = vec![0u8; nx * ny];
-        for radius in 3..PROTECT_BLOCKS + TAPER_BLOCKS {
-            protected = dilate(&protected, nx);
-            if radius >= PROTECT_BLOCKS {
-                for (w, &hit) in weights.iter_mut().zip(&protected) {
-                    *w += u8::from(!hit);
-                }
-            }
-        }
+        let weights = taper(protected, nx);
         Some(Self {
             nx,
             ny,
@@ -365,11 +474,21 @@ impl Continuum {
         level: &mut [f32],
         frame: &LumaFrame,
         mask: &[u8],
+        bridge_gaps: bool,
     ) -> u64 {
         let (width, height) = (frame.width, frame.height);
         if self.local.is_empty() {
             return self.apply(level, width, mask);
         }
+        let workspace = if bridge_gaps {
+            self.gap_workspace(frame, mask)
+        } else {
+            None
+        };
+        let (plane, missing) = workspace
+            .as_ref()
+            .map(|(p, m)| (p.as_slice(), m.as_slice()))
+            .unwrap_or((&frame.pixels, mask));
         let scale = RESIDUAL_SIGMA as f64 * self.sigma;
         let (nx, ny) = (self.nx, self.ny);
         let local = std::mem::take(&mut self.local);
@@ -387,12 +506,11 @@ impl Continuum {
                     let mut sum = 0.0;
                     for (k, weight) in KERNEL.iter().enumerate() {
                         let i = j * width + (x + k).saturating_sub(2).min(width - 1);
-                        if mask[i] != 0 {
+                        if missing[i] != 0 {
                             sum = f64::NAN;
                             break;
                         }
-                        sum +=
-                            f64::from(*weight) * (f64::from(frame.pixels[i]) - f64::from(level[i]));
+                        sum += f64::from(*weight) * (f64::from(plane[i]) - f64::from(level[i]));
                     }
                     rows[(j % 5) * width + x] = sum / 35.0;
                 }
@@ -488,6 +606,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gap_estimates_use_observed_endpoints_and_stop_at_the_boundary() {
+        let mut data: Vec<_> = (0..32).map(|i| 100.0 + 2.0 * i as f32).collect();
+        let mut mask = vec![0; data.len()];
+        data[6..18].fill(f32::NAN);
+        mask[6..18].fill(1);
+        for i in 6..18 {
+            assert_eq!(gap_value(&data, &mask, 32, i), Some(100. + 2. * i as f32));
+        }
+        mask[18] = 1;
+        assert_eq!(gap_value(&data, &mask, 32, 9), None);
+        mask[0] = 1;
+        assert_eq!(gap_value(&data, &mask, 32, 0), None);
+    }
+
+    #[test]
     fn curvature_requires_supported_energy() {
         let center: Vec<_> = (0..64 * 64)
             .map(|i| {
@@ -540,7 +673,7 @@ mod tests {
             local: vec![TAPER_BLOCKS as u8; 16],
             sigma: 1.,
         };
-        let changed = correction.apply_curvature(&mut level, &frame, &mask);
+        let changed = correction.apply_curvature(&mut level, &frame, &mask, false);
         assert_eq!(
             changed as usize,
             level.iter().filter(|&&v| v != 800.).count()

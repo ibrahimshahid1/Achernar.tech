@@ -429,3 +429,65 @@ def test_curvature_fit_preserves_quadratics_and_excludes_whole_mask_stencil():
     interior = (x >= 2) & (x < 16) & (y >= 2) & (y < 15)
     interior[6:11, 7:12] = False
     np.testing.assert_array_equal(level[interior], sky[interior])
+
+
+@pytest.mark.parametrize("policy", [pm.NOISE_POLICY_MASKED_LOCAL_V24, pm.NOISE_POLICY_MASKED_LOCAL_V25])
+def test_observed_singleton_corner_preserves_native_zero_scatter(policy):
+    y, x = np.mgrid[:337, :449]
+    rng = np.random.default_rng(213)
+    image = 1000 + 440 * np.exp(-((x - 0.7*y - 88) / 6)**2) + rng.normal(0, 6, x.shape)
+    params = pm.SepBackgroundParams(noise_policy=policy)
+    result = pm.estimate_spatial_background(image, params=params)
+    assert result.refinement["effective_mesh_px"] == [16, 16]
+    assert result.mesh_sigmas[-1, -1] == 0
+    assert result.reasons == ("zero_empirical_scatter",)
+    assert result.noise_status == "unresolved"
+    # A single *axis* of length one does not prove zero scatter. An
+    # excluded 1x1 tile is also different, since SEP interpolates it.
+    image[-1, -1] = np.nan
+    for frame in (image[:-1, :], image[:, :-1], image):
+        result = pm.estimate_spatial_background(frame, params=params)
+        assert result.noise_status == "measured"
+        assert result.mesh_sigmas[-1, -1] > 0
+
+
+def test_gap_interpolation_uses_observed_brackets_only():
+    from ml.labels import ridge_continuum as rc
+
+    data = np.arange(32, dtype=np.float32)[None] * 2 + 100
+    excluded = np.zeros_like(data, dtype=bool)
+    excluded[:, 6:18] = True
+    y, x, values = rc._gap_estimates(np.where(excluded, np.nan, data), excluded, *np.where(excluded))
+    np.testing.assert_array_equal(values.astype(data.dtype), data[y, x])
+    assert x.size == 12
+    excluded[:, 18] = excluded[:, 0] = True
+    _, x, _ = rc._gap_estimates(data, excluded, *np.where(excluded))
+    assert not x.size
+
+
+def test_gap_stencil_preserves_measured_support_and_excluded_pixels():
+    from ml.labels import ridge_continuum as rc
+
+    y, x = np.mgrid[:377, :501]
+    sky = 1000 + 440 * np.exp(-((x - 0.7*y - 88) / 6)**2) + 360 * np.exp(-((y + 0.4*x - 270) / 8)**2)
+    image = (sky + np.random.default_rng(1021).normal(0, 6, sky.shape)).astype(np.float32)
+    excluded = (abs(x - y - 60) <= 2) | (x == 347) | (x == 500)
+    reference = rc.prepare(image, excluded, curvature=True)
+    assert isinstance(reference, rc.Curvature)
+    outputs = []
+    for fill in (np.nan, 62000):
+        data = np.where(excluded, np.float32(fill), image)
+        fit = rc.prepare(data, excluded, curvature=True, bridge_gaps=True)
+        assert fit.coarse.sigma == reference.coarse.sigma
+        np.testing.assert_array_equal(fit.local, reference.local)
+        assert fit.stencil_mask[:, -1].all()
+        level = np.full_like(data, 1000)
+        changed = fit.apply(level)
+        assert changed == np.count_nonzero(level != 1000) > 0
+        assert (level[excluded] == 1000).all()
+        outputs.append(level)
+    np.testing.assert_array_equal(*outputs)
+    original = np.full_like(image, 1000)
+    reference.apply(original)
+    band = ((abs(x - y - 60) <= 12) | (abs(x - 347) <= 12)) & ~excluded & (sky > 1250)
+    assert np.mean(abs(sky[band] - outputs[0][band])) < np.mean(abs(sky[band] - original[band])) / 2

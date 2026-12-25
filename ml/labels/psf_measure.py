@@ -99,6 +99,7 @@ LABEL_VERSION_EXPERIMENTAL = "fqe_sep_spatial_v3_mesh_support_experimental"
 LABEL_VERSION_RIDGE = "fqe_sep_spatial_v3_ridge_mesh_experimental"
 LABEL_VERSION_CONTINUUM = "fqe_sep_spatial_v3_continuum_experimental"
 LABEL_VERSION_CURVATURE = "fqe_sep_spatial_v3_curvature_experimental"
+LABEL_VERSION_GAP = "fqe_sep_spatial_v3_gap_experimental"
 READABLE_LABEL_VERSIONS = (LABEL_VERSION_V2, LABEL_VERSION)
 
 # SEP noise-map policies (spec §3). frame_wide_v1 is the D-018 behaviour.
@@ -108,7 +109,9 @@ NOISE_POLICY_MASKED_LOCAL_V21 = "masked_local_v2_1"
 NOISE_POLICY_MASKED_LOCAL_V22 = "masked_local_v2_2"
 NOISE_POLICY_MASKED_LOCAL_V23 = "masked_local_v2_3"
 NOISE_POLICY_MASKED_LOCAL_V24 = "masked_local_v2_4"
-CONTINUUM_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V23, NOISE_POLICY_MASKED_LOCAL_V24)
+NOISE_POLICY_MASKED_LOCAL_V25 = "masked_local_v2_5"
+CURVATURE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V24, NOISE_POLICY_MASKED_LOCAL_V25)
+CONTINUUM_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V23, *CURVATURE_POLICIES)
 RIDGE_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V22, *CONTINUUM_POLICIES)
 RESTORE_MESH_POLICIES = (NOISE_POLICY_MASKED_LOCAL_V21, *RIDGE_POLICIES)
 NOISE_POLICIES = (NOISE_POLICY_FRAME_WIDE_V1, NOISE_POLICY_MASKED_LOCAL_V2, *RESTORE_MESH_POLICIES)
@@ -344,7 +347,10 @@ class SepBackgroundParams:
             if self.noise_policy in CONTINUUM_POLICIES:
                 from ml.labels import ridge_continuum
 
-                config["continuum"] = ridge_continuum.config(curvature=self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24)
+                config["continuum"] = ridge_continuum.config(
+                    curvature=self.noise_policy in CURVATURE_POLICIES,
+                    bridge_gaps=self.noise_policy == NOISE_POLICY_MASKED_LOCAL_V25,
+                )
         return config
 
     def config_sha256(self, library_version: str = SEP_PINNED_VERSION) -> str:
@@ -1004,7 +1010,10 @@ def estimate_spatial_background(
     if params.noise_policy in CONTINUUM_POLICIES:
         from ml.labels import ridge_continuum
 
-        continuum = ridge_continuum.prepare(data, excluded, curvature=params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24)
+        continuum = ridge_continuum.prepare(
+            data, excluded, curvature=params.noise_policy in CURVATURE_POLICIES,
+            bridge_gaps=params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V25,
+        )
     if (params.noise_policy in RIDGE_POLICIES
             and min(params.bw, params.bh) // RIDGE_MESH_DIVISOR >= RIDGE_MIN_TILE_PX
             and (continuum is not None or _has_extended_ridge(data, excluded, params.bw, params.bh))):
@@ -1215,13 +1224,28 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
         return _unavailable_background(params, version, units, shape, [reason], backend_error=error,
                                        **common, **mesh)
 
+    def local_sigmas(rms, pass_mask):
+        sigmas, diagnostics = mesh_sigma_grid(rms, mesh_grid)
+        # SEP 1.4.1 backstat assigns zero scatter to a usable 1x1
+        # corner tile. filterback clips its window symmetrically to a
+        # single node there. Preserve this exact zero through float32
+        # spline inversion. A masked singleton is interpolated instead.
+        h, w = shape
+        bw, bh = mesh_grid
+        singleton = (params.noise_policy in RESTORE_MESH_POLICIES
+                     and (w - 1) % bw == 0 and (h - 1) % bh == 0
+                     and not pass_mask[-1, -1] and abs(data[-1, -1]) < 1e30)
+        if singleton:
+            sigmas[-1, -1] = 0.0
+        return sigmas, diagnostics, singleton
+
     try:
         back, rms, globalback, globalrms = _sep_background_maps(sep, data, excluded, grid_params)
     except Exception as exc:  # SEP raises plain Exception / MemoryError
         return unavailable(REASON_BACKEND_FAILURE, str(exc))
     if not (bool(np.isfinite(back[usable]).all()) and np.isfinite(globalback)):
         return unavailable(REASON_BACKEND_FAILURE, "non-finite background map")
-    sigmas, sigma_diag = mesh_sigma_grid(rms, mesh_grid)
+    sigmas, sigma_diag, singleton = local_sigmas(rms, excluded)
     pass1_method = sigma_diag.get("mesh_sigma_method")
     floor1 = cell_floor_map(sigmas, shape, mesh_grid)
 
@@ -1272,7 +1296,7 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
                     else:
                         if bool(np.isfinite(back2[usable]).all()) and np.isfinite(globalback2):
                             back, rms, globalback, globalrms = back2, rms2, globalback2, globalrms2
-                            sigmas, sigma_diag = mesh_sigma_grid(rms, mesh_grid)
+                            sigmas, sigma_diag, singleton = local_sigmas(rms, combined)
                             used_mesh = dict(mesh_grid=(nx2, ny2), meshes_supported=supported2, meshes_total=total2)
                             pass2_used = True
                         else:
@@ -1299,7 +1323,7 @@ def _masked_local_v2_background(sep, version, data, mask, excluded, params: SepB
         # The zero rule and the mesh-level checks are v1's: globalrms == 0 or a
         # usable R == 0 is zero scatter; a non-finite or negative globalrms or
         # (recovered) mesh sigma is a frame-wide invalid map.
-        zero = validity["count_zero"] > 0 or globalrms == 0.0
+        zero = singleton or validity["count_zero"] > 0 or globalrms == 0.0
         mesh_invalid = (not np.isfinite(globalrms) or globalrms < 0
                         or not bool(np.isfinite(np.asarray(sigmas, dtype=np.float64)).all()))
         n_invalid = validity["invalid_pixels"]
@@ -3161,6 +3185,8 @@ def _saturation_gate(saturation_level, native_saturation_mask) -> tuple[str, Opt
 
 def labeller_label_version(background_params: SepBackgroundParams, gates: "StarGateParams") -> str:
     """Identify the original, current, or experimental measurement contract."""
+    if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V25:
+        return LABEL_VERSION_GAP
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V24:
         return LABEL_VERSION_CURVATURE
     if background_params.noise_policy == NOISE_POLICY_MASKED_LOCAL_V23:

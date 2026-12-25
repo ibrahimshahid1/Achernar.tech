@@ -485,7 +485,7 @@ def test_adaptive_mesh_removes_starless_ridge_residuals_and_recovers_pupils():
 
 
 @pytest.mark.parametrize("group,suffix", [("continuum_candidate", "n23g2"), ("shape_candidate", "n23g4"),
-                                           ("curvature_candidate", "n24g4")])
+                                           ("curvature_candidate", "n24g4"), ("gap_candidate", "n25g4")])
 def test_continuum_candidate_is_explicit_and_development_only(tmp_path, group, suffix):
     methods = [f"python_sep__{suffix}", f"rust_sep__{suffix}"]
     assert RB.resolve_methods([group]) == methods

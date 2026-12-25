@@ -118,6 +118,7 @@ PYTHON_SEP_VARIANTS = {
     "python_sep__n23g2": {"noise_policy": "masked_local_v2_3", "blend_test": "dip_annulus_v2", "regroup_deblended": True},
     "python_sep__n23g4": {"noise_policy": "masked_local_v2_3", "blend_test": "dip_annulus_v2", "regroup_deblended": True, "footprint_shape": True},
     "python_sep__n24g4": {"noise_policy": "masked_local_v2_4", "blend_test": "dip_annulus_v2", "regroup_deblended": True, "footprint_shape": True},
+    "python_sep__n25g4": {"noise_policy": "masked_local_v2_5", "blend_test": "dip_annulus_v2", "regroup_deblended": True, "footprint_shape": True},
 }
 #: SEP's BIG sentinel: the daemon also masks |value| >= 1e30 (usable_data_value).
 SEP_BIG = 1e30
@@ -131,6 +132,7 @@ METHOD_LABELS = {
     "python_sep__n23g2": "Python reference of the experimental SEP ridge continuum policy, dip_annulus_v2 + regrouping",
     "python_sep__n23g4": "Python reference of the experimental SEP ridge continuum policy, dip_annulus_v2 + regrouping + corrected-sky footprint ellipticity",
     "python_sep__n24g4": "Python reference of the experimental SEP ridge curvature policy, dip_annulus_v2 + regrouping + corrected-sky footprint ellipticity",
+    "python_sep__n25g4": "Python reference of the experimental SEP ridge gap interpolation policy, dip_annulus_v2 + regrouping + corrected-sky footprint ellipticity",
     "python_sep": "Python SEP 1.4.1 reference (spatial mesh background + RMS map)",
     "python_global_scalar": "Python comparator: global sigma-clipped scalar background (not the Rust legacy method)",
     "oracle_true_background": "Oracle comparator: simulated truth B and R (not a method)",

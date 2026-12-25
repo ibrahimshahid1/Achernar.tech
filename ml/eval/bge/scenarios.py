@@ -1784,12 +1784,66 @@ def z114_thin_ridge():
                        {"seed": seed, "paired_noise_draws": True})
 
 
+def _masked_crossing_frames(seed, set_id):
+    """Vary only the mask and presence of stars within each six-frame block.
+
+    Compact Moffat sources sample five prescribed perpendicular distances
+    from the primary ridge. Each offset has a faint and a bright partner.
+    Keep the stellar cores away from the mask itself to separate sky model
+    leakage from physical occlusion. Masked pixels contain a finite sentinel.
+    """
+    width, height = 480, 384
+    xx, yy = _grid(width, height)
+    x, y = xx - width/2, yy - height/2
+    for index in range(8):
+        rng = _frame_rngs(seed, index)[0]
+        angle = rng.uniform(.15, .45) * (-1 if index % 2 else 1)
+        ca, sa = np.cos(angle), np.sin(angle)
+        along, across = x*ca + y*sa, -x*sa + y*ca
+        scale = (5.5, 8.5)[(index // 2) % 2]
+        cross = rng.uniform(-.3, .3)
+        sky = (950 + .13*x - .06*y - .0007*(x*x + y*y)
+               + 520*np.exp(-(across/scale)**2)
+               + 390*np.exp(-((along + cross*across)/7)**2))
+        stars, truth = [], []
+        for j, offset in enumerate((0, 6, 16, 32, 56)):
+            for i, flux in enumerate((1800., 7200.)):
+                # Shift flux and offset along the ridge between realizations.
+                rank = (j + index) % 5
+                u = (42 + 36*rank + rng.uniform(-.4, .4)) * (-1 if (index+i) % 2 else 1)
+                v = offset * (-1 if (index//2 + i) % 2 else 1)
+                psf = dict(model="moffat", fwhm_px=rng.uniform(2.7, 3.8), beta=2.8)
+                stars.append((width/2 + ca*u - sa*v, height/2 + sa*u + ca*v, flux, psf))
+                truth.append({"ridge_offset_px": offset, "injected_flux_adu": flux})
+        for name, bad in (("clean", None), ("junction", (abs(x) <= 5) & (abs(y) <= 8)),
+                          ("diagonal", abs(along - .12*across) <= 1.5)):
+            params = dict(angle_rad=angle, primary_scale_px=scale, crossing_slope=cross, defect=name)
+            for stellar in (False, True):
+                fid = f"{set_id}_{index:02d}_{name}_{'stars' if stellar else 'empty'}"
+                frame = _v2_frame(fid, "Compact stars at controlled distances from a crossing.",
+                                  seed, index, SPLIT_DEV, set_id, stars if stellar else [], params,
+                                  width, height, sky=sky, sigma_adu=6., starless=not stellar,
+                                  extras=truth if stellar else None)
+                if bad is not None:
+                    frame.masks["bad_pixel"] = bad.astype(np.uint8)
+                    frame.image[bad] = 62000
+                yield frame
+
+
+def z114_masked_crossing():
+    set_id, seed = "dev_z114_masked_crossing", 26122586
+    return ScenarioSet(set_id, "Matched crossing masks and injected compact stars.",
+                       list(_masked_crossing_frames(seed, set_id)), SPLIT_DEV,
+                       {"seed": seed, "paired_noise_draws": True, "independent_skies": 8})
+
+
 # These development cases are explicit inputs, outside the frozen v2 matrix.
 DEV_Z114_SETS = {
     "dev_z114_mesh_support": z114_mesh_support_development,
     "dev_z114_ridge": z114_ridge_development,
     "dev_z114_ridge_stress": z114_ridge_stress,
     "dev_z114_thin_ridge": z114_thin_ridge,
+    "dev_z114_masked_crossing": z114_masked_crossing,
 }
 
 #: Held-out sets (split "holdout"), generated and evaluated once after the
