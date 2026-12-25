@@ -93,6 +93,21 @@ def teacher_accepted_counts(teacher, content, student_dtype, threshold):
     return [(selected & (predicted == index)).sum().item() for index in range(len(CLASS_NAMES))]
 
 
+def initialize_model(variant, *, pair_tiny_augmentation=False):
+    """Match the CPU augmentation stream of a tiny trial at the same seed.
+
+    D4 draws use the global CPU RNG. Wider layers otherwise consume extra
+    draws at initialization. Preserve their own initialization but advance
+    the training stream by the reference model's draws in paired experiments.
+    """
+    if not pair_tiny_augmentation or variant == "tiny":
+        return CloudSegmenter(variant=variant)
+    with torch.random.fork_rng(devices=[]):
+        model = CloudSegmenter(variant=variant)
+    CloudSegmenter(variant="tiny")
+    return model
+
+
 def train(config):
     output = Path(config["output"])
     # Prevent accidental mixing/overwriting of evidence from different runs.
@@ -163,7 +178,8 @@ def train(config):
         raise ValueError("Teacher weight requires an explicit teacher root")
     elif pool_seed is not None or expected_pool is not None:
         raise ValueError("Teacher pool options require an explicit teacher root")
-    model = CloudSegmenter(variant=config["variant"]).to(device)
+    model = initialize_model(config["variant"], pair_tiny_augmentation=config.get(
+        "pair_tiny_augmentation", False)).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     # An update uses the current rate. Advance once afterwards, including
     # after the short final batch. The budget ends at zero with no restart.
@@ -292,6 +308,8 @@ def main():
     p.add_argument("--human-root", default="ml/data/public/lenghu_sky8_human")
     p.add_argument("--output", required=True)
     p.add_argument("--variant", choices=["tiny", "small"], default="tiny")
+    p.add_argument("--pair-tiny-augmentation", action="store_true", default=argparse.SUPPRESS,
+                   help="Use the tiny model's post-initialization D4 stream across model widths")
     p.add_argument("--size", type=int, default=128)
     p.add_argument("--epochs", type=int, default=12)
     p.add_argument("--batch-size", type=int, default=16)

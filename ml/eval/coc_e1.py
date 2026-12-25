@@ -88,11 +88,12 @@ def check_visits(path):
 
 
 def read_trial(path, seed, teacher, *, human_sampling=RECIPE["human_sampling"],
-               schedule=RECIPE["learning_rate_schedule"], weight_decay=RECIPE["weight_decay"]):
+               schedule=RECIPE["learning_rate_schedule"], weight_decay=RECIPE["weight_decay"],
+               variant=RECIPE["variant"], size=RECIPE["size"]):
     run = json.loads((path / "run.json").read_text())
     recipe = RECIPE | {"seed": seed, "teacher_weight": 0.25 if teacher else 0.0,
                        "human_sampling": human_sampling, "learning_rate_schedule": schedule,
-                       "weight_decay": weight_decay}
+                       "weight_decay": weight_decay, "variant": variant, "size": size}
     if teacher:
         recipe.update(teacher_temperature=2.0, teacher_confidence=0.8, teacher_pool_seed=17)
         if run["teacher"]["selected_ids_sha256"] != POOL:

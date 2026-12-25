@@ -238,6 +238,60 @@ era, labeled contamination, the other labels and the two flagged episodes.
 Inspect the stacked bin counts separately. A change in confidence on this
 development set cannot establish R50 accuracy or authorize control actions.
 
+## Resolution and width on the public partition (E5)
+
+E5 uses the **uncalibrated** E4 tiny-128 checkpoints as controls. The cosine
+arm is the reference recipe and the fixed arm provides context. Retain the
+E4 directories and use a different, empty tree for the new runs. The three
+new arms use the same fit roster, initial rate, 492 updates, decay and
+shuffle seed as the cosine control. The pairing flag initializes the wider
+model normally and aligns the subsequent augmentation random draws with
+those of the tiny network.
+
+```sh
+human=ml/data/public/lenghu_sky8_human
+e4=ml/checkpoints/coc/e4
+e5=ml/checkpoints/coc/e5
+for seed in 17 18 19; do
+  for spec in tiny:192 small:128 tiny:224; do
+    variant=${spec%:*}
+    size=${spec#*:}
+    "$COC_PYTHON" -m ml.train.train_cloud_segmentation \
+      --human-root "$human" --reserve-calibration --device cpu --threads 4 \
+      --learning-rate-schedule cosine --weight-decay 0.0001 --pair-tiny-augmentation \
+      --variant "$variant" --size "$size" --epochs 12 --batch-size 16 --seed "$seed" \
+      --output "$e5/$variant$size-$seed" || exit 1
+  done
+done
+"$COC_PYTHON" -m ml.eval.coc_e5 --human-root "$human" --e4-root "$e4" "$e5" > "$e5/assessment.json"
+```
+
+Run the evaluator on the training host. Add `--trial small128-17`, for
+example, to check a single run while others train. Use a separate report
+path for a single run. The scorer checks each model on its own training
+grid against its validation receipt. For cross-model comparisons, it
+resamples logits to the original 512×512 grid before choosing the largest
+class score. Only the original annotated coordinates enter metrics.
+
+The primary endpoint is final-epoch contamination IoU pooled across seeds.
+The report includes seed-specific differences and paired episode bootstrap
+intervals. A consistent gain requires every seed to improve and the lower
+95% endpoint to exceed zero. Inspect contamination precision and recall,
+cloud recall, sky errors, camera eras and individual episodes for tradeoffs.
+The nine-pixel-square interior check is geometric. Its complement includes
+the edges of incomplete annotations. No claim about physical thickness
+follows from those edges.
+
+The nearest-neighbor projection and validation-selected checkpoints are
+sensitivity checks. Selection uses each model's own grid and can favor
+earlier epochs. For high-resolution checkpoints, the low-pass comparison
+holds weights fixed and re-expands the control's 128-pixel RGB input before
+inference. This changes the input distribution. It cannot isolate all
+effects of training resolution, such as relative receptive field or label
+sampling. The convolution multiply-accumulate counts exclude resizing,
+normalization and pooling. Tiny-224 is the closest supported square size
+to small-128 by this measure. Report actual counts and timings separately.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.

@@ -36,6 +36,7 @@ ARMS = ("fixed", "cosine")
 TARGETS = ("lenghu-episode:2019-12-19", "lenghu-episode:2024-07-14")
 SPLIT_SHA = "e040d50019187b59245393f027da9479e9c29c53c808d57a4e4337dd5f239eec"
 FIT_COUNTS = [964009, 1206749, 195580]
+E4_TRAINER_SHA = "ad690bb677802fa07b502398463d827da7eca2abe0cf35f3902552960bdbe90b"
 
 
 def _role(root, split, ids=None):
@@ -81,12 +82,12 @@ def prepare(human):
     return split, identity, calibration, validation
 
 
-def _check_fit(run, history, path, split, identity, arm):
+def _check_fit(run, history, path, split, identity, arm, *, fit_counts=FIT_COUNTS):
     n = len(split["samples"]["fit"])
-    expected = 1 / np.sqrt(FIT_COUNTS)
+    expected = 1 / np.sqrt(fit_counts)
     if (run["config"].get("reserve_calibration") is not True or run["calibration_split"] != split
             or run["dataset"] != identity or run["training_images"] != n
-            or run["training_pixel_counts"] != FIT_COUNTS
+            or run["training_pixel_counts"] != fit_counts
             or not np.allclose(run["class_weights"], expected/expected.mean(), rtol=1e-12, atol=0)
             or run["human_sampling"] != {"mode": "uniform", "training_draws_per_epoch": n,
                                         "contamination_bearing_episodes": []}
@@ -97,7 +98,12 @@ def _check_fit(run, history, path, split, identity, arm):
     with zipfile.ZipFile(path / "training_source_snapshot.zip") as archive:
         for name in ("ml/coc/calibration_split.py", "ml/coc/data.py", "ml/train/train_cloud_segmentation.py"):
             digest = hashlib.sha256(archive.read(name)).hexdigest()
-            if digest != run["source_sha256"][name] or digest != sha256_file(Path(__file__).resolve().parents[2] / name):
+            allowed = {sha256_file(Path(__file__).resolve().parents[2] / name)}
+            # E5 added an opt-in augmentation stream. Retain exact replay
+            # of the archived E4 trainer, which predates that argument.
+            if name == "ml/train/train_cloud_segmentation.py" and "pair_tiny_augmentation" not in run["config"]:
+                allowed.add(E4_TRAINER_SHA)
+            if digest != run["source_sha256"][name] or digest not in allowed:
                 raise ValueError(f"Training code differs from the verified E4 implementation: {name}")
 
 

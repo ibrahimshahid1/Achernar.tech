@@ -78,9 +78,11 @@ def _support(report, *, diagnostics):
     return signature
 
 
-def _read_case(path, seed, teacher, sampling, *, schedule="fixed", weight_decay=RECIPE["weight_decay"]):
+def _read_case(path, seed, teacher, sampling, *, schedule="fixed", weight_decay=RECIPE["weight_decay"],
+               variant=RECIPE["variant"], size=RECIPE["size"]):
     run = _read_json(path / "run.json")
-    quality = read_trial(path, seed, teacher, human_sampling=sampling, schedule=schedule, weight_decay=weight_decay)
+    quality = read_trial(path, seed, teacher, human_sampling=sampling, schedule=schedule,
+                         weight_decay=weight_decay, variant=variant, size=size)
     run_sha = sha256_file(path / "run.json")
     if (run["contract_version"] != CONTRACT_VERSION or run["class_order"] != list(CLASS_NAMES)
             or run["task"] != "cloud_segmentation" or run["device"] != RECIPE["device"]
