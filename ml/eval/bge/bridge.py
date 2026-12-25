@@ -80,6 +80,7 @@ RUST_VARIANTS = {
     "rust_sep__n25g4": {"backend": "sep", "settings": {"sep": {"noise_policy": "masked_local_v2_5"}}, "star_gates": dict(_G2, footprint_shape=True)},
     "rust_sep__n26g4": {"backend": "sep", "settings": {"sep": {"noise_policy": "masked_local_v2_6"}}, "star_gates": dict(_G2, footprint_shape=True)},
     "rust_sep__n27g4": {"backend": "sep", "settings": {"sep": {"noise_policy": "masked_local_v2_7"}}, "star_gates": dict(_G2, footprint_shape=True)},
+    "rust_sep__n28g4": {"backend": "sep", "settings": {"sep": {"noise_policy": "masked_local_v2_8"}}, "star_gates": dict(_G2, footprint_shape=True)},
 }
 RUST_ALIASES = {"rust_legacy_global_clip": "rust_legacy__g1", "rust_sep": "rust_sep__n1g1"}
 

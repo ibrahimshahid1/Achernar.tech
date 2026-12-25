@@ -27,7 +27,7 @@ GAP_REACH = PROTECT_BLOCKS + TAPER_BLOCKS
 DIAGONAL_MAD = 1.3489795003921634
 
 
-def config(*, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False):
+def config(*, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False, recheck=False):
     settings = {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
             "min_coherence": MIN_COHERENCE, "min_patches": MIN_PATCHES, "block_px": BLOCK, "edge_sigma": EDGE_SIGMA,
             "step_sigma": STEP_SIGMA, "protect_blocks": PROTECT_BLOCKS, "taper_blocks": TAPER_BLOCKS,
@@ -58,6 +58,12 @@ def config(*, curvature=False, bridge_gaps=False, protect_points=False, use_prof
             "rule": "isolated_moffat_fourth_projection_v1",
             "beta": PROFILE_BETA, "fwhm_px": list(PROFILE_WIDTHS), "offsets_px": list(PROFILE_OFFSETS),
             "radius_px": PROFILE_RADIUS, "min_projection": MIN_PROJECTION,
+        }
+    if recheck:
+        settings["rule"] = "curvature_residual_v6"
+        settings["recheck"] = {
+            "rule": "observed_strong_profiles_preserve_edges_v1",
+            "weak_sigma": WEAK_SIGMA, "weak_projection_above": WEAK_PROJECTION,
         }
     return settings
 
@@ -379,29 +385,93 @@ def _profiles():
     return values, kernels / norms[:, None], norms
 
 
-def _fit_profiles(original, excluded, peaks, local, plane):
+WEAK_SIGMA = 3
+WEAK_PROJECTION = 0.65
+
+
+def _profile_model(patch, weak=False):
+    observed = _profile_response(patch).ravel()
+    values, kernels, norms = _profiles()
+    scores = kernels @ observed
+    best = np.argmax(scores)
+    score = scores[best]
+    energy = observed @ observed
+    if score <= 0 or score**2 < MIN_PROJECTION**2 * energy:
+        return None
+    if weak and score**2 <= WEAK_PROJECTION**2 * energy:
+        return None
+    return (score / norms[best]) * values[best]
+
+
+def _peak_neighbours(peaks, y, x):
+    d = 2 * PROFILE_RADIUS
+    return peaks[max(0, y-d):y+d+1, max(0, x-d):x+d+1]
+
+
+def _add_weak_peaks(original, excluded, sigma, peaks, points):
+    """Keep only isolated, fully observed and well-supported proposals."""
+    proposed = np.zeros_like(excluded)
+    _point_mask(original, excluded, sigma * WEAK_SIGMA / POINT_SIGMA, proposed)
+    r = PROFILE_RADIUS
+    h, w = original.shape
+    for y, x in zip(*np.nonzero(proposed)):
+        if (y < r or x < r or y+r >= h or x+r >= w or _peak_neighbours(peaks, y, x).any()):
+            proposed[y, x] = False
+            continue
+        window = np.s_[y-r:y+r+1, x-r:x+r+1]
+        if excluded[window].any() or _profile_model(original[window].astype(np.float64), weak=True) is None:
+            proposed[y, x] = False
+    # Evaluate disjointness against the entire passing set, before
+    # adding any disks, to reject overlapping weak peaks symmetrically.
+    radius = POINT_RADIUS
+    yy, xx = np.mgrid[-radius:radius+1, -radius:radius+1]
+    disk = xx*xx + yy*yy <= radius*radius
+    for y, x in zip(*np.nonzero(proposed)):
+        if np.count_nonzero(_peak_neighbours(proposed, y, x)) != 1:
+            continue
+        if points is None:
+            points = np.zeros_like(excluded)
+        points[y-radius:y+radius+1, x-radius:x+radius+1] |= disk
+        peaks[y, x] = True
+    return points
+
+
+def _fit_profiles(original, excluded, peaks, local, plane, strong=None):
     """Replace only isolated, fully supported disks with a fitted profile."""
     near = _gap_support(local)
     r = PROFILE_RADIUS
     h, w = original.shape
+    fitted = None
     for y, x in zip(*np.nonzero(peaks)):
         if y < r or x < r or y+r >= h or x+r >= w or not near[y // BLOCK, x // BLOCK]:
             continue
-        # Disjoint 19x19 supports, including peaks whose fit might fail.
-        neighbours = peaks[max(0, y-2*r):y+2*r+1, max(0, x-2*r):x+2*r+1]
         window = np.s_[y-r:y+r+1, x-r:x+r+1]
-        if np.count_nonzero(neighbours) != 1 or excluded[window].any():
+        if np.count_nonzero(_peak_neighbours(peaks, y, x)) != 1 or excluded[window].any():
             continue
         patch = original[window].astype(np.float64)
-        observed = _profile_response(patch).ravel()
-        values, kernels, norms = _profiles()
-        scores = kernels @ observed
-        best = np.argmax(scores)
-        score = scores[best]
-        if score > 0 and score**2 >= MIN_PROJECTION**2 * (observed @ observed):
-            # Least squares amplitude in fourth-difference space. Always
-            # subtract from the original observations in this window.
-            plane[window] = patch - (score / norms[best]) * values[best]
+        weak = strong is not None and not strong[y, x]
+        model = _profile_model(patch, weak)
+        if model is not None:
+            plane[window] = patch - model
+            if strong is not None and not weak:
+                if fitted is None:
+                    fitted = np.zeros_like(excluded)
+                fitted[window] = True
+    return fitted
+
+
+def _recheck_support(original, valid, data, fitted, local, sigma):
+    """Only accepted strong profiles may affect continuation evidence."""
+    observed = np.full(valid.shape, np.nan)
+    for row in range(0, valid.shape[0], 32):
+        strip = slice(row * BLOCK, (row + 32) * BLOCK)
+        samples = np.where(fitted[strip], data[strip], original[strip])
+        use = valid[row:row+32]
+        blocks = _blocks(samples).transpose(0, 2, 1, 3)
+        observed[row:row+32][use] = blocks[use].mean(axis=(1, 2), dtype=np.float64)
+    revised = _continuation(observed, sigma)
+    revised[~_gap_support(local)] = 0
+    return np.maximum(local, revised)
 
 
 def _gap_support(local):
@@ -436,7 +506,7 @@ def _protection(means, valid, sigma, local):
     return _dilate(_dilate(protected))
 
 
-def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False):
+def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_points=False, use_profiles=False, recheck=False):
     """Return no correction without supported structure on both flanks."""
     if min(data.shape) < 3 * BLOCK * BLOCK:
         return None
@@ -478,13 +548,23 @@ def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_point
             # outside every peak disk. Keep the prior support and taper.
             peaks = np.zeros_like(excluded) if use_profiles else None
             points = _point_mask(original, excluded, sigma, peaks)
+            strong = peaks.copy() if recheck and use_profiles else None
+            if strong is not None:
+                points = _add_weak_peaks(original, excluded, sigma, peaks, points)
             if points is not None:
                 for y, x, values in _gap_samples(original, excluded | points, local, points):
                     if data is original:
                         data = original.copy()
                     data[y, x] = values
                 if use_profiles and data is not original:
-                    _fit_profiles(original, excluded, peaks, local, data)
+                    fitted = _fit_profiles(original, excluded, peaks, local, data, strong)
+                    if fitted is not None:
+                        revised = _recheck_support(original, valid, data, fitted, local, sigma)
+                        if np.any(revised > local):
+                            local = revised
+                            # Reapply the original edge evidence before
+                            # any compact disks or profile corrections.
+                            protected = _protection(means, np.isfinite(means), sigma, local)
                 supported = np.isfinite(means)
                 means[supported] = _blocks(data).transpose(0, 2, 1, 3)[supported].mean(axis=(1, 2), dtype=np.float64)
     weights = np.zeros_like(means)

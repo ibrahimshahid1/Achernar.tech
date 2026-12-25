@@ -305,6 +305,9 @@ pub enum NoisePolicy {
     /// Development experiment protecting the wings of isolated compact sources.
     #[serde(rename = "masked_local_v2_7")]
     MaskedLocalV27,
+    /// Development experiment testing faint compact peaks and revised ridge support.
+    #[serde(rename = "masked_local_v2_8")]
+    MaskedLocalV28,
 }
 
 pub(super) const RIDGE_MESH_DIVISOR: usize = 4;
@@ -342,7 +345,11 @@ impl NoisePolicy {
     }
 
     pub(super) fn protect_points(self) -> bool {
-        matches!(self, Self::MaskedLocalV26 | Self::MaskedLocalV27)
+        self == Self::MaskedLocalV26 || self.use_profiles()
+    }
+
+    pub(super) fn use_profiles(self) -> bool {
+        matches!(self, Self::MaskedLocalV27 | Self::MaskedLocalV28)
     }
 
     pub fn id(self) -> &'static str {
@@ -356,6 +363,7 @@ impl NoisePolicy {
             NoisePolicy::MaskedLocalV25 => "masked_local_v2_5",
             NoisePolicy::MaskedLocalV26 => "masked_local_v2_6",
             NoisePolicy::MaskedLocalV27 => "masked_local_v2_7",
+            NoisePolicy::MaskedLocalV28 => "masked_local_v2_8",
         }
     }
 }

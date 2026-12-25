@@ -48,3 +48,24 @@ def test_crossings_hold_noise_and_truth_fixed_across_detector_treatments():
                 cross = (s.y - stars.height/2)*np.cos(angle) - (s.x - stars.width/2)*np.sin(angle)
                 assert abs(cross) == pytest.approx(s.extra["ridge_offset_px"])
     assert len(names) == 48 and next(frames, None) is None
+
+
+def test_recheck_recovers_sources_at_a_masked_junction_without_extra_focus_objects():
+    """A bright star used to interrupt the wider ridge on this paired sky."""
+    pytest.importorskip("sep")
+    frames = scenarios._masked_crossing_frames(26122586, NAME)
+    empty, stars = islice(frames, 2 * 6 + 2, 2 * 6 + 4)
+    assert stars.metadata["params"]["defect"] == "junction"
+    before, _ = benchmark.run_python(stars, "python_sep__n27g4")
+    blank, _ = benchmark.run_python(empty, "python_sep__n28g4")
+    after, _ = benchmark.run_python(stars, "python_sep__n28g4")
+    assert before["star_gates_config_sha256"] == after["star_gates_config_sha256"]
+    assert blank["n_accepted"] == 0
+    for result in (blank, after):
+        assert result["detection_ran"]
+        assert result["metrics"]["detection"]["false_detections"] == 0
+    old = before["metrics"]["hfr"]
+    new = after["metrics"]["hfr"]
+    assert set(old["matched_truth_ids"]) < set(new["matched_truth_ids"])
+    assert new["n_unmatched_accepted"] == 0
+    assert new["clean_mae_px"] <= old["clean_mae_px"]

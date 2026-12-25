@@ -75,7 +75,7 @@ same dip/annulus and deblend-regrouping gates. Run from the repository root.
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate compact_candidate profile_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate compact_candidate profile_candidate recheck_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -176,6 +176,23 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   Detection and HFR still use the original image and the measured sky.
   Compare HFR bias by brightness, shape and distance from the ridge.
   Strongly elongated or defocused sources can fall outside this model.
+
+- `recheck_candidate` (`n28g4`) keeps the original ridge selection and
+  strong peak fits. It tests additional sky-model proposals with a
+  fourth difference above three noise sigmas on each axis. A weak proposal
+  must have a normalized projection **above 0.65**, complete detector
+  support and a fitting window disjoint from all strong peaks and all other
+  qualifying weak peaks. This affects the temporary sky model only.
+  Extraction and focus thresholds are unchanged.
+
+  To recover ridge continuity through a bright star, this variant repeats
+  the curvature test on observed blocks after subtracting fitted strong
+  profiles. Weak peaks, disk interpolation and repaired detector gaps cannot
+  vote. Continuation weights can only increase within six blocks of the
+  original positive weights. The edge taper uses the evidence collected
+  before any compact-source correction. As with the previous variants,
+  inspect individual HFR errors and measure false detections separately
+  on empty and populated frames.
 
 These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and

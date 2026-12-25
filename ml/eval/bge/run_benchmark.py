@@ -53,8 +53,9 @@ CURVATURE_METHODS = ("python_sep__n24g4", "rust_sep__n24g4")
 GAP_METHODS = ("python_sep__n25g4", "rust_sep__n25g4")
 COMPACT_METHODS = ("python_sep__n26g4", "rust_sep__n26g4")
 PROFILE_METHODS = ("python_sep__n27g4", "rust_sep__n27g4")
+RECHECK_METHODS = ("python_sep__n28g4", "rust_sep__n28g4")
 EXPERIMENTAL_METHODS = (MESH_METHODS + RIDGE_METHODS + CONTINUUM_METHODS + SHAPE_METHODS
-                        + CURVATURE_METHODS + GAP_METHODS + COMPACT_METHODS + PROFILE_METHODS)
+                        + CURVATURE_METHODS + GAP_METHODS + COMPACT_METHODS + PROFILE_METHODS + RECHECK_METHODS)
 V2_PY_VARIANTS = tuple(m for m in PY_VARIANTS if m not in EXPERIMENTAL_METHODS)
 V2_RUST_VARIANTS = tuple(m for m in RUST_VARIANT_IDS if m not in EXPERIMENTAL_METHODS)
 MATRIX_METHODS = PY_METHODS + V2_PY_VARIANTS + V2_RUST_VARIANTS
@@ -64,7 +65,7 @@ METHOD_GROUPS = {"default": DEFAULT_METHODS, "matrix": MATRIX_METHODS, "python":
                  "ridge_candidate": RIDGE_METHODS, "continuum_candidate": CONTINUUM_METHODS,
                  "shape_candidate": SHAPE_METHODS, "curvature_candidate": CURVATURE_METHODS,
                  "gap_candidate": GAP_METHODS, "compact_candidate": COMPACT_METHODS,
-                 "profile_candidate": PROFILE_METHODS}
+                 "profile_candidate": PROFILE_METHODS, "recheck_candidate": RECHECK_METHODS}
 ACCEPTANCE_RELPATH = "ml/eval/bge/acceptance/synthetic-v2.json"
 METHOD_INFO = {
     "python_sep": {"kind": "python_reference", "label": PM.METHOD_LABELS["python_sep"]},
@@ -840,6 +841,7 @@ def main(argv=None) -> int:
         "sep_background_masked_local_v2": PM.sep_background_config_for("masked_local_v2"),
         "sep_background_masked_local_v2_1": PM.sep_background_config_for("masked_local_v2_1"),
         "sep_background_masked_local_v2_2": PM.sep_background_config_for("masked_local_v2_2"),
+        "sep_background_masked_local_v2_8": PM.sep_background_config_for("masked_local_v2_8"),
         "sep_background_masked_local_v2_7": PM.sep_background_config_for("masked_local_v2_7"),
         "sep_background_masked_local_v2_6": PM.sep_background_config_for("masked_local_v2_6"),
         "sep_background_masked_local_v2_5": PM.sep_background_config_for("masked_local_v2_5"),

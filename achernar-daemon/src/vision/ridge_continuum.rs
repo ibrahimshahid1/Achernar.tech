@@ -55,12 +55,19 @@ pub(super) fn config(policy: NoisePolicy) -> serde_json::Value {
             "peak_radius_px": POINT_STEP, "footprint_radius_px": POINT_RADIUS,
         });
     }
-    if policy == NoisePolicy::MaskedLocalV27 {
+    if policy.use_profiles() {
         config["rule"] = "curvature_residual_v5".into();
         config["profile"] = serde_json::json!({
             "rule": "isolated_moffat_fourth_projection_v1",
             "beta": PROFILE_BETA, "fwhm_px": PROFILE_WIDTHS, "offsets_px": PROFILE_OFFSETS,
             "radius_px": PROFILE_RADIUS, "min_projection": MIN_PROJECTION,
+        });
+    }
+    if policy == NoisePolicy::MaskedLocalV28 {
+        config["rule"] = "curvature_residual_v6".into();
+        config["recheck"] = serde_json::json!({
+            "rule": "observed_strong_profiles_preserve_edges_v1",
+            "weak_sigma": WEAK_SIGMA, "weak_projection_above": WEAK_PROJECTION,
         });
     }
     config
@@ -435,14 +442,7 @@ fn point_mask(data: &[f32], mask: &[u8], width: usize, sigma: f64) -> Option<Vec
             }
             let footprint = selected
                 .get_or_insert_with(|| mask.iter().map(|&m| u8::from(m != 0)).collect::<Vec<_>>());
-            footprint[y * width + x] |= PEAK;
-            for j in y - POINT_RADIUS..=y + POINT_RADIUS {
-                for i in x - POINT_RADIUS..=x + POINT_RADIUS {
-                    if i.abs_diff(x).pow(2) + j.abs_diff(y).pow(2) <= POINT_RADIUS.pow(2) {
-                        footprint[j * width + i] |= DISK;
-                    }
-                }
-            }
+            mark_disk(footprint, width, y * width + x);
         }
     }
     selected
@@ -510,23 +510,87 @@ fn profiles() -> &'static [Profile] {
     })
 }
 
-/// Overlapping windows, missing detector support and poor profile matches
-/// retain the prior disk interpolation. No fitted value becomes an anchor.
-fn fit_profile(data: &[f32], footprint: &[u8], width: usize, index: usize, plane: &mut [f32]) {
+const WEAK_SIGMA: usize = 3;
+const WEAK_PROJECTION: f64 = 0.65;
+const WEAK: u8 = 8;
+const STRONG_MODEL: u8 = 16;
+
+fn mark_disk(footprint: &mut [u8], width: usize, index: usize) {
     let (x, y) = (index % width, index / width);
-    let h = data.len() / width;
-    let r = PROFILE_RADIUS;
-    if x < r || y < r || x + r >= width || y + r >= h {
-        return;
+    footprint[index] |= PEAK;
+    for j in y - POINT_RADIUS..=y + POINT_RADIUS {
+        for i in x - POINT_RADIUS..=x + POINT_RADIUS {
+            if i.abs_diff(x).pow(2) + j.abs_diff(y).pow(2) <= POINT_RADIUS.pow(2) {
+                footprint[j * width + i] |= DISK;
+            }
+        }
     }
+}
+
+/// A weak seed is a sky-model proposal only. Require a complete profile
+/// match and disjoint support from the original peaks and from one another.
+fn add_weak_peaks(
+    data: &[f32],
+    mask: &[u8],
+    width: usize,
+    sigma: f64,
+    selected: &mut Option<Vec<u8>>,
+) {
+    let Some(mut proposed) = point_mask(
+        data,
+        mask,
+        width,
+        sigma * WEAK_SIGMA as f64 / POINT_SIGMA as f64,
+    ) else {
+        return;
+    };
+    for i in 0..proposed.len() {
+        if proposed[i] & PEAK == 0 {
+            continue;
+        }
+        let support = selected.as_deref().unwrap_or(mask);
+        if support[i] & PEAK != 0 || best_profile(data, support, width, i, true).is_none() {
+            proposed[i] &= !PEAK;
+        }
+    }
+    for (i, &flag) in proposed.iter().enumerate() {
+        if flag & PEAK != 0 && isolated(&proposed, width, i) {
+            let footprint =
+                selected.get_or_insert_with(|| mask.iter().map(|&m| u8::from(m != 0)).collect());
+            mark_disk(footprint, width, i);
+            footprint[i] |= WEAK;
+        }
+    }
+}
+
+fn isolated(footprint: &[u8], width: usize, index: usize) -> bool {
+    let (x, y) = (index % width, index / width);
+    let h = footprint.len() / width;
+    let r = PROFILE_RADIUS;
     let left = x.saturating_sub(2 * r);
     let right = (x + 2 * r + 1).min(width);
     for row in y.saturating_sub(2 * r)..(y + 2 * r + 1).min(h) {
         for j in row * width + left..row * width + right {
             if j != index && footprint[j] & PEAK != 0 {
-                return;
+                return false;
             }
         }
+    }
+    true
+}
+
+fn best_profile(
+    data: &[f32],
+    footprint: &[u8],
+    width: usize,
+    index: usize,
+    weak: bool,
+) -> Option<(&'static Profile, f64)> {
+    let (x, y) = (index % width, index / width);
+    let h = data.len() / width;
+    let r = PROFILE_RADIUS;
+    if x < r || y < r || x + r >= width || y + r >= h || !isolated(footprint, width, index) {
+        return None;
     }
     let start = index - r * width - r;
     let offset = |k: usize| start + (k / PROFILE_SIDE) * width + k % PROFILE_SIDE;
@@ -534,7 +598,7 @@ fn fit_profile(data: &[f32], footprint: &[u8], width: usize, index: usize, plane
     for (k, value) in patch.iter_mut().enumerate() {
         let i = offset(k);
         if footprint[i] & DETECTOR != 0 {
-            return;
+            return None;
         }
         *value = f64::from(data[i]);
     }
@@ -552,15 +616,30 @@ fn fit_profile(data: &[f32], footprint: &[u8], width: usize, index: usize, plane
             model = Some(p);
         }
     }
-    let Some(p) = model else {
+    let p = model?;
+    let energy = observed.iter().map(|v| v * v).sum::<f64>();
+    if (weak && best * best <= WEAK_PROJECTION.powi(2) * energy)
+        || best * best < MIN_PROJECTION.powi(2) * energy
+    {
+        return None;
+    }
+    Some((p, best / p.norm))
+}
+
+/// Overlapping windows, missing support and poor strong-profile matches
+/// retain disk interpolation. Only isolated strong fits can vote again.
+fn fit_profile(data: &[f32], footprint: &mut [u8], width: usize, index: usize, plane: &mut [f32]) {
+    let weak = footprint[index] & WEAK != 0;
+    let Some((p, amplitude)) = best_profile(data, footprint, width, index, weak) else {
         return;
     };
-    if best * best < MIN_PROJECTION.powi(2) * observed.iter().map(|v| v * v).sum::<f64>() {
-        return;
-    }
-    let amplitude = best / p.norm;
-    for (k, value) in patch.iter().enumerate() {
-        plane[offset(k)] = (value - amplitude * p.values[k]) as f32;
+    let start = index - PROFILE_RADIUS * width - PROFILE_RADIUS;
+    for (k, value) in p.values.iter().enumerate() {
+        let i = start + (k / PROFILE_SIDE) * width + k % PROFILE_SIDE;
+        plane[i] = (f64::from(data[i]) - amplitude * value) as f32;
+        if !weak {
+            footprint[i] |= STRONG_MODEL;
+        }
     }
 }
 
@@ -573,18 +652,62 @@ impl Continuum {
         near
     }
 
-    /// Re-estimate the sky through compact peaks without revoting on
-    /// activation, edge taper or support. Retain the prior stencil if
-    /// a peak and a detector gap together leave no observed bracket.
+    /// Repeat the directional test on originally supported blocks only.
+    /// Apart from subtracting fitted strong sources, use observed pixels:
+    /// neither detector repairs nor weak proposals supply tensor evidence.
+    fn recheck_support(&mut self, frame: &LumaFrame, plane: &[f32], flags: &[u8], near: &[bool]) {
+        let width = frame.width;
+        let mut observed = vec![f64::NAN; self.means.len()];
+        'block: for (i, value) in observed.iter_mut().enumerate() {
+            let start = ((i / self.nx) * width + i % self.nx) * BLOCK;
+            let mut sum = 0.;
+            for row in 0..BLOCK {
+                let j = start + row * width;
+                let mut line = 0.;
+                for k in j..j + BLOCK {
+                    if flags[k] & DETECTOR != 0 {
+                        continue 'block;
+                    }
+                    line += f64::from(if flags[k] & STRONG_MODEL != 0 {
+                        plane[k]
+                    } else {
+                        frame.pixels[k]
+                    });
+                }
+                sum += line;
+            }
+            *value = sum / (BLOCK * BLOCK) as f64;
+        }
+        let revised = continuation(&observed, self.nx, self.ny, self.sigma);
+        let mut changed = false;
+        for (i, value) in revised.into_iter().enumerate() {
+            if near[i] && value > self.local[i] {
+                self.local[i] = value;
+                changed = true;
+            }
+        }
+        if changed {
+            // Still use the original edge evidence before point protection.
+            let protected = protection(&self.means, self.nx, self.ny, self.sigma, &self.local);
+            self.weights = taper(protected, self.nx);
+        }
+    }
+
+    /// Estimate stencil sky within compact peaks. Recheck continuation
+    /// only in the opt-in policy after accepted strong profile fits.
     fn protect_points(
         &mut self,
         frame: &LumaFrame,
         mask: &[u8],
         workspace: &mut Option<(Vec<f32>, Vec<u8>)>,
-        use_profiles: bool,
+        policy: NoisePolicy,
     ) {
         let width = frame.width;
-        let Some(footprint) = point_mask(&frame.pixels, mask, width, self.sigma) else {
+        let mut selected = point_mask(&frame.pixels, mask, width, self.sigma);
+        if policy == NoisePolicy::MaskedLocalV28 {
+            add_weak_peaks(&frame.pixels, mask, width, self.sigma, &mut selected);
+        }
+        let Some(mut footprint) = selected else {
             return;
         };
         let near = self.gap_support();
@@ -604,12 +727,18 @@ impl Continuum {
             }
         }
         if let Some((plane, _)) = workspace {
-            if use_profiles {
-                for (i, &flag) in footprint.iter().enumerate() {
+            if policy.use_profiles() {
+                for i in 0..footprint.len() {
+                    let flag = footprint[i];
                     if flag & PEAK != 0 && near[(i / width / BLOCK) * self.nx + i % width / BLOCK] {
-                        fit_profile(&frame.pixels, &footprint, width, i, plane);
+                        fit_profile(&frame.pixels, &mut footprint, width, i, plane);
                     }
                 }
+            }
+            if policy == NoisePolicy::MaskedLocalV28
+                && footprint.iter().any(|f| f & STRONG_MODEL != 0)
+            {
+                self.recheck_support(frame, plane, &footprint, &near);
             }
             for (i, value) in self.means.iter_mut().enumerate() {
                 if value.is_finite() {
@@ -742,12 +871,7 @@ impl Continuum {
             None
         };
         if policy.protect_points() {
-            self.protect_points(
-                frame,
-                mask,
-                &mut workspace,
-                policy == NoisePolicy::MaskedLocalV27,
-            );
+            self.protect_points(frame, mask, &mut workspace, policy);
         }
         let (plane, missing) = workspace
             .as_ref()
@@ -870,6 +994,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn weak_candidates_must_fit_an_observed_profile_and_cannot_vote() {
+        let width = 49;
+        let center = 24 * width + 24;
+        let mut data = vec![900.; width * width];
+        let mut mask = vec![0u8; data.len()];
+        for (k, value) in profiles()[31].values.iter().enumerate() {
+            data[(15 + k / PROFILE_SIDE) * width + 15 + k % PROFILE_SIDE] += (55. * value) as f32;
+        }
+        assert!(point_mask(&data, &mask, width, 5.).is_none());
+        let mut selected = None;
+        add_weak_peaks(&data, &mask, width, 5., &mut selected);
+        let mut flags = selected.unwrap();
+        assert_eq!(flags[center], PEAK | DISK | WEAK);
+        let mut plane = data.clone();
+        fit_profile(&data, &mut flags, width, center, &mut plane);
+        assert!((plane[center] - 900.).abs() < 0.001);
+        assert!(flags.iter().all(|&f| f & STRONG_MODEL == 0));
+        mask[center + PROFILE_RADIUS] = 1;
+        let mut excluded = None;
+        add_weak_peaks(&data, &mask, width, 5., &mut excluded);
+        assert!(excluded.is_none());
+        mask.fill(0);
+        let mut prior = Some(mask.clone());
+        prior.as_mut().unwrap()[center + 2 * PROFILE_RADIUS] = PEAK | DISK;
+        add_weak_peaks(&data, &mask, width, 5., &mut prior);
+        assert_eq!(prior.unwrap()[center], 0);
+    }
+
+    #[test]
     fn profiles_require_complete_isolated_support() {
         assert_eq!(profiles().len(), 63);
         let side = 49;
@@ -888,19 +1041,19 @@ mod tests {
             (center + 2 * PROFILE_RADIUS, PEAK),
         ] {
             footprint[index] = flag;
-            fit_profile(&data, &footprint, side, center, &mut plane);
+            fit_profile(&data, &mut footprint, side, center, &mut plane);
             assert!(plane.iter().all(|&v| v == 10.));
             footprint[index] = 0;
         }
         fit_profile(
             &vec![900.; data.len()],
-            &footprint,
+            &mut footprint,
             side,
             center,
             &mut plane,
         );
         assert!(plane.iter().all(|&v| v == 10.));
-        fit_profile(&data, &footprint, side, center, &mut plane);
+        fit_profile(&data, &mut footprint, side, center, &mut plane);
         assert!((plane[center] - 900.).abs() < 0.001);
         assert_eq!(plane[center + PROFILE_RADIUS + 1], 10.);
     }

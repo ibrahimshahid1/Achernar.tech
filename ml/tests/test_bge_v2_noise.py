@@ -592,3 +592,71 @@ def test_compact_profiles_retain_prior_working_plane_without_support(problem):
     plane = np.full_like(image, 10)
     rc._fit_profiles(image, excluded, peaks, local, plane)
     assert np.all(plane == 10)
+
+
+def test_weak_candidate_requires_a_better_profile_and_never_votes_on_continuation():
+    from ml.labels import ridge_continuum as rc
+
+    image = np.full((49, 49), 900, dtype=np.float32)
+    image[15:34, 15:34] += 55 * rc._profiles()[0][31]
+    excluded = np.zeros_like(image, dtype=bool)
+    peaks = np.zeros_like(excluded)
+    assert rc._point_mask(image, excluded, 5, peaks) is None
+    strong = peaks.copy()
+    points = rc._add_weak_peaks(image, excluded, 5, peaks, None)
+    assert peaks[24, 24] and peaks.sum() == 1 and points.sum() == 49
+    plane = image.copy()
+    fitted = rc._fit_profiles(image, excluded, peaks, np.ones((12, 12)), plane, strong)
+    assert fitted is None
+    assert abs(plane[24, 24] - 900) < 0.001
+    # This noisy profile passes the original criterion but supplies
+    # insufficient evidence for the lower-significance proposal.
+    noisy = image[15:34, 15:34] + np.random.default_rng(2).normal(0, 6, (19, 19))
+    assert rc._profile_model(noisy) is not None
+    assert rc._profile_model(noisy, weak=True) is None
+
+
+@pytest.mark.parametrize("problem", ["mask", "strong_overlap", "weak_overlap"])
+def test_weak_candidate_rejects_unsupported_or_overlapping_windows(problem):
+    from ml.labels import ridge_continuum as rc
+
+    image = np.full((64, 64), 900, dtype=np.float32)
+    image[15:34, 15:34] += 55 * rc._profiles()[0][31]
+    excluded = np.zeros_like(image, dtype=bool)
+    peaks = np.zeros_like(excluded)
+    if problem == "mask":
+        excluded[24, 33] = True
+    elif problem == "strong_overlap":
+        peaks[24, 42] = True
+    else:
+        image[15:34, 33:52] += 55 * rc._profiles()[0][31]
+    before = peaks.copy()
+    assert rc._add_weak_peaks(image, excluded, 5, peaks, None) is None
+    np.testing.assert_array_equal(peaks, before)
+
+
+def test_recheck_only_uses_original_support_and_strong_model_changes(monkeypatch):
+    from ml.labels import ridge_continuum as rc
+
+    original = np.full((141, 151), 900, dtype=np.float32)
+    fitted = np.zeros_like(original, dtype=bool)
+    fitted[52:71, 52:71] = True
+    plane = np.full_like(original, 100)
+    plane[fitted] = 800
+    valid = np.ones((35, 37), dtype=bool)
+    valid[15, 15] = False
+    local = np.zeros(valid.shape)
+    local[14, 14] = 1
+    local[20, 20] = 1/3
+
+    def proposed(means, sigma):
+        assert np.isnan(means[15, 15])
+        assert means[14, 14] == 800
+        # Detector-gap fills, disk repairs and weak fits cannot vote.
+        assert means[34, 36] == 900 and means[19, 19] == 900
+        return np.full_like(local, 2/3)
+
+    monkeypatch.setattr(rc, "_continuation", proposed)
+    result = rc._recheck_support(original, valid, plane, fitted, local, 5)
+    assert result[14, 14] == 1 and result[20, 20] == 2/3
+    assert result[26, 26] == 2/3 and result[27, 27] == 0
