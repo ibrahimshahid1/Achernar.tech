@@ -328,7 +328,8 @@ pub fn analyze_sep(
         | NoisePolicy::MaskedLocalV22
         | NoisePolicy::MaskedLocalV23
         | NoisePolicy::MaskedLocalV24
-        | NoisePolicy::MaskedLocalV25 => masked_local_v2(
+        | NoisePolicy::MaskedLocalV25
+        | NoisePolicy::MaskedLocalV26 => masked_local_v2(
             frame,
             settings,
             &mask,
@@ -346,12 +347,7 @@ pub fn analyze_sep(
     };
     if let (Some(correction), Some(record)) = (continuum, maps.refinement.as_mut()) {
         record.continuum_pixels = Some(if sep_params.noise_policy.curvature() {
-            correction.apply_curvature(
-                &mut maps.pass.level,
-                frame,
-                &mask,
-                sep_params.noise_policy == NoisePolicy::MaskedLocalV25,
-            )
+            correction.apply_curvature(&mut maps.pass.level, frame, &mask, sep_params.noise_policy)
         } else {
             correction.apply(&mut maps.pass.level, width, &mask)
         });

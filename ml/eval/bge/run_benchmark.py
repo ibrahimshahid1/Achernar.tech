@@ -31,6 +31,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ml.labels import psf_measure as LM
+
 from . import GENERATOR_VERSION, HARNESS_VERSION, RESULTS_SCHEMA, bridge, config_sha256
 from . import metrics as MT
 from . import python_methods as PM
@@ -49,7 +51,9 @@ CONTINUUM_METHODS = ("python_sep__n23g2", "rust_sep__n23g2")
 SHAPE_METHODS = ("python_sep__n23g4", "rust_sep__n23g4")
 CURVATURE_METHODS = ("python_sep__n24g4", "rust_sep__n24g4")
 GAP_METHODS = ("python_sep__n25g4", "rust_sep__n25g4")
-EXPERIMENTAL_METHODS = MESH_METHODS + RIDGE_METHODS + CONTINUUM_METHODS + SHAPE_METHODS + CURVATURE_METHODS + GAP_METHODS
+COMPACT_METHODS = ("python_sep__n26g4", "rust_sep__n26g4")
+EXPERIMENTAL_METHODS = (MESH_METHODS + RIDGE_METHODS + CONTINUUM_METHODS + SHAPE_METHODS
+                        + CURVATURE_METHODS + GAP_METHODS + COMPACT_METHODS)
 V2_PY_VARIANTS = tuple(m for m in PY_VARIANTS if m not in EXPERIMENTAL_METHODS)
 V2_RUST_VARIANTS = tuple(m for m in RUST_VARIANT_IDS if m not in EXPERIMENTAL_METHODS)
 MATRIX_METHODS = PY_METHODS + V2_PY_VARIANTS + V2_RUST_VARIANTS
@@ -58,7 +62,7 @@ METHOD_GROUPS = {"default": DEFAULT_METHODS, "matrix": MATRIX_METHODS, "python":
                  "rust_variants": V2_RUST_VARIANTS, "mesh_support_candidate": MESH_METHODS,
                  "ridge_candidate": RIDGE_METHODS, "continuum_candidate": CONTINUUM_METHODS,
                  "shape_candidate": SHAPE_METHODS, "curvature_candidate": CURVATURE_METHODS,
-                 "gap_candidate": GAP_METHODS}
+                 "gap_candidate": GAP_METHODS, "compact_candidate": COMPACT_METHODS}
 ACCEPTANCE_RELPATH = "ml/eval/bge/acceptance/synthetic-v2.json"
 METHOD_INFO = {
     "python_sep": {"kind": "python_reference", "label": PM.METHOD_LABELS["python_sep"]},
@@ -624,7 +628,7 @@ def parity_v2(py_rec, rs_rec, py_art, rs_art) -> dict:
     out["all_agree"] = bool(out["statuses_agree"] and out["reasons_agree"] and out["refinement_agree"]
                             and out["catalog_platform_aware_agree"] and out["tallies_agree"]
                             and out["gate_diagnostics_agree"] and out["accepted"]["agree"])
-    if (pr or {}).get("noise_policy") in ("masked_local_v2_1", "masked_local_v2_2", "masked_local_v2_3", "masked_local_v2_4", "masked_local_v2_5"):
+    if (pr or {}).get("noise_policy") in LM.RESTORE_MESH_POLICIES:
         out["background_config_sha_agree"] = pb.get("config_sha256") == rb.get("config_sha256")
         if pb.get("level_status") == "measured":
             map_comparison = parity(py_art, rs_art, py_rec, rs_rec)
@@ -633,7 +637,7 @@ def parity_v2(py_rec, rs_rec, py_art, rs_art) -> dict:
                 out[f"{key}_within_d006_bound"] = map_comparison.get(f"{key}_within_d006_bound", False)
                 out["all_agree"] &= out[f"{key}_within_d006_bound"]
         out["all_agree"] &= out["background_config_sha_agree"]
-        if pr.get("noise_policy") in ("masked_local_v2_3", "masked_local_v2_4", "masked_local_v2_5"):
+        if pr.get("noise_policy") in LM.CONTINUUM_POLICIES:
             out["all_agree"] &= bool(out["star_gates_sha_agree"])
     return out
 
@@ -825,8 +829,6 @@ def main(argv=None) -> int:
                                            "bridge_files": json.loads(manifest_path.read_text())["extras"]["input_sha256"]})
 
     # ---- configs
-    from ml.labels import psf_measure as LM
-
     configs = {
         "python_sep_background": PM.sep_background_config_json(),
         "python_sep_detection": PM.sep_detection_config_json(),
@@ -836,6 +838,7 @@ def main(argv=None) -> int:
         "sep_background_masked_local_v2": PM.sep_background_config_for("masked_local_v2"),
         "sep_background_masked_local_v2_1": PM.sep_background_config_for("masked_local_v2_1"),
         "sep_background_masked_local_v2_2": PM.sep_background_config_for("masked_local_v2_2"),
+        "sep_background_masked_local_v2_6": PM.sep_background_config_for("masked_local_v2_6"),
         "sep_background_masked_local_v2_5": PM.sep_background_config_for("masked_local_v2_5"),
         "sep_background_masked_local_v2_4": PM.sep_background_config_for("masked_local_v2_4"),
         "sep_background_masked_local_v2_3": PM.sep_background_config_for("masked_local_v2_3"),

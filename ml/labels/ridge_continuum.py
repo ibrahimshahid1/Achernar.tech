@@ -26,7 +26,7 @@ GAP_REACH = PROTECT_BLOCKS + TAPER_BLOCKS
 DIAGONAL_MAD = 1.3489795003921634
 
 
-def config(*, curvature=False, bridge_gaps=False):
+def config(*, curvature=False, bridge_gaps=False, protect_points=False):
     settings = {"rule": "smooth_residual_v3", "patch_blocks": PATCH_BLOCKS,
             "min_coherence": MIN_COHERENCE, "min_patches": MIN_PATCHES, "block_px": BLOCK, "edge_sigma": EDGE_SIGMA,
             "step_sigma": STEP_SIGMA, "protect_blocks": PROTECT_BLOCKS, "taper_blocks": TAPER_BLOCKS,
@@ -44,6 +44,12 @@ def config(*, curvature=False, bridge_gaps=False):
         settings["gap_interpolation"] = {
             "rule": "bracketed_hermite_v1", "max_missing_samples": MAX_GAP,
             "reach_blocks": GAP_REACH, "weight_power": 6,
+        }
+    if protect_points:
+        settings["rule"] = "curvature_residual_v4"
+        settings["compact_protection"] = {
+            "rule": "biaxial_fourth_difference_v1", "threshold_sigma": POINT_SIGMA,
+            "step_px": POINT_STEP, "peak_radius_px": POINT_STEP, "footprint_radius_px": POINT_RADIUS,
         }
     return settings
 
@@ -290,25 +296,62 @@ def _gap_estimates(data, excluded, y, x):
     return y[valid], x[valid], total[valid] / norm[valid]
 
 
-def _gap_workspace(data, excluded, local):
+POINT_STEP = 2
+POINT_RADIUS = 2 * POINT_STEP
+POINT_SIGMA = 5
+
+
+def _point_mask(data, excluded, sigma):
+    """Find peaks with sharp positive fourth differences on both axes."""
+    radius, step = POINT_RADIUS, POINT_STEP
+    h, w = data.shape
+    limit = POINT_SIGMA * np.sqrt(70) * sigma
+    footprint = None
+    for start in range(radius, h - radius, 128):
+        stop = min(start + 128, h - radius)
+        # Include the neighbours needed to break ties across strips.
+        lo, hi = max(radius, start - step), min(h - radius, stop + step)
+        rows = slice(lo - radius, hi + radius)
+        samples = data[rows].astype(np.float64)
+        samples[excluded[rows]] = np.nan
+
+        def fourth(dy, dx):
+            def at(k):
+                y, x = radius + k * dy, radius + k * dx
+                return samples[y:y+hi-lo, x:x+w-2*radius]
+
+            return 6 * at(0) - 4 * (at(-1) + at(1)) + at(-2) + at(2)
+
+        dx, dy = fourth(0, step), fourth(step, 0)
+        score = np.where((dx > limit) & (dy > limit), dx + dy, 0)
+        for j, i in zip(*np.nonzero(score[start-lo:stop-lo])):
+            row = j + start - lo
+            neighbours = score[max(0, row-step):row+step+1, max(0, i-step):i+step+1]
+            if score[row, i] < neighbours.max():
+                continue
+            if footprint is None:
+                footprint = np.zeros_like(excluded)
+                y, x = np.mgrid[-radius:radius+1, -radius:radius+1]
+                disk = x*x + y*y <= radius*radius
+            top = start + j - radius
+            footprint[top:top+2*radius+1, i:i+2*radius+1] |= disk
+    return footprint
+
+
+def _gap_samples(data, excluded, local, targets):
     """Provide stencil samples only near an independently selected ridge."""
     near = local > 0
     for _ in range(GAP_REACH):
         near = _dilate(near)
-    plane = missing = None
     for start in range(0, data.shape[0], 128):
-        y, x = np.nonzero(excluded[start:start + 128])
+        y, x = np.nonzero(targets[start:start + 128])
         y += start
         use = near[np.minimum(y // BLOCK, near.shape[0] - 1), np.minimum(x // BLOCK, near.shape[1] - 1)]
         if not use.any():
             continue
         y, x, values = _gap_estimates(data, excluded, y[use], x[use])
         if y.size:
-            if plane is None:
-                plane, missing = data.copy(), excluded.copy()
-            plane[y, x] = values
-            missing[y, x] = False
-    return (plane, missing) if plane is not None else None
+            yield y, x, values
 
 
 def _protection(means, valid, sigma, local):
@@ -322,7 +365,7 @@ def _protection(means, valid, sigma, local):
     return _dilate(_dilate(protected))
 
 
-def prepare(data, excluded, *, curvature=False, bridge_gaps=False):
+def prepare(data, excluded, *, curvature=False, bridge_gaps=False, protect_points=False):
     """Return no correction without supported structure on both flanks."""
     if min(data.shape) < 3 * BLOCK * BLOCK:
         return None
@@ -346,14 +389,30 @@ def prepare(data, excluded, *, curvature=False, bridge_gaps=False):
     # No estimated sample may contribute to activation, noise, or the
     # curvature tensor. Retain the detector mask on the exported level.
     missing = None
-    if bridge_gaps and local is not None and local.any() and excluded.any():
-        workspace = _gap_workspace(data, excluded, local)
-        if workspace is not None:
-            data, missing = workspace
-            supported = ~_blocks(missing).any(axis=(1, 3))
-            new = supported & ~valid
-            means[new] = _blocks(data).transpose(0, 2, 1, 3)[new].mean(axis=(1, 2), dtype=np.float64)
-            protected = _protection(means, supported, sigma, local)
+    original = data
+    if bridge_gaps and local is not None and local.any():
+        if excluded.any():
+            for y, x, values in _gap_samples(original, excluded, local, excluded):
+                if missing is None:
+                    data, missing = original.copy(), excluded.copy()
+                data[y, x] = values
+                missing[y, x] = False
+            if missing is not None:
+                supported = ~_blocks(missing).any(axis=(1, 3))
+                new = supported & ~valid
+                means[new] = _blocks(data).transpose(0, 2, 1, 3)[new].mean(axis=(1, 2), dtype=np.float64)
+                protected = _protection(means, supported, sigma, local)
+        if protect_points:
+            # Each compact source borrows sky only from observed samples
+            # outside every peak disk. Keep the prior support and taper.
+            points = _point_mask(original, excluded, sigma)
+            if points is not None:
+                for y, x, values in _gap_samples(original, excluded | points, local, points):
+                    if data is original:
+                        data = original.copy()
+                    data[y, x] = values
+                supported = np.isfinite(means)
+                means[supported] = _blocks(data).transpose(0, 2, 1, 3)[supported].mean(axis=(1, 2), dtype=np.float64)
     weights = np.zeros_like(means)
     for radius in range(3, PROTECT_BLOCKS + TAPER_BLOCKS):
         protected = _dilate(protected)

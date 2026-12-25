@@ -491,3 +491,49 @@ def test_gap_stencil_preserves_measured_support_and_excluded_pixels():
     reference.apply(original)
     band = ((abs(x - y - 60) <= 12) | (abs(x - 347) <= 12)) & ~excluded & (sky > 1250)
     assert np.mean(abs(sky[band] - outputs[0][band])) < np.mean(abs(sky[band] - original[band])) / 2
+
+
+def test_compact_peak_evidence_requires_two_observed_axes_across_strips():
+    from ml.labels import ridge_continuum as rc
+
+    # The peak lies at the first row of the second processing strip.
+    sky = np.full((160, 32), 100, dtype=np.float32)
+    sky[:, 16] = 500
+    excluded = np.zeros_like(sky, dtype=bool)
+    assert rc._point_mask(sky, excluded, 5) is None
+    sky[132, 16] += 200
+    y, x = np.mgrid[:160, :32]
+    expected = (x - 16)**2 + (y - 132)**2 <= 16
+    np.testing.assert_array_equal(rc._point_mask(sky, excluded, 5), expected)
+    excluded[132, 18] = True
+    assert rc._point_mask(sky, excluded, 5) is None
+
+
+@pytest.mark.parametrize("row,col", [(180, 214), (50, 155)])
+def test_compact_sky_fit_retains_peak_on_and_away_from_masked_crossing(row, col):
+    from ml.labels import ridge_continuum as rc
+
+    y, x = np.mgrid[:377, :501]
+    sky = 1000 + 440 * np.exp(-((x - 0.7*y - 88) / 6)**2) + 360 * np.exp(-((y + 0.4*x - 270) / 8)**2)
+    sky += np.random.default_rng(1021).normal(0, 6, sky.shape)
+    star = 200 * np.exp(-((x - col)**2 + (y - row)**2) / 4)
+    excluded = (abs(x - y - 60) <= 2) | (x == 347) | (x == 500)
+    image = np.where(excluded, 62000, sky + star).astype(np.float32)
+    original = image.copy()
+    before = rc.prepare(image, excluded, curvature=True, bridge_gaps=True)
+    after = rc.prepare(image, excluded, curvature=True, bridge_gaps=True, protect_points=True)
+    assert before.coarse.sigma == after.coarse.sigma
+    np.testing.assert_array_equal(before.local, after.local)
+    np.testing.assert_array_equal(before.coarse.weights, after.coarse.weights)
+    residuals = []
+    for fit in (before, after):
+        level = np.full_like(image, 1000)
+        assert fit.apply(level) == np.count_nonzero(level != 1000)
+        assert (level[excluded] == 1000).all()
+        residuals.append(image[row, col] - level[row, col])
+    np.testing.assert_array_equal(original, image)
+    assert residuals[0] < 0.2 * star[row, col]
+    assert 0.7 * star[row, col] < residuals[1] < 1.3 * star[row, col]
+    # Without an extended ridge the star alone cannot activate a fit.
+    assert rc.prepare((1000 + star).astype(np.float32), excluded, curvature=True,
+                      bridge_gaps=True, protect_points=True) is None

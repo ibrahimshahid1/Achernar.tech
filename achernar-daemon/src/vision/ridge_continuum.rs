@@ -1,6 +1,7 @@
 //! Development-only smooth sky correction for experimental masked local policies.
 //! See ml/labels/ridge_continuum.py for the matching reference.
 
+use super::background_model::NoisePolicy;
 use super::quality::LumaFrame;
 
 const BLOCK: usize = 4;
@@ -15,7 +16,7 @@ const RESIDUAL_SIGMA: usize = 2;
 // Median absolute difference with coefficients [+1,-1,-1,+1] on unit Gaussian noise.
 const DIAGONAL_MAD: f64 = 1.3489795003921634;
 
-pub(super) fn config(curvature: bool, bridge_gaps: bool) -> serde_json::Value {
+pub(super) fn config(policy: NoisePolicy) -> serde_json::Value {
     let mut config = serde_json::json!({
         "rule": "smooth_residual_v3",
         "patch_blocks": PATCH_BLOCKS,
@@ -28,7 +29,7 @@ pub(super) fn config(curvature: bool, bridge_gaps: bool) -> serde_json::Value {
         "taper_blocks": TAPER_BLOCKS,
         "residual_sigma": RESIDUAL_SIGMA,
     });
-    if curvature {
+    if policy.curvature() {
         config["rule"] = "curvature_residual_v2".into();
         config["curvature"] = serde_json::json!({
             "energy_floor_sigma": ENERGY_FLOOR_SIGMA, "local_taper_blocks": TAPER_BLOCKS,
@@ -37,13 +38,21 @@ pub(super) fn config(curvature: bool, bridge_gaps: bool) -> serde_json::Value {
             "center_min_fraction": 0.5, "axis_min_fraction": 0.25,
         });
     }
-    if bridge_gaps {
+    if policy.bridge_gaps() {
         config["rule"] = "curvature_residual_v3".into();
         config["gap_interpolation"] = serde_json::json!({
             "rule": "bracketed_hermite_v1",
             "max_missing_samples": MAX_GAP,
             "reach_blocks": GAP_REACH,
             "weight_power": 6,
+        });
+    }
+    if policy == NoisePolicy::MaskedLocalV26 {
+        config["rule"] = "curvature_residual_v4".into();
+        config["compact_protection"] = serde_json::json!({
+            "rule": "biaxial_fourth_difference_v1",
+            "threshold_sigma": POINT_SIGMA, "step_px": POINT_STEP,
+            "peak_radius_px": POINT_STEP, "footprint_radius_px": POINT_RADIUS,
         });
     }
     config
@@ -360,7 +369,122 @@ fn gap_value(data: &[f32], mask: &[u8], width: usize, index: usize) -> Option<f3
     (norm > 0.).then(|| (sum / norm) as f32)
 }
 
+const POINT_STEP: usize = 2;
+const POINT_RADIUS: usize = 2 * POINT_STEP;
+const POINT_SIGMA: usize = 5;
+
+/// Both axes must show a sharp peak, independently of any smooth ridge
+/// that supplies only one large directional derivative. Return the sum
+/// of the two fourth differences for non-maximum suppression.
+fn point_response(data: &[f32], mask: &[u8], width: usize, x: usize, y: usize, limit: f64) -> f64 {
+    if x < POINT_RADIUS
+        || x + POINT_RADIUS >= width
+        || y < POINT_RADIUS
+        || y + POINT_RADIUS >= data.len() / width
+    {
+        return 0.;
+    }
+    let i = y * width + x;
+    if mask[i] != 0 {
+        return 0.;
+    }
+    let mut score = 0.;
+    for step in [POINT_STEP, POINT_STEP * width] {
+        if [i - 2 * step, i - step, i + step, i + 2 * step]
+            .iter()
+            .any(|&j| mask[j] != 0)
+        {
+            return 0.;
+        }
+        let value = 6. * f64::from(data[i])
+            - 4. * (f64::from(data[i - step]) + f64::from(data[i + step]))
+            + f64::from(data[i - 2 * step])
+            + f64::from(data[i + 2 * step]);
+        if value <= limit {
+            return 0.;
+        }
+        score += value;
+    }
+    score
+}
+
+/// Bit 1 belongs only to this private stencil mask. Its disk spans
+/// the radius of the evidence, without extending the detector mask.
+fn point_mask(data: &[f32], mask: &[u8], width: usize, sigma: f64) -> Option<Vec<u8>> {
+    let limit = POINT_SIGMA as f64 * 70f64.sqrt() * sigma;
+    let mut selected = None;
+    for y in POINT_RADIUS..(data.len() / width).saturating_sub(POINT_RADIUS) {
+        for x in POINT_RADIUS..width.saturating_sub(POINT_RADIUS) {
+            let response = |x, y| point_response(data, mask, width, x, y, limit);
+            let score = response(x, y);
+            if score == 0.
+                || (y - POINT_STEP..=y + POINT_STEP)
+                    .any(|j| (x - POINT_STEP..=x + POINT_STEP).any(|i| response(i, j) > score))
+            {
+                continue;
+            }
+            let footprint = selected
+                .get_or_insert_with(|| mask.iter().map(|&m| u8::from(m != 0)).collect::<Vec<_>>());
+            for j in y - POINT_RADIUS..=y + POINT_RADIUS {
+                for i in x - POINT_RADIUS..=x + POINT_RADIUS {
+                    if i.abs_diff(x).pow(2) + j.abs_diff(y).pow(2) <= POINT_RADIUS.pow(2) {
+                        footprint[j * width + i] |= 2;
+                    }
+                }
+            }
+        }
+    }
+    selected
+}
+
 impl Continuum {
+    fn gap_support(&self) -> Vec<bool> {
+        let mut near: Vec<_> = self.local.iter().map(|&v| v != 0).collect();
+        for _ in 0..GAP_REACH {
+            near = dilate(&near, self.nx);
+        }
+        near
+    }
+
+    /// Re-estimate the sky through compact peaks without revoting on
+    /// activation, edge taper or support. Retain the prior stencil if
+    /// a peak and a detector gap together leave no observed bracket.
+    fn protect_points(
+        &mut self,
+        frame: &LumaFrame,
+        mask: &[u8],
+        workspace: &mut Option<(Vec<f32>, Vec<u8>)>,
+    ) {
+        let width = frame.width;
+        let Some(footprint) = point_mask(&frame.pixels, mask, width, self.sigma) else {
+            return;
+        };
+        let near = self.gap_support();
+        for (i, &flag) in footprint.iter().enumerate() {
+            if flag & 2 == 0 {
+                continue;
+            }
+            let x = (i % width / BLOCK).min(self.nx - 1);
+            let y = (i / width / BLOCK).min(self.ny - 1);
+            if !near[y * self.nx + x] {
+                continue;
+            }
+            if let Some(value) = gap_value(&frame.pixels, &footprint, width, i) {
+                let (plane, _) =
+                    workspace.get_or_insert_with(|| (frame.pixels.clone(), mask.to_vec()));
+                plane[i] = value;
+            }
+        }
+        if let Some((plane, _)) = workspace {
+            for (i, value) in self.means.iter_mut().enumerate() {
+                if value.is_finite() {
+                    let start = ((i / self.nx) * width + i % self.nx) * BLOCK;
+                    *value = mean(plane, width, start);
+                }
+            }
+        }
+    }
+
     /// The interpolated workspace is private to the already selected
     /// correction. Keep the detector mask on SEP, output and focus crops.
     fn gap_workspace(&mut self, frame: &LumaFrame, mask: &[u8]) -> Option<(Vec<f32>, Vec<u8>)> {
@@ -368,10 +492,7 @@ impl Continuum {
             return None;
         }
         let width = frame.width;
-        let mut near: Vec<_> = self.local.iter().map(|&v| v != 0).collect();
-        for _ in 0..GAP_REACH {
-            near = dilate(&near, self.nx);
-        }
+        let near = self.gap_support();
         let mut workspace = None;
         for (i, &m) in mask.iter().enumerate() {
             if m == 0 {
@@ -474,17 +595,20 @@ impl Continuum {
         level: &mut [f32],
         frame: &LumaFrame,
         mask: &[u8],
-        bridge_gaps: bool,
+        policy: NoisePolicy,
     ) -> u64 {
         let (width, height) = (frame.width, frame.height);
         if self.local.is_empty() {
             return self.apply(level, width, mask);
         }
-        let workspace = if bridge_gaps {
+        let mut workspace = if policy.bridge_gaps() {
             self.gap_workspace(frame, mask)
         } else {
             None
         };
+        if policy == NoisePolicy::MaskedLocalV26 {
+            self.protect_points(frame, mask, &mut workspace);
+        }
         let (plane, missing) = workspace
             .as_ref()
             .map(|(p, m)| (p.as_slice(), m.as_slice()))
@@ -606,6 +730,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn compact_point_needs_both_axes_and_original_support() {
+        let mut pixels = vec![100f32; 32 * 32];
+        let mut mask = vec![0u8; pixels.len()];
+        for y in 0..32 {
+            pixels[y * 32 + 16] = 500.;
+        }
+        assert!(point_mask(&pixels, &mask, 32, 5.).is_none());
+        let center = 16 * 32 + 16;
+        pixels[center] += 200.;
+        let footprint = point_mask(&pixels, &mask, 32, 5.).unwrap();
+        assert_eq!(footprint[center], 2);
+        assert_eq!(footprint.iter().filter(|&&m| m == 2).count(), 49);
+        mask[center + POINT_STEP] = 1;
+        assert!(point_mask(&pixels, &mask, 32, 5.).is_none());
+    }
+
+    #[test]
     fn gap_estimates_use_observed_endpoints_and_stop_at_the_boundary() {
         let mut data: Vec<_> = (0..32).map(|i| 100.0 + 2.0 * i as f32).collect();
         let mut mask = vec![0; data.len()];
@@ -673,7 +814,8 @@ mod tests {
             local: vec![TAPER_BLOCKS as u8; 16],
             sigma: 1.,
         };
-        let changed = correction.apply_curvature(&mut level, &frame, &mask, false);
+        let changed =
+            correction.apply_curvature(&mut level, &frame, &mask, NoisePolicy::MaskedLocalV24);
         assert_eq!(
             changed as usize,
             level.iter().filter(|&&v| v != 800.).count()

@@ -75,7 +75,7 @@ same dip/annulus and deblend-regrouping gates. Run from the repository root.
 ```sh
 python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
     --scenarios dev_z114_mesh_support dev_z114_ridge dev_amp_glow_ridge \
-    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate
+    --methods python_sep__n2g2 rust_sep__n2g2 mesh_support_candidate ridge_candidate continuum_candidate shape_candidate curvature_candidate gap_candidate compact_candidate
 ```
 
 - `mesh_support_candidate` (`n21g2`) restores detector-only support in tiles
@@ -146,6 +146,20 @@ python -m ml.eval.bge.run_benchmark --out <dir> --rust --split dev \
   They never serve as interpolation anchors, vote for ridge alignment, enter
   SEP or make a detector pixel usable. Wider gaps can still leave residual
   detections. Compare with `n24g4` on masked and unmasked pairs.
+
+- `compact_candidate` (`n26g4`) uses the same ridge selection and gap
+  repair as `n25g4`. Before fitting the residual, it checks for compact
+  peaks with a five-point fourth difference at two-pixel spacing on
+  **both** axes. Each response must exceed five times its expected noise
+  (√70 times the empirical pixel sigma). At a local maximum of the summed
+  responses within two pixels, it estimates sky through a four-pixel-radius
+  disk using the same short chords, with all peak disks and detector
+  exclusions removed from the anchors. Insufficient brackets leave the
+  `n25g4` stencil intact. These estimates change only the fitted sky.
+  Peak disks do not extend the detector mask or change the original edge
+  taper, SEP input, RMS checks, raw extraction criteria or focus gates.
+  A sharp junction or bright pupil rim can still resemble a compact peak.
+  Compare shared-star HFR errors separately from newly recovered stars.
 
 These groups are excluded from `default` and `matrix` and refused for
 `--split holdout`. Inspect on-source fragments, unmatched focus stars and
