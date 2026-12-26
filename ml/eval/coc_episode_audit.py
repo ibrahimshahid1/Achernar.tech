@@ -38,8 +38,8 @@ COUNT_FIELDS = ("pixels", "missed", "all_sky", "all_cloud", "interior", "interio
 
 
 def events_at(sample, intervals):
-    """Use original filename timestamps, including endpoints, never the episode date."""
-    return sorted({r["reason"] for r in intervals if r["start"] <= sample <= r["end"]})
+    """Join filename timestamps to the publisher's half-open [start, end) events."""
+    return sorted({r["reason"] for r in intervals if r["start"] <= sample < r["end"]})
 
 
 def read_votes(path, role, rows, receipts):
@@ -294,6 +294,7 @@ def audit(human, e5_root, votes, registration, masks, interrupt):
     summary = {k: {**summarize(g), **{v: support_summary(g, v) for v in variants}} for k, g in groups.items()}
     return {"scope": "IBR-90 exploratory support audit of native E5 contamination labels",
             "fit_is_in_sample": True, "final_test_used": False, "runtime_eligible": False,
+            "interrupt_interval": "[start, end)",
             "dates": DATES, "class_order": CLASS_NAMES, "tile": TILE, "features": FEATURES,
             "registration_sha256": REGISTRATION, "masks_sha256": MASKS, "interrupt_sha256": INTERRUPT,
             "audit_sha256": sha256_file(Path(__file__)), "sources": sources,

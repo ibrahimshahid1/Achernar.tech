@@ -331,7 +331,9 @@ All three inputs and the two decoded prediction matrices are hash-checked.
 
 The audit reconstructs native polygons. A shared miss means no model
 predicted contamination on that labeled pixel. A `cover` interval is a
-frame-level event matched to the source timestamp, endpoints included.
+frame-level event matched to the source timestamp using the
+[publisher's half-open intervals](https://huggingface.co/datasets/ruiyicheng/LenghuSky-8#interruptcsv-contains-the-data-related-to-interrupt-events-during-data-collection).
+The start counts and the end does not. Source gaps can inflate durations.
 Absence from the log cannot establish that an image is clean. Geometry
 edges use one 8-pixel producer tile. Annotation edges use the E5 9×9
 neighborhood. `isolated` means contamination is the only annotated class
@@ -349,6 +351,49 @@ farther from fitting contamination than the 95th percentile of the same
 measure on fitting pixels, excluding their own episode. Checks drop radius,
 pool eras, or balance reference tile counts by class. Their differences
 show sensitivity to sampling density. None measure independent sample size.
+
+## Visibility and conditional sky state (E6)
+
+This development experiment keeps the E4 tiny128 network, three output
+channels, uniform image sampling, train-only weights, paired augmentations
+and 12-epoch cosine schedule. It changes what the three logits represent.
+For the factorized arm, let `v = sigmoid(-z[2])` and
+`q = softmax(z[:2])`. The joint probabilities in adapter order are
+`[v*q[0], v*q[1], 1-v]`. A contamination pixel trains obstruction only.
+Sky and cloud pixels train both visibility and conditional state. Ignored
+pixels train neither. All terms share the original weighted joint likelihood
+denominator. The hidden cloud state behind an obstruction is unobserved.
+The quantity called visibility here describes whether the annotator can
+assign a sky state. It has no physical units.
+
+Use the same CPU host, versions, E4 cosine controls and frozen E5 assessment
+as in E5. Use a fresh `e6` directory. The joint replay checks the seed 17
+parameters against E4 and the evaluator checks all its paired draw hashes.
+Each candidate uses the same three-class network initialization as its
+control. Scoring checks every control episode against E5 and uses only the
+final epoch. The saved `research.pt` files have a distinct schema and are
+incompatible with the standard checkpoint loader and export pipeline.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4
+for trial in joint-17 factorized-17 factorized-18 factorized-19; do
+  "$COC_PYTHON" -m ml.train.coc_visibility --human "$human" --controls "$e4" \
+    --arm "${trial%-*}" --seed "${trial##*-}" --out "$e6/$trial" || exit 1
+done
+"$COC_PYTHON" -m ml.eval.coc_visibility --human "$human" --controls "$e4" \
+  --assessment "$e5/assessment.json" --trials "$e6" --out "$e6/assessment.json"
+```
+
+The evaluator projects raw channels to the native annotation grid before
+combining probabilities. The primary comparison uses three-class argmax.
+The binary diagnostic thresholds the contamination probability at 0.5 in
+both arms. Conditional sky/cloud metrics use **all** visible truth pixels
+even when the model predicted obstruction. The two log-loss sums must
+reconstruct the joint loss. The state mean uses only visible pixels.
+The mean change in IoU pairs the same resampled dates across seeds, while
+the pooled comparison sums confusion counts. The four error-selected dates
+are descriptive. Adjacent images are for visual audit only. An event in
+the publisher log is a frame-level observation and supplies no pixel truth.
 
 ## Explicit teacher ablation
 

@@ -54,10 +54,13 @@ def test_vote_archive_binds_order_roster_label_counts_and_checkpoints(tmp_path, 
         audit.read_votes(path, "fit", rows, hashes)
 
 
-def test_log_join_uses_source_time_across_midnight_and_includes_both_endpoints():
+def test_log_join_uses_source_time_across_midnight_and_excludes_publisher_end():
     event = {"start": "2024-07-13-22-02-06", "end": "2024-07-14-09-21-34", "reason": "cover"}
-    for sample in (event["start"], "2024-07-14-00-17-51", event["end"]):
+    for sample in (event["start"], "2024-07-14-00-17-51", "2024-07-14-09-21-33"):
         assert audit.events_at(sample, [event]) == ["cover"]
+    assert audit.events_at(event["end"], [event]) == []
+    next_event = {"start": event["end"], "end": "2024-07-14-10-01-00", "reason": "stronglight"}
+    assert audit.events_at(event["end"], [event, next_event]) == ["stronglight"]
     assert audit.events_at("2024-07-14-09-21-35", [event]) == []
 
 
