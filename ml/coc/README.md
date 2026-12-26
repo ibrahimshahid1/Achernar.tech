@@ -292,6 +292,64 @@ sampling. The convolution multiply-accumulate counts exclude resizing,
 normalization and pooling. Tiny-224 is the closest supported square size
 to small-128 by this measure. Report actual counts and timings separately.
 
+## Inspect shared E5 misses by observing episode
+
+This optional diagnostic uses the original E5 receipts and the 12 final
+cosine checkpoints. It cannot be used to choose thresholds or qualify a
+new checkpoint. The four dates were selected by absolute failure count.
+The fitting comparison is in-sample. Do not move validation frames into
+training or interpret a gradient or hue match as proof of label error.
+
+On the training host, set `human`, `e4` and `e5` as above. The evidence
+directory must contain the archived `assessment.json`, `fit.json` and
+`overlap.json` in `$e5`. The replay checks the frozen partition, run and
+checkpoint identities and episode scores. It hashes the training and
+validation assets for E5 provenance. Only the 645 fitting and 150
+validation images enter inference. Use a fresh directory for the votes.
+
+```sh
+votes=$(mktemp -d)
+for role in fit validation; do
+  "$COC_PYTHON" -m ml.eval.coc_episode_replay --role "$role" \
+    --human-root "$human" --e4-root "$e4" --e5-root "$e5" \
+    --out "$votes/$role.npz" || exit 1
+done
+```
+
+For the offline audit, use the exact native votes from that host. Set
+`geometry` to the IBR-79 registration archive containing
+`registration.json` and `geometry_masks.npz`. Set `interrupt` to the
+[publisher's event table](https://huggingface.co/datasets/ruiyicheng/LenghuSky-8/blob/30f97ef28201a4eb4ec639c20f19c3b166c56bcb/data/interrupt.csv).
+All three inputs and the two decoded prediction matrices are hash-checked.
+
+```sh
+"$COC_PYTHON" -m ml.eval.coc_episode_audit --human "$human" --e5-root "$e5" \
+  --votes "$votes" --registration "$geometry/registration.json" \
+  --masks "$geometry/geometry_masks.npz" --interrupt "$interrupt" \
+  --out "$votes/audit.json"
+```
+
+The audit reconstructs native polygons. A shared miss means no model
+predicted contamination on that labeled pixel. A `cover` interval is a
+frame-level event matched to the source timestamp, endpoints included.
+Absence from the log cannot establish that an image is clean. Geometry
+edges use one 8-pixel producer tile. Annotation edges use the E5 9×9
+neighborhood. `isolated` means contamination is the only annotated class
+on the frame, and `large` means it covers at least one eighth of the crop.
+
+For an appearance check, each 32×32 tile is compared with fitting tiles
+from other episodes in the same camera era. References require at least
+64 labeled pixels and 90% agreement among those labels. Distances are
+Euclidean in RGB means, luminance standard deviation, mean absolute
+adjacent difference, local minus image luminance, and crop radius, each
+scaled by fitting reference standard deviation. The closest class uses
+the distance to the third distinct episode per class. An example shows
+the nearest individual tile per class. `remote` counts contamination pixels
+farther from fitting contamination than the 95th percentile of the same
+measure on fitting pixels, excluding their own episode. Checks drop radius,
+pool eras, or balance reference tile counts by class. Their differences
+show sensitivity to sampling density. None measure independent sample size.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
