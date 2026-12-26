@@ -514,6 +514,64 @@ relative error of at most 1e-6 counts as a tie. Phase spans are max minus min
 HFR in pixels per profile and draw across all 16 phases. Incomplete paired
 sweeps are counted separately. Lower phase variation can coexist with bias.
 
+## Detector-integrated profiles and development focus sweeps
+
+`integrated_profile` fits a compact elliptical Gaussian or Moffat to a
+21 × 21 region of an accepted stellar crop. Each prediction integrates
+over the detector pixel by 4 × 4 Gauss–Legendre quadrature. The fit uses
+the background and noise supplied by the caller. Its HFR is the circular
+half-flux radius of the fitted continuous profile. Fits can fail because of
+weak signal, a displaced peak, unsupported dimensions, insufficient wings
+or residuals. Record those refusals when comparing accuracy. A broad
+defocused pupil can have a perfectly usable classical width and no suitable
+compact fit.
+
+Run from the repository root using the same Python environment as the
+aperture experiment. Use a fresh output path for each study.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+python -m ml.eval.bge.integrated_profile --out "$results/profiles"
+cargo test --manifest-path achernar-daemon/Cargo.toml --locked \
+  --bin achernar-daemon --no-run
+```
+
+Set `binary` to the absolute path of the executable Cargo prints. Both
+bridges are test-only. The shell commands below use that same executable for
+background measurement and focus fitting. To replay a historical detector,
+pass its archived test binary to `--bge-bridge`. The output records both
+binary hashes.
+
+```sh
+for spacing in 50 25; do
+  for seed in 1459447301 1459447302 1459447303 1459447304 1459447305; do
+    out="$results/sweep-$spacing-$seed"
+    python -m ml.eval.bge.profile_sweeps prepare "$out" --seed "$seed" \
+      --step-size "$spacing" --bge-bridge "$binary" || exit 1
+    python -m ml.eval.bge.profile_sweeps measure "$out" || exit 1
+    python -m ml.eval.bge.profile_sweeps fit "$out" --focus-bridge "$binary" || exit 1
+  done
+done
+```
+
+The 50-step grid is primary. The 25-step follow-up keeps the same field,
+tracking, seeing and noise seeds by visit order, with identical central
+exposures. Both grids assume the initial estimate lies close to focus.
+Compare absolute errors in motor steps and convergence counts separately.
+The quarter- and half-spacing diagnostics change with grid spacing.
+
+Each field has seven positions with three exposures each. The experimental
+n28g4 Rust sky estimator, detector and quality gates supply the common star
+catalog. Every accepted detection contributes even when it has no truth
+match. Profile-only drops unsupported widths. The fallback arm retains
+their whole-pixel measurements. A separate whole-pixel control uses just
+the profile-supported stars. The truth arm is a simulation reference.
+The Rust focus agent fits pooled and individual exposure sequences with its
+normal position medians, bracketing and confidence checks. Absent widths
+stay missing. Any convergence on the empty crossing is a false fit.
+The test stops after choosing a position. It cannot qualify a camera,
+physical focuser, backlash compensation or final motion verification.
+
 ## Known limitations
 
 Simulations use Gaussian/Poisson noise, ideal flat fields, analytic PSFs and

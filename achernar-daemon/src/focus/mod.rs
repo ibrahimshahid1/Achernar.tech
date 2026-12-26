@@ -26,6 +26,8 @@
 pub mod classical_focus_solver;
 pub mod focus_agent;
 pub mod focus_drift;
+#[cfg(test)]
+mod focus_eval;
 pub mod focus_policy;
 pub mod fop_features;
 pub mod runs;
