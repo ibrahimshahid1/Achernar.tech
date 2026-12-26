@@ -572,6 +572,55 @@ stay missing. Any convergence on the empty crossing is a false fit.
 The test stops after choosing a position. It cannot qualify a camera,
 physical focuser, backlash compensation or final motion verification.
 
+## Coarse-to-fine autofocus on wider starts
+
+Use the same test executable and thread limits as above. Choose a fresh
+directory and run each evaluation once, in sequence. They share a frame
+cache. `--whole-only` on prepare omits fractional measurements, in which
+case evaluate only `whole`. Pass `--replication` to prepare in a second
+fresh directory to run the second set of three development draws.
+
+```sh
+out="$results/coarse-sweeps"
+python -m ml.eval.bge.coarse_sweeps prepare "$out" --fit-bridge "$binary"
+for method in whole fractional; do
+  python -m ml.eval.bge.coarse_sweeps evaluate "$out" --fit-bridge "$binary" \
+    --method "$method" || exit 1
+  python -m ml.eval.bge.coarse_sweeps evaluate "$out" --fit-bridge "$binary" \
+    --method "$method" --sparse-recovery || exit 1
+done
+```
+
+The offline planner in `coarse_focus.run_search` requests seven stations
+50 steps apart, then new exposures 25 steps apart around the fitted or
+repeat-supported minimum. Each sweep uses the Rust FocusAgent bridge.
+The final decision requires a supported fine fit. A second check refuses it
+when all three widths at another station are smaller than every width
+at the station nearest the unrounded optimum. Both stations need complete
+measurements. Ties require evidence against both nearest stations. This
+check was added after inspecting a failed replication fit, so both draw
+sets are development evidence. Failure returns to
+the starting position in the simulated path. The planner checks travel
+and reserves a return before asking for exposures. It never moves hardware.
+
+With recovery enabled, a failed unbracketed coarse sweep may justify
+one new coarse grid centered 250 steps in the direction of decreasing
+width. The outer three stations must improve consistently across repeats.
+The primary policy requires five repeat-supported coarse stations.
+`--sparse-recovery` allows three for the decision to take more exposures
+only. The same fine-fit and travel checks apply in both cases.
+
+Each method compares one-pass 50 and 25, coarse-to-fine, and coarse-to-fine
+with recovery. The optional run writes to `<method>-sparse`. The 168 starts
+cover eight fields, three development draws and offsets 0, ±100, ±200,
+±300 from nominal 10,000. Field-specific truth offsets are applied in
+rendering and scoring only. Starts on the same field share initial frames
+at overlapping positions. Recovery and fine exposures have independent
+noise. Inspect `sweeps.jsonl` for individual routes and `summary.json` for
+paired outcomes and costs. Count all refusals and all 21 starless controls
+separately. Accuracy means within 25 steps of the simulated optimum. The
+travel totals exclude backlash, settling and hardware-specific constraints.
+
 ## Known limitations
 
 Simulations use Gaussian/Poisson noise, ideal flat fields, analytic PSFs and
