@@ -461,6 +461,59 @@ constant maps. e = B_hat - B_true.
   the CPU model; the Rust build profile ([profile.release]) is recorded.
   Available-host software timing, not a deployment target.
 
+## Offline aperture comparison
+
+Run the isolated synthetic experiment from the repository root with the BGE
+Python environment. Choose a fresh external output directory for each run.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  python -m ml.eval.bge.aperture_shapes \
+  --out ../achernar-bge-runs/ibr80-aperture-shapes/example --seed 802812 --draws 3
+python -m pytest -q ml/tests/test_bge_aperture_shapes.py
+```
+
+Each crop contains one known source on a known sky. The experiment bypasses
+detection, background estimation and focus gates. It changes no live setting,
+label or historical score. Both arms use the same 3σ core centroid and signed
+residuals. The first radius cap is the smaller of 20 px and half the shorter
+crop side minus 1 px. The second aperture is four times the first HFR, bounded
+below by 6 px and above by half the shorter crop side minus 1 px. The script
+checks every whole-pixel result against `rust_compute_hfr_with_sky`, the Python
+reference. The fractional arm weights boundary pixels by exact circle–square
+area and searches for the first half-flux crossing to 1e-7 px. Negative flux
+can yield multiple crossings. A separate check fixes the second aperture to
+the whole-pixel choice to isolate its influence.
+
+The default design spans 15 profiles and a 4 × 4 subpixel phase grid. It
+integrates each PSF over detector pixels without renormalizing cropped wings.
+Profiles include circular and rotated elliptical Gaussians and Moffats, an
+asymmetric Gaussian mixture, and seeing-blurred obstructed pupils with and
+without vanes. `ideal` uses noiseless bright data with a negligible core
+threshold. `core_threshold` repeats it with a 6 ADU noise estimate. `read` adds
+Gaussian read noise at that level. `weak` sets nominal peak contrast to 3.5σ
+at pixel center, holding flux fixed across phases. Draws repeat across phases
+and flux levels within each profile. These are paired measurements with no
+shot noise or selection on detection quality.
+
+- **Optical truth** uses the continuous profile's half of total light about
+  its noiseless photocenter. The radial integrals are independent of pixel
+  overlap. Per-trial crop throughput and continuous fractions at both apertures
+  help identify truncation. The latter assume the true center.
+- **Sampled truth** uses BGE `numerical_hfr` on the noiseless detector image at
+  the true center inside the common crop cap. This target shares the fractional
+  arm's uniform-light-within-pixel assumption. Agreement alone cannot establish
+  optical accuracy, particularly for undersampled sources.
+
+`trials.jsonl` records every attempt, including refusals and edge clipping.
+`summary.json` reports paired counts, one-sided validity, signed and absolute
+relative errors, tails and transitions across the strict 10% absolute error
+threshold. A zero radius is recorded as unusable. Primary comparisons use
+jointly valid trials, including any clipped apertures. A change in absolute
+relative error of at most 1e-6 counts as a tie. Phase spans are max minus min
+HFR in pixels per profile and draw across all 16 phases. Incomplete paired
+sweeps are counted separately. Lower phase variation can coexist with bias.
+
 ## Known limitations
 
 Simulations use Gaussian/Poisson noise, ideal flat fields, analytic PSFs and
