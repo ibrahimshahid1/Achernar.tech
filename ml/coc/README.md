@@ -395,6 +395,64 @@ the pooled comparison sums confusion counts. The four error-selected dates
 are descriptive. Adjacent images are for visual audit only. An event in
 the publisher log is a frame-level observation and supplies no pixel truth.
 
+## Previous-exposure detector (E7)
+
+This is a development comparison on the E4/E5 split. Use the indexed
+LenghuSky-8 release (`$bulk/pairs.sqlite3`, including `geometry`) and
+its original image TAR files. The bundle builder uses only the fitting
+and validation dates. It reads the immediate preceding JPEG on the same
+calendar date when its camera mask matches and its age is in (0, 1500]
+seconds. It never skips over an ineligible predecessor. If the original
+JPEG members have already been extracted, add `--images "$jpeg_dir"`
+to the first command. Filenames are `<previous_id>.jpg`. Both paths must
+reproduce the pinned manifest of 637 fitting and 150 validation pairs.
+Eight fitting images have no history.
+
+```sh
+python -m ml.eval.coc_history --human "$human" --bulk "$bulk" --out "$source"
+manifest=ca55642d41c5da8d2d5bbc64a52cdb2b0c9fc0d19fc9e083c0c7ba04fafb0b40
+for seed in 17 18 19; do
+  python -m ml.eval.coc_temporal trial --human "$human" \
+    --database "$bulk/pairs.sqlite3" --source "$source" \
+    --manifest-sha256 "$manifest" --seed "$seed" --controls "$e4" \
+    --assessment "$e5/assessment.json" --out "$e7/$seed" || exit 1
+done
+python -m ml.eval.coc_temporal assess "$e7"
+```
+
+The frozen 128-pixel cosine model supplies last-epoch RGB logits. Two
+residual heads use the same fitting pixels, initialization and budget.
+One sees only the present frame. The other adds previous-frame RGB,
+logits, texture, local correlations, changes in brightness and elapsed
+time. Neither consumes prior labels. The base model already saw the
+fitting labels, so judge any gains on validation. Missing history
+bypasses all corrections. A reflected history tests spatial alignment,
+and a 3:1 average of current and previous logits tests simple smoothing.
+
+The evaluator requires the original E5 validation results to reproduce
+before scoring at 512 pixels. The primary check requires a contamination
+IoU gain for all three seeds and a positive lower 95% paired episode
+bootstrap bound against both the unmodified and current-only controls,
+with no drop in pooled cloud recall. The four previously identified
+dates and the other dates are reported separately. All comparisons
+reuse development data. The heads are research artifacts only.
+
+Run the trials and any model replays on the original CPU and PyTorch
+environment. Cross-platform floating point differences can trip the
+strict E5 reproduction check even with the correct input hashes.
+The assessment itself only needs the saved trial receipts and heads.
+
+For a separate post-hoc diagnostic, freeze the original three-class
+argmax obstruction mask at native resolution. Let each head decide
+between sky and cloud on the remaining pixels. This emits hard decisions
+only. It verifies each trial's confusion counts and reports paired cloud
+IoU and recall intervals against both controls.
+
+```sh
+python -m ml.eval.coc_temporal_gate --human "$human" --source "$source" \
+  --controls "$e4" --runs "$e7" --out "$e7/gate.json"
+```
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
