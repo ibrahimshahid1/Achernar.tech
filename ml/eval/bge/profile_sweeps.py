@@ -95,9 +95,15 @@ def clean_hfr(value):
     return value is not None and math.isfinite(value) and value > 0
 
 
-def profile_parameters(field, position, seeing, angle):
+def profile_parameters(field, position, seeing, angle, *, response_power=2.):
     delta = position - (START + field.offset)
-    width = math.hypot(field.floor_px, field.slope_px_per_step * delta)
+    floor, spread = field.floor_px, field.slope_px_per_step * abs(delta)
+    if response_power == 2.:
+        width = math.hypot(floor, spread)
+    elif 1. <= response_power <= 4.:
+        width = (floor**response_power + spread**response_power)**(1./response_power)
+    else:
+        raise ValueError("Invalid defocus response power")
     if field.family == "gaussian":
         return dict(model="gaussian", sigma_px=width * seeing / math.sqrt(8 * math.log(2)))
     if field.family == "moffat":

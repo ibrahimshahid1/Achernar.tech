@@ -84,6 +84,31 @@ def test_refuse_invalid_or_weak_data_instead_of_returning_a_fallback():
         assert result["hfr_px"] is None
 
 
+@pytest.mark.parametrize("name", ["gaussian_oval_33", "moffat_wings", "moffat_steep"])
+def test_joint_plane_preserves_width_and_recovers_tilt_on_nonuniform_noise(name):
+    profile = PROFILES[name]
+    y, x = np.indices((profile.side, profile.side))
+    center = profile.side // 2
+    level = 850. + .25 * x
+    slope = 62. + .7 * (x-center) - 1.3 * (y-center)
+    noise = 3. + .25 * y
+    data = 85000. * shapes.render(profile, center + .25, center - .5, order=12) + level
+    baseline = fit.fit_profile(data, level, noise, sampled=True)
+    joint = fit.fit_profile(data + slope, level, noise, sampled=True, fit_plane=True)
+    assert baseline["reason"] is None and joint["reason"] is None
+    assert "residual_plane" not in baseline
+    assert joint["residual_plane"] == pytest.approx([62., .7, -1.3], abs=.001)
+    for key in ("hfr_px", "sampled_hfr_px", "center_xy"):
+        assert joint[key] == pytest.approx(baseline[key], abs=.0001)
+    assert joint["fitted_snr"] < baseline["fitted_snr"]
+
+
+def test_local_plane_cannot_make_a_star_from_a_bright_featureless_crop():
+    level = np.full((32, 32), 1000.)
+    result = fit.fit_profile(level + 90., level, np.ones_like(level), fit_plane=True)
+    assert result["reason"] and result["hfr_px"] is None
+
+
 @pytest.mark.parametrize("name", ["donut_12", "spider_31"])
 def test_unsupported_pupil_is_not_a_compact_star(name):
     p = PROFILES[name]

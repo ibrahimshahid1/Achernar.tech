@@ -1,7 +1,8 @@
 """Offline fit of compact stars using detector-integrated light profiles.
 
-The fitter sees only a candidate crop and sky/noise estimates. No sky fitting,
-star finding, gate changes, operational fallback or generated labels.
+The fitter sees only a candidate crop and sky/noise estimates. An optional
+local plane models diffuse flux in an already accepted crop. No star
+finding, gate changes, operational fallback or generated labels.
 """
 from __future__ import annotations
 
@@ -84,15 +85,22 @@ def _profile_radius(params):
     return float(radius), float(2 * major), float(minor / major)
 
 
-def _solve(start, lower, upper, x, y, signal, noise):
+def _solve(start, lower, upper, x, y, signal, noise, basis=None):
     # scipy calls fun then jac at the same parameter vector.
     cache = None
 
     def residual(p):
         nonlocal cache
         values, jac = _model(p, x, y)
-        cache = p.copy(), jac / noise[:, None]
-        return (values - signal) / noise
+        jac = jac / noise[:, None]
+        error = (values - signal) / noise
+        if basis is not None:
+            # The plane is linear and has a fixed weighted design. Eliminating
+            # it at each step projects both residual and Jacobian identically.
+            jac -= basis @ (basis.T @ jac)
+            error -= basis @ (basis.T @ error)
+        cache = p.copy(), jac
+        return error
 
     def derivative(p):
         if cache is None or not np.array_equal(cache[0], p):
@@ -103,12 +111,44 @@ def _solve(start, lower, upper, x, y, signal, noise):
                                   max_nfev=32, x_scale="jac")
 
 
-def fit_profile(crop, level, sigma):
+def _sampled_radius(params, x, y, half_window):
+    """Half of the fitted total flux, spread uniformly over each detector pixel.
+
+    Use the analytic total, including light beyond the modeled square. Refuse
+    a crossing that requires pixels outside that square. This diagnostic is
+    distinct from the continuous optical radius and the measured aperture.
+    """
+    log_peak, cx, cy, log_a, log_b = params[:5]
+    total = math.pi * math.exp(log_peak - log_a - log_b)
+    if len(params) == 6:
+        total /= _LOG2
+    else:
+        beta = math.exp(params[6])
+        total /= math.expm1(_LOG2/beta) * (beta - 1.)
+    side = 2 * half_window + 1
+    pixels, _ = _model(params, x, y)
+    offsets = (cx - x[0].mean(), cy - y[0].mean())
+    cap = min(*offsets, *(side - 1 - c for c in offsets)) + .5
+    disk = aperture._SignedDisk(pixels.reshape(side, side), *offsets)
+
+    def difference(radius):
+        return disk.flux_parts(radius)[0] - .5 * total
+
+    if cap <= 0 or difference(cap) < 0:
+        return None
+    return float(optimize.brentq(difference, 0., cap, xtol=aperture.RADIUS_TOL))
+
+
+def fit_profile(crop, level, sigma, *, sampled=False, fit_plane=False):
     """Fit a single centered compact candidate, using scalar sky/noise or two maps.
 
     hfr_px is the continuous circular half-light radius in detector pixels.
     Refusals leave hfr_px null and retain diagnostics. No aperture fallback
     occurs inside this function and its center is separate from the focus gate.
+    Set sampled=True to also compute sampled_hfr_px on a successful fit.
+    fit_plane includes three nuisance parameters for a local pedestal and
+    gradient. The residual plane is relative to level at the integer crop
+    center, with slopes in ADU/pixel. Its flux never enters either radius.
     """
     result = dict(hfr_px=None, reason=None, center_xy=None, model=None)
 
@@ -144,6 +184,10 @@ def fit_profile(crop, level, sigma):
     region = np.s_[cy-side:cy+side+1, cx-side:cx+side+1]
     signal, noise = signal[region].ravel(), noise[region].ravel()
     y, x = np.mgrid[region]
+    basis = None
+    if fit_plane:
+        design = np.column_stack([np.ones(signal.size), x.ravel()-cx, y.ravel()-cy])
+        basis, triangular = np.linalg.qr(design / noise[:, None], mode="reduced")
     x, y = x.reshape(-1, 1) + _DX, y.reshape(-1, 1) + _DY
     peak = float(signal.max())
     if peak <= 0:
@@ -151,11 +195,11 @@ def fit_profile(crop, level, sigma):
     lower = [math.log(peak)-3, cx-4, cy-4, math.log(.15), math.log(.15), -2.]
     upper = [math.log(peak)+3, cx+4, cy+4, math.log(2.5), math.log(2.5), 2.]
     start = [math.log(peak), ix, iy, math.log(.7), math.log(.7), 0.]
-    gaussian = _solve(start, lower, upper, x, y, signal, noise)
+    gaussian = _solve(start, lower, upper, x, y, signal, noise, basis)
     if not gaussian.success:
         return refuse("fit_failed")
     moffat = _solve([*gaussian.x, math.log(3.)], [*lower, math.log(1.5)],
-                     [*upper, math.log(16.)], x, y, signal, noise)
+                     [*upper, math.log(16.)], x, y, signal, noise, basis)
     if not moffat.success:
         return refuse("fit_failed")
     # Require a 9-unit improvement in weighted squared residuals to spend
@@ -166,6 +210,11 @@ def fit_profile(crop, level, sigma):
     radius, fwhm, ratio = _profile_radius(p)
     snr = float(np.linalg.norm(fit.jac[:, 0]))
     dof = signal.size - p.size
+    if fit_plane:
+        light, _ = _model(p, x, y)
+        remainder = basis.T @ ((signal - light) / noise)
+        result["residual_plane"] = np.linalg.solve(triangular, remainder).tolist()
+        dof -= 3
     chi2 = float(2 * fit.cost)
     result.update(model="moffat" if p.size == 7 else "gaussian",
                   beta=math.exp(p[6]) if p.size == 7 else None, axis_ratio=ratio,
@@ -180,6 +229,8 @@ def fit_profile(crop, level, sigma):
         return refuse("insufficient_wings")
     if chi2 > dof + 4 * math.sqrt(2 * dof) + (.1 * snr)**2:
         return refuse("model_mismatch")
+    if sampled:
+        result["sampled_hfr_px"] = _sampled_radius(p, x, y, side)
     return dict(result, hfr_px=radius)
 
 
