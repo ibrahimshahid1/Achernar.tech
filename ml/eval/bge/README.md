@@ -705,6 +705,31 @@ the images. Do not reuse fitted widths to claim focus accuracy under a
 different backlash history. All starts sharing a field and seed are
 correlated. A synthetic 25-step tolerance has no guaranteed physical meaning.
 
+### Weak-star brightness assumptions
+
+```sh
+python -m ml.eval.bge.weak_focus "$results/flux-first" --cohort first
+python -m ml.eval.bge.weak_focus "$results/flux-second" --cohort second
+```
+
+These two independent sets use 21 and 63 development layouts. Each
+layout has seven starting positions on a shifted 17-station grid. The
+same simulated field, subpixel shifts and atmospheric conditions
+support three slope settings, equal and steeper by 12% on either side.
+Each pair of methods uses identical image data, persistent tracks,
+pointing corrections and a regularized two-sided fit. Only the flux
+assumption changes. The registered measurement assumes 10% relative
+scatter about the flux estimated from other exposures. The alternative
+fits a nonnegative brightness independently in each exposure.
+
+Read each `summary.json` separately. The comparison requires a gain
+in correct landings with a positive lower 95% bound, no increase in
+wrong landings for any slope, and no decline in total tight landings.
+Resample complete layouts including all three settings and all seven
+starts, since measurements overlap. This isolates the weak-star
+measurement path. It does not model backlash, elapsed time, a fallback
+to individual detections or the prevalence of these fields.
+
 ### Time-ordered sweeps and a consistent final approach
 
 ```sh
@@ -967,6 +992,22 @@ agreeing vote to link the same precisely measured truth across stations.
 In `controls.jsonl` check original count, unmatched additions and lost
 identities separately. Neither algorithm can prove that a ring is stellar
 or resolve every compact source on top of a broad pupil.
+
+### Paired photometry at fixed centers
+
+```sh
+python -m ml.eval.bge.pupil_photometry "$results/paired-widths"
+python -m ml.eval.bge.pupil_photometry "$results/paired-widths-repeat" --replicate
+```
+
+Compare the supplemented list with a version using joint half-flux
+radii only when both members of an isolated pair have unique compatible
+matches in that list. No centers, identities or detections change. Each
+run adds four new layouts and repeats the single-frame controls.
+For each of the three images, inspect widths gained and lost at the
+10% threshold, alongside precise pairs and the identity check on
+all votes supporting a direction. The same method can improve radii
+on a crowded scene and still be fooled by nonstellar shells.
 
 ### Inspect compact peaks superposed on a ring
 
