@@ -589,6 +589,106 @@ Outputs are research-only native 512 × 512 hard labels for the public
 camera. No R50 calibration, probability interpretation or safety decision
 is implied.
 
+### Test when to withhold a cloud-fraction estimate
+
+Use the same isolated development assets, frozen geometry and original
+cosine checkpoints as E8. Start with fresh copies of the `base`, `cv`
+and `validation` directories from a complete E8 run. These commands
+fit 30 additional small RGB networks and the two matched corrections
+for each. The outer models are reused. The coverage audit only needs
+the outer receipts, so it can run before the inner fits.
+
+```sh
+set -e
+runs=/path/to/new-reporting-run
+mkdir "$runs"
+cp -R "$e8/base" "$e8/cv" "$e8/validation" "$runs/"
+for seed in 17 18 19
+do
+  python -m ml.eval.coc_risk_inputs --human "$human" --database "$db" \
+    --source "$source" --runs "$runs" --seed "$seed" --controls "$e4"
+  python -m ml.eval.coc_area_bounds --human "$human" --database "$db" \
+    --source "$source" --runs "$runs" --seed "$seed" --controls "$e4"
+  python -m ml.eval.coc_area_heads --human "$human" --database "$db" \
+    --source "$source" --runs "$runs" --seed "$seed" --controls "$e4"
+  for pair in 0 1 2 3 4 5 6 7 8 9
+  do
+    python -m ml.train.coc_nested --human "$human" --database "$db" \
+      --source "$source" --runs "$runs" --seed "$seed" --pair "$pair"
+    python -m ml.eval.coc_risk_inputs --human "$human" --database "$db" \
+      --source "$source" --runs "$runs" --seed "$seed" --pair "$pair"
+  done
+done
+python -m ml.eval.coc_risk --human "$human" --database "$db" \
+  --source "$source" --runs "$runs"
+```
+
+The outer evaluation fold and the inner fold supplying each risk-training
+example are both excluded from the RGB and residual fits. Each unordered
+pair of omitted folds serves both directions. Thus inner models train on
+three fifths of the development folds and outer models on four fifths.
+For the separate reused validation dates, training uses all out-of-fold
+development predictions. Treat those dates as descriptive.
+
+The camera rule starts with original RGB obstruction coverage on producer
+content at 128 × 128. Missing geometry or strictly more than 30% blocked
+prevents reporting. A fixed ridge-logistic screen uses only camera features
+such as uncertainty, texture and current versus temporal disagreement.
+It uses a 0.05 penalty on standardized coefficients. Its cutoff withholds
+the highest 10% of training scores, rounding the count down and retaining
+ties at the threshold. The withheld share can change on new episodes.
+
+The target is more than 30% annotated obstruction or an absolute
+cloud-fraction error above 25 percentage points on native annotations.
+If the predicted visible fraction is undefined on a low-obstruction
+annotation, there is no binary training target. Those camera-admitted
+examples still participate in the cutoff. The report counts unknown
+outcomes separately. Compare both types of error, lost good reports
+and total reports. The `*_matched` controls sort an entire evaluation
+block to compare equal coverage. They and the 5/10/20% sorted
+sensitivities cannot make online decisions. The interval resamples
+whole episodes jointly across seeds. The `passes` field concerns this
+development comparison only. Validation has no pass flag.
+
+The `area-<seed>.json` audit changes the footprint in stages, keeping the
+original logits. It also bounds the true camera fraction by allowing all
+unlabeled pixels to take any class. A range straddling the cutoff cannot
+identify the correct whole-camera decision. Native annotations cover
+only part of an image. Neither a regional target nor the camera estimate
+compared with that regional target establishes full-camera accuracy.
+
+`area-heads/<seed>.json` replays each frozen current and temporal
+correction, with and without class weighting, at that same camera cutoff.
+It verifies the native confusion tables and original area, then counts
+each 4 × 4 cell's annotated pixels separately. The offset sensitivity
+subtracts log class weights on the producer grid only when history is valid.
+On a known-high image a decline is correct. On a known-low image a
+decline is a false alarm. Keep ambiguous and missing cases separate.
+These retrospective comparisons never train or select the reporting rule.
+
+After both the reporting and area runs, compute sharp bounds on how many
+camera reports could be unsafe on the full content area.
+
+```sh
+python -m ml.eval.coc_reporting_bounds --runs "$runs"
+python -m ml.eval.coc_conditional --runs "$runs"
+```
+
+For each image, enumerate possible visible pixel counts and all distinct
+error outcomes at their integer cloud-count boundaries. The three model
+seeds and every reporting policy share the same unknown labels. The
+`possible_bad` and `screen_minus_arm` intervals in `report-bounds.json`
+allow every completion consistent with the annotations. They describe
+missing information and carry no sampling probability.
+
+The optional `coc_conditional` sensitivity check verifies the earlier
+scores and reuses the same inner and outer splits. It fits the probability
+of high obstruction and the probability of a large cloud-fraction error
+given low obstruction separately. It combines them as `p + (1 - p) * q`.
+The comparison includes the original one-stage rule at matched coverage
+and the larger of the two training percentiles for obstruction and sky
+uncertainty. This reuses observed development results and is exploratory.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
