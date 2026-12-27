@@ -47,12 +47,18 @@ def frame_key(field, seed, stage, position, exposure):
     return f"{field}_s{seed}_{stage}_p{position}_e{exposure}"
 
 
-def render_frame(field, seed, stage, position, exposure):
+def render_frame(field, seed, stage, position, exposure, *, response_power=2., variable=False):
     """Independent photon/read draws by absolute motor position and acquisition stage."""
     field_seed, centers, fluxes, angle = case_layout(field, seed)
     noise_seed = [seed, field_seed, 1, STAGES[stage], position, exposure]
     rng = np.random.default_rng(np.random.SeedSequence(noise_seed))
     seeing = float(np.exp(rng.normal(0., .035)))
+    if variable:
+        # Shared atmospheric conditions across repeats, without perturbing
+        # the per-exposure generator or using the best-focus position.
+        site = np.random.default_rng([seed, field_seed, 2, STAGES[stage], position])
+        seeing *= float(np.exp(site.normal(0., .07)))
+        fluxes = fluxes * site.uniform(.60, 1.)
     tracking = rng.uniform(-.46, .46, 2)
     yy, xx = np.indices((profiles.HEIGHT, profiles.WIDTH))
     x, y = xx - profiles.WIDTH / 2, yy - profiles.HEIGHT / 2
@@ -62,7 +68,7 @@ def render_frame(field, seed, stage, position, exposure):
         sky += 185. * np.exp(-((y + .44*x + 6.) / 6.4)**2)
     source = np.zeros_like(sky)
     if field.family != "starless":
-        model = profiles.profile_parameters(field, position, seeing, angle)
+        model = profiles.profile_parameters(field, position, seeing, angle, response_power=response_power)
         for (cx, cy), flux in zip(centers + tracking, fluxes):
             stamp = profiles.render_source(model, float(cx), float(cy), float(flux))
             scenarios._paste(source, stamp)
@@ -149,7 +155,8 @@ def observed_widths(raw, root, manifest, case, fractional):
 class FrameCache:
     """Store verified measurement receipts while keeping only one transient image batch."""
 
-    def __init__(self, root, binary, fractional):
+    def __init__(self, root, binary, fractional, *, renderer=render_frame):
+        self.renderer = renderer
         self.root = root
         self.binary = binary
         self.fractional = fractional
@@ -176,7 +183,8 @@ class FrameCache:
     def _fill(self, field, seed, stage, requests):
         with tempfile.TemporaryDirectory(prefix="capture-", dir=self.root) as temporary:
             work = Path(temporary)
-            frames = [render_frame(FAMILIES[field], seed, stage, position, exposure) for position, exposure, _ in requests]
+            frames = [self.renderer(FAMILIES[field], seed, stage, position, exposure)
+                      for position, exposure, _ in requests]
             cases = bridge.write_inputs(frames, work)
             manifest = bridge.write_methods_manifest(cases, work, [BGE_METHOD], write_maps=self.fractional)
             target = work / "outputs"
