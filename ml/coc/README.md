@@ -509,7 +509,7 @@ do
   python -m ml.eval.coc_e8_summary --human "$human" --source "$source" \
     --runs "$e8" $option
 done
-for study in coc_obstruction coc_integrity coc_weights coc_prevalence
+for study in coc_obstruction coc_integrity coc_weights coc_prevalence coc_motion
 do
   for seed in 17 18 19
   do
@@ -519,6 +519,7 @@ do
   python -m "ml.eval.$study" --human "$human" --source "$source" \
     --runs "$e8" assess
 done
+python -m ml.eval.coc_fraction --human "$human" --source "$source" --runs "$e8"
 ```
 
 Read `cv.json` first. The primary comparison fixes the original native
@@ -528,6 +529,31 @@ cloud recall. Resampling uses the same episodes across seeds and arms.
 Overlapping training folds and reused validation dates limit inference.
 The remaining comparisons diagnose weighting, score distribution,
 image alignment, contamination decisions and replay sensitivity.
+
+`coc_motion` changes the previous image only. It compares two global
+integer translations with unmodified history and a centrally tapered
+change. The outer edge stays fixed. The taper overlaps 3,068 of the
+10,800 registration pixels at zero shift, before detail filtering.
+The estimator tries to restore the raster using agreement between outer
+image patches. If support is weak the original pair is
+retained. Inspect incorrect corrections and unsupported pairs as well
+as IoU. A separate test translates the current image and checks whether
+the duplicate screen rejects it before and after registration. The
+simulated moves cannot establish camera alignment on a physical rig.
+
+`coc_fraction` verifies the E8 controls and motion receipts, then scores
+cloud / (cloud + sky) on the annotated footprint. It reproduces the hard
+ratio and strict >30% predicted contamination exclusion in the research
+diagnostic. The human labels cover only part of the native image. The
+runtime camera region and grid differ. Read the obstruction table over
+all frames, including those with no labeled visible sky. Fraction error
+requires visible sky in both reference and prediction. Each episode
+contributes equally after averaging its frames within each represented
+seed and then its seeds. Also inspect the common three-seed cohort and
+the variant without the obstruction cutoff. The 95th percentile and
+counts above 25 percentage points pool individual frame/seed cases.
+The 25-point count is a descriptive tail diagnostic, with no operational
+trigger attached.
 
 `coc_weights` tests a fixed score shift on the very same exposures and
 model parameters. For each class, let `w = 1 / sqrt(fitting count)` from
