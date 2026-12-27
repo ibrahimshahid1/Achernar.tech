@@ -453,6 +453,116 @@ python -m ml.eval.coc_temporal_gate --human "$human" --source "$source" \
   --controls "$e4" --runs "$e7" --out "$e7/gate.json"
 ```
 
+## Diagnose temporal errors on development data (E7 replay and E8)
+
+Use the E7 inputs above and a new output directory. Keep the original
+`records.jsonl` with all rows so the split and receipt hashes can be
+verified. Only the 645 fitting images, 150 validation images, their
+masks and the 787 aligned previous JPEGs are required. Calibration,
+ineligible and public test targets may be absent. The E7 replay also
+needs `$bulk/geometry_masks.npz`. Do not substitute previously selected
+best epochs for the original last checkpoints.
+
+The optional E7 audit verifies every frame's confusion counts and
+cross-entropy against the archived trials. It stores joint predictions
+at the original labeled pixels, with the order of arms in `replay.json`.
+Dates with no obstruction can contribute false positives to pooled IoU.
+Keep those dates even when their individual IoU is undefined.
+
+```sh
+set -e
+e8=/path/to/new-development-run
+python -m ml.eval.coc_e7_audit --human "$human" --bulk "$bulk" \
+  --source "$source" --runs "$e7" --controls "$e4" \
+  --assessment "$e5/assessment.json" --out "$e8/audit"
+```
+
+E8 assigns the 137 fitting episodes to five disjoint folds. Train each
+base network from scratch for 12 epochs. Each residual head uses the
+corresponding fold's fitting images. A fold's excluded episodes provide
+the evaluation data for both the base and its heads. The reused E4
+validation experiment separately compares heads fitted on in-sample
+and out-of-fold scores. Both see the full E4 model at validation time.
+Complete all five base fits for a seed before its validation replay.
+
+```sh
+set -e
+db="$bulk/pairs.sqlite3"
+for seed in 17 18 19
+do
+  for fold in 0 1 2 3 4
+  do
+    python -m ml.train.coc_folds --human "$human" --seed "$seed" \
+      --fold "$fold" --out "$e8/base/$seed-$fold"
+    python -m ml.eval.coc_e8 --human "$human" --database "$db" \
+      --source "$source" --runs "$e8" --seed "$seed" --fold "$fold"
+  done
+  python -m ml.eval.coc_e8 --human "$human" --database "$db" \
+    --source "$source" --runs "$e8" --seed "$seed" --validation \
+    --controls "$e4" --original "$e7"
+  python -m ml.eval.coc_history_ablation --human "$human" --database "$db" \
+    --source "$source" --seed "$seed" --out "$e8/correlation/$seed" \
+    --controls "$e4" --original "$e7"
+done
+for option in '' --validation --ablation
+do
+  python -m ml.eval.coc_e8_summary --human "$human" --source "$source" \
+    --runs "$e8" $option
+done
+for study in coc_obstruction coc_integrity coc_weights coc_prevalence
+do
+  for seed in 17 18 19
+  do
+    python -m "ml.eval.$study" --human "$human" --source "$source" \
+      --runs "$e8" trial --seed "$seed" --controls "$e4" --database "$db"
+  done
+  python -m "ml.eval.$study" --human "$human" --source "$source" \
+    --runs "$e8" assess
+done
+```
+
+Read `cv.json` first. The primary comparison fixes the original native
+obstruction mask in both arms. It requires a cloud IoU improvement
+for every seed, a positive lower paired 95% bound and no drop in pooled
+cloud recall. Resampling uses the same episodes across seeds and arms.
+Overlapping training folds and reused validation dates limit inference.
+The remaining comparisons diagnose weighting, score distribution,
+image alignment, contamination decisions and replay sensitivity.
+
+`coc_weights` tests a fixed score shift on the very same exposures and
+model parameters. For each class, let `w = 1 / sqrt(fitting count)` from
+the corresponding fold. After bilinear projection to the native grid,
+compare `argmax(z_weighted - log w)` with the weighted model's ordinary
+decision, and `argmax(z_equal + log w)` with the equal-weight decision.
+Missing history keeps the original RGB labels. The shift requires no
+threshold search. It isolates sensitivity to the class offset but cannot
+undo training effects, remove weights from the RGB backbone or establish
+calibration. Inspect true and false positives by episode as well as IoU.
+
+`coc_prevalence` separately tests whether the original RGB model's
+estimated obstruction area can tell when to use this shift. It reads
+the verified `geometry_masks.npz` beside `pairs.sqlite3`. The area
+denominator includes all producer-supported camera tiles at 128 × 128.
+The paired rule retains weighted obstruction only when both current
+and preceding areas exceed the fitting fold's labeled obstruction share.
+It always preserves the unshifted temporal sky/cloud choice when a pair
+is available. The label masks are partial. Their class distribution
+can differ from whole-camera coverage, so treat this as a diagnostic.
+
+`coc_guarded.classify_batch` accepts one to sixteen triples of current
+and previous `Exposure` objects and the expected predecessor ID. A trusted
+capture index must provide the order, camera identity, geometry and clock.
+The tensors are float32 CPU RGB in [0, 1] at 128 × 128. Missing, expired,
+incompatible or identical prior frames bypass the temporal correction.
+`coc_integrity.screened_pair` optionally filters likely re-encodings and
+uniform brightness offsets before classification. Retain its diagnostic
+alongside the classifier result. Neither check proves registration or
+capture identity. The E8 replay uses batches of 16 with a shorter last
+batch. Near ties can round differently for a different batch shape.
+Outputs are research-only native 512 × 512 hard labels for the public
+camera. No R50 calibration, probability interpretation or safety decision
+is implied.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
