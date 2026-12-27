@@ -725,6 +725,57 @@ order ranks complete image annotations by the width they would remove,
 assuming equal costs and a fixed evaluation population. The resulting
 sample is deliberately selected and cannot certify generalization.
 
+## Transfer across the public camera eras (E9)
+
+Use the original E8 history directory, its read-only pairing database,
+the frozen E4 split manifest and only the 645 eligible fitting targets.
+The metadata roster also identifies the validation timestamps for
+checking unique predecessor ownership. These experiments never score
+the validation, calibration or final partitions.
+
+```sh
+set -e
+e9=/path/to/new-era-run
+for seed in 17 18 19
+do
+  for fold in 0 1 2 3 4
+  do
+    for era in before_geometry_change after_geometry_change
+    do
+      for option in '' --replay
+      do
+        python -m ml.train.coc_era --human "$human" --database "$db" \
+          --source "$source" --runs "$e9" --seed "$seed" --fold "$fold" \
+          --era "$era" $option
+      done
+    done
+  done
+done
+python -m ml.eval.coc_era_transfer --human "$human" --source "$source" --runs "$e9"
+```
+
+Each fit omits one E8 fold across both eras. Use every remaining later-era
+image or an equally large set of earlier images chosen in complete
+episodes. A fixed hash order and subset sum select those episodes without
+looking at predictions or class counts. The original E8 folds were
+stratified. The number of eligible previous exposures, episodes and
+annotated pixels can still differ between fits.
+
+Both training origins predict the same omitted images. In `transfer.json`,
+`within` means the training and evaluation eras coincide. `transfer` uses
+the opposite era. Check earlier training on later targets first. The
+primary contrast compares `routed_weighted_temporal` with
+`routed_weighted_current`, preserving each fit's original obstruction
+mask in both arms. Require cloud IoU gains on all seeds, a positive lower
+paired 95% bound and no reduction in pooled cloud recall. Both directions
+must pass for evidence of two-way transfer. The interaction subtracts
+the within-era gain from the transfer gain using the same sampled
+episodes. Inspect the free obstruction predictions separately.
+
+These are timestamp and publisher mask regimes. Camera geometry, season,
+sky, year and annotation coverage can change together. Training folds
+overlap. No result here measures whole-camera accuracy or R50 transfer.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
