@@ -689,6 +689,42 @@ The comparison includes the original one-stage rule at matched coverage
 and the larger of the two training percentiles for obstruction and sky
 uncertainty. This reuses observed development results and is exploratory.
 
+### Bound the whole-camera effect of using the preceding exposure
+
+Use the outer controls, camera features and area files created above.
+The two-stage risk fits are unnecessary for this comparison.
+
+```sh
+for seed in 17 18 19
+do
+  python -m ml.eval.coc_camera_fractions --human "$human" --database "$db" \
+    --source "$source" --runs "$runs" --seed "$seed" --controls "$e4"
+done
+python -m ml.eval.coc_camera_bounds --runs "$runs"
+```
+
+Both sky models use the same RGB obstruction map and camera exclusion.
+Each producer cell covers 16 native pixels. Count the exact labeled
+subpixels for a matched-area diagnostic. Compare entire camera estimates
+only on images with some confirmed visible sky. Average within seed and
+episode, then over represented seeds, then over episodes.
+
+`camera-bounds.json` reports differences in absolute cloud-fraction
+error in percentage points. Negative values favor the temporal model.
+For the unrestricted interval, every missing pixel may be clear, cloudy
+or obstructed. The same image has one unknown truth across models.
+The difference of absolute errors is piecewise linear in that fraction.
+Test the closest attainable integer fractions on both sides of each
+model prediction and at each boundary. The 5, 10 and 20 point scenarios
+assume an upper limit on the departure from the annotated cloud share.
+
+Keep the range of label completions separate from bootstrap variation
+of its endpoints across episodes. The known-low subset requires human
+labels. It cannot serve as an online gate. The development priority
+order ranks complete image annotations by the width they would remove,
+assuming equal costs and a fixed evaluation population. The resulting
+sample is deliberately selected and cannot certify generalization.
+
 ## Explicit teacher ablation
 
 Start this comparison after freezing the available bulk intake/index revision.
