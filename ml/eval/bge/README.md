@@ -621,6 +621,392 @@ paired outcomes and costs. Count all refusals and all 21 starless controls
 separately. Accuracy means within 25 steps of the simulated optimum. The
 travel totals exclude backlash, settling and hardware-specific constraints.
 
+## Compare fixed and staged autofocus on paired exposures
+
+Use the same Rust test executable, Python environment and thread limits
+as the coarse-sweep example. These commands work from a fresh output
+path without precomputed detector results. Each grid uses three exposures
+at each motor station. Every evaluation is offline.
+
+```sh
+set -e
+for cohort in fourth fifth sixth phase pointed flat variable balanced left right \
+              variable_balanced variable_left variable_right drawn
+do
+  dir="$results/paired-$cohort"
+  python -m ml.eval.bge.paired_focus --output "$dir" --binary "$binary" \
+    --cohort "$cohort"
+  python -m ml.eval.bge.relative_focus --original "$dir/original" \
+    --measurements "$dir/registered" --output "$dir/relative"
+  python -m ml.eval.bge.relative_focus --original "$dir/original" \
+    --measurements "$dir/registered" --two-sided --output "$dir/asymmetric"
+done
+```
+
+The first three sets use three new draws apiece. The `phase` cohort
+shifts the entire grid across a 50-step interval, with one shift per
+seed. The `pointed` and `flat` variants replace the usual Euclidean
+combination of floor width and defocus spread with powers 1.4 and 3.2.
+The `variable` variant changes seeing and throughput at each station.
+The `balanced`, `left` and `right` cohorts cross three new seeds with shifts of −17, 0
+and +17 steps each. They compare equal slopes with mirrored changes of
+12% on either side of the true optimum. The three `variable_*` cohorts repeat
+the slope comparison under variable seeing and transmission with seven
+fresh seeds, one shift per seed. The `drawn` cohort draws a new power
+between 1.4 and 3.2 and a signed slope change up to 15% per field and
+seed, with another seven grid shifts under variable conditions. Each
+draw stays fixed across starts in the same field. Report performance by
+seed as well as by start. All are simulated sensitivity tests.
+Keep each cohort's cache separate.
+The same exposure IDs deliberately refer to a different rendering across
+conditions. Within a condition every shared pixel and mask hash must match.
+
+Inspect `paired.jsonl` for routes, acquisition IDs and outcomes, and
+`all-models/paired.jsonl` for all conventional fits. The standard
+17-position scan uses 50-step spacing. The hyperbola, V-curve and
+quadratic fits require at least two supported stations on either side,
+five overall, majority support at each used station and R² ≥ 0.60.
+The lowest available measurement is an unguarded control.
+The staged search and its fine fits run through the Rust FocusAgent bridge.
+All comparisons include travel to the landing or restoration to the start,
+under limits of 63 frames and 2,100 steps. Inspect refused attempts,
+wrong stellar landings and false starless landings separately.
+
+`recovery_width.measure_stage` locates persistent peaks on each acquired
+group and estimates a common pixel-integrated Moffat scale per exposure.
+The registered variant estimates a common shift, using a flux constraint
+from the other exposures. It never borrows frames from a subsequent
+stage. The staged retry charges for any additional captures or travel
+after the original search fails. The fixed retry reprocesses exactly
+the original 51 frames after a refusal. The midpoint diagnostic uses
+both 17-station width estimates, declining when the estimates differ
+by more than 25 steps and retaining a sole successful estimate. They
+share pixels and can make correlated errors. Log-width and two-sided
+refits are exploratory. The sensitivity cut applies per width stream,
+so its rejection may leave another usable solution.
+The `--two-sided` replay also computes the symmetric log-width decision.
+`agreement` requires both curve shapes to land within 25 steps of each
+other, then takes the midpoint. `symmetric_fallback` also accepts the
+symmetric estimate if the two-sided estimate is unavailable. Check
+wrong landings and lost support under variable seeing before interpreting
+agreement as evidence for accuracy.
+
+The same replay reports `regularized`, a two-sided fit that penalizes
+differences in log scale between the two flanks. The assumed standard
+deviation for each flank is 0.10 in log scale, giving a standard
+deviation of 0.10 × √2 for the difference. The penalty stays out of the
+reported R². Both the penalty and 5% fractional scatter in the robust
+objective are experimental assumptions. They have no camera calibration.
+
+Use `focus_motion.trace` to audit a saved receipt against a hypothetical
+positive approach. `Timing.estimate` models serial exposure, readout,
+moves, settling and computation. The play model does not regenerate
+the images. Do not reuse fitted widths to claim focus accuracy under a
+different backlash history. All starts sharing a field and seed are
+correlated. A synthetic 25-step tolerance has no guaranteed physical meaning.
+
+### Time-ordered sweeps and a consistent final approach
+
+```sh
+python -m ml.eval.bge.trajectory_focus --suite smoke --binary "$binary" \
+  --output "$results/trajectory-smoke"
+python -m ml.eval.bge.trajectory_focus --suite full --binary "$binary" \
+  --output "$results/trajectory-full"
+python -m ml.eval.bge.trajectory_approach "$results/trajectory-full" \
+  --output "$results/approach"
+```
+
+Use `--seeds`, `--fields`, `--offsets` or `--conditions` to shard the
+full experiment. Pass all the nonoverlapping output directories to
+`trajectory_approach` together. It verifies the complete design and
+reconstructs each direct landing before changing the final approach.
+
+The full test crosses eight development draws, eight fields including
+a blank crossing, seven nominal starts and eight conditions. A play
+operator models zero or 20 steps of backlash with positive-direction
+calibration. The initial load and direction of optical drift are balanced
+by seed. Weather adds correlated fluctuations of seeing and throughput
+with a 30-second time constant. Seeing also has exposure noise in all
+conditions. Thermal drift moves the optimum at ±0.08 steps/s. The
+optical width follows the original symmetric law to isolate trajectory
+effects. These are assumed scales, without physical calibration.
+
+The simulated clock includes movement, commands, settling, exposures
+and readout. It excludes computation. The renderer samples at the
+exposure midpoint using the applied mechanical position. The planner
+receives only commanded positions and width measurements. A retry
+pays for the previous return and may reuse frames already acquired
+on the same stage and station. The wide methods share one acquisition.
+The staged and wide policies share the same underlying field and
+time-indexed weather. Different schedules can sample different weather.
+
+The second command-line module changes only the final path, preserving
+every exposure. A 25-step minimum positive approach tries to match the
+calibrated direction, with 10 and 50 steps as sensitivity checks. An
+unavailable approach declines and attempts a return with the original
+load. The direct return is the fallback. Every landing uses the true
+optimum at the new completion time for scoring. Inspect commanded
+and physical errors, refused runs, displaced returns, blank acceptances
+and time cost separately. No command goes to hardware.
+
+### Stopping a scan before the last station
+
+```sh
+python -m ml.eval.bge.progressive_focus "$results/approach/summary.json" \
+  --output "$results/progressive"
+python -m ml.eval.bge.tracked_prefix trial "$results/trajectory-full" "$results/online"
+python -m ml.eval.bge.tracked_prefix assess "$results/online" \
+  --verified "$results/progressive/summary.json" --approach "$results/approach/summary.json" \
+  --output "$results/online.json"
+```
+
+The first policy reads single-exposure Rust widths from an ascending
+17-station scan. A stop requires two consecutive supported prefixes.
+For each, the ordinary and regularized hyperbolas must agree within
+12.5 steps and both must be near the observed minimum. The latest
+fit needs at least seven supported positions, including at least
+three on each side. The previously acquired images suffice for the
+decision. Full-stack tracking is available only on reaching 51 images.
+
+The second policy also rebuilds tracks on all images acquired so far,
+starting at station six. It preserves the single-exposure stop and allows
+a tracked stop only if available qualifying single-exposure estimates
+do not contradict it. Rerendering checks the hash of each consumed image
+against the primary acquisition. Reconstruct the terminal move with the
+same 25-step approach. Simulated elapsed time excludes computation.
+Separate CPU timing includes registration and the tracked fit on these
+small crops. Compare the nominal and combined stress settings. For
+sharded inputs run one `trial` per original directory, then pass all
+replay directories to `assess` together.
+
+The efficiency check requires at least 10% fewer stellar exposures
+than the full scan with no reduction in correct landings, no additional
+wrong landings and no false blank decisions. Check tighter errors and
+motion as well. These gates describe an experiment, without authority
+to move the focuser.
+
+## Development sky and source-width checks
+
+The following commands compare the original SEP reference with experimental
+n28 detection, smooth illumination and sampled widths. They run only
+development scenes. Use a different output path for each invocation.
+
+```sh
+python -m ml.eval.bge.smooth_study "$results/sky"
+python -m ml.eval.bge.smooth_study "$results/sky-noise" --refit-noise
+python -m ml.eval.bge.smooth_study "$results/sky-stress" --stress --refit-noise
+python -m ml.eval.bge.noise_challenge "$results/noise-design"
+python -m ml.eval.bge.noise_challenge "$results/noise-repeat" --replication
+python -m ml.eval.bge.emission_study "$results/emission-design"
+python -m ml.eval.bge.emission_study "$results/emission-repeat" --replicate
+python -m ml.eval.bge.emission_study "$results/emission-soft" --soft-reference
+```
+
+`smooth_sky.adjust` leaves the current map intact when local continuum
+correction has already handled a ridge. Otherwise it tests a robust
+low-order fit with distributed tile support, and can separate compact
+peaks from large components. At more than 65,536 usable 4×4 tiles, only
+the iteratively reweighted fit uses a fixed-seed sample of that size.
+Residuals, distributed support, surrounding wings and negative tails
+still use the full set. This bounds solve time but still allocates a
+full design matrix. `--refit-noise` tests the residual RMS only
+on well-supported curved backgrounds with large excess variance. It
+requires agreement with the local noise estimate and preserves invalid
+support. The profile and annular radius comparisons operate on accepted
+crops, including regrouped families. Detector-sampled and optical radii
+use different definitions of enclosed flux.
+
+The `noise` field in each nonempty record measures the actual RMS map
+on supported, scoreable detector pixels against simulated sky noise.
+It includes the fraction below 80% or above 125% of truth. Check these
+tails separately for frames that applied and declined the refit.
+
+`sky_support` checks the raw catalogue and accepted focus measurements
+after changing the RMS. If there are additions, it requires at least
+three previously supported compact reference stars in the same image.
+Each added peak must agree with their central concentration and ellipticity.
+A failed check retains the entire sky-only extraction, including its RMS.
+The reference stars must have a central peak. A hollow pupil cannot
+provide that reference.
+
+`noise_challenge` compares sky-only extraction, an unguarded residual
+RMS and the guarded result. Each set crosses six seeds, two noise laws,
+six backgrounds and six star profiles including blanks. Count unmatched
+focus measurements, false raw detections and fragments separately.
+An intentionally ambiguous control labels round Gaussian sky knots as
+background. Their size matches the nominal stellar profile. Single-image
+shape checks cannot establish their origin. These development results
+are unsuitable as a live detection threshold.
+
+`emission_study` holds the accepted stars and the global sky fixed. On
+compact fields it tries a local plane and a pixel-integrated star profile
+together. A clipped 8–11 pixel annulus supplies an initial estimate only.
+The fit removes the weighted plane subspace from both the residual and
+the Jacobian at each evaluation, so stellar wings can account for the
+light initially assigned to the plane. Only the stellar model enters the
+reported width. Each change needs three other consistent compact fits,
+positive residual illumination, sufficient fitted signal, small residuals
+and agreement with the measured center. Unsupported crops keep their
+original width. This cannot recover stars lost during deblending.
+
+The design command includes the nonempty original development scenes,
+two extra Gaussian sets and a six-profile comparison. The repeat uses
+twenty new fields with the same six alternatives. Within each field,
+the alternatives share source positions, noise and diffuse emission.
+Inspect absolute relative errors and outliers above 50% separately
+from the A8 median bias. A method that makes no changes on larger
+pupils or mixed profiles provides no evidence of recovery there.
+
+The separate `--soft-reference` contrast holds all earlier compact
+corrections fixed. On another twenty layouts it compares the compact
+correction with an additional fallback. Only if all supported single
+profile radii are above 3.2 and at most 4.25 pixels can the fallback
+use a larger reference. It still needs at least three other references.
+This experiment substitutes a broader Moffat profile for the sharp
+Gaussian. Its before/after counts isolate the incremental benefit.
+
+A8 checks completeness, false detections and width bias on the applicable
+pre-existing scenes. Empty geometry is skipped. A9 compares absolute
+under-source sky bias with the reference separately at every footprint
+size. A missing reference is unevaluable. A lost candidate on a supported
+reference fails, even when another comparison is missing. The stress command
+changes the illumination while preserving source and noise realizations.
+An improved sky metric alone does not imply successful source detection.
+These experiments do not run the reserved A7 scenes or replace the
+signed evaluation protocol.
+
+### Broad defocused pupils
+
+```sh
+python -m ml.eval.bge.pupil_study "$results/pupil-design"
+python -m ml.eval.bge.pupil_study "$results/pupil-repeat" --replicate
+```
+
+The standalone shape search uses six annular filters, recenters on radial
+gradients and integrates the azimuthal median in half-pixel bins. The
+measurement rejects masks on the fitted circle and in the interpolation
+support. Each surviving radius must have two other compatible candidates.
+It is intended for large hollow pupils only. The existing catalogue has a
+focus-star cap. Hypotheses here are uncapped after fitting, so compare
+matched stars, widths, field support and unmatched candidates separately.
+These results do not change the catalogue or drive the focuser.
+
+Each run checks 540 development scenes and 100 station contrasts over 20
+additional layouts. A direction requires at least three matched centers,
+at least three quarters of all pairs agreeing within 0.75 pixels of the
+median shift in half-flux radius, and a shift of at least one pixel.
+An artificial field of bright rings can pass the single-frame screen.
+Changing the apparent size of those rings can also pass the two-station
+test. A coherent change alone cannot establish stellar identity or a
+calibrated motor direction.
+
+### Association and duplicate fragments
+
+```sh
+python -m ml.eval.bge.pupil_association "$results/recenter-design"
+python -m ml.eval.bge.pupil_association "$results/recenter-repeat" --replicate
+python -m ml.eval.bge.pupil_pairs "$results/pairs-design"
+python -m ml.eval.bge.pupil_pairs "$results/pairs-repeat" --replicate
+```
+
+Compare accepted SEP coordinates with the aperture centroid after a
+three-sigma subtraction, the annular blend gate's center, and the aperture
+center for annulus exemptions only. The `centers` arm also uses independent
+geometric fits when three compatible pupils are available. Each control
+retains every original width in order. Match to truth once per arm after
+all decisions, recording identities gained and lost separately.
+
+Only `refit` changes measurements. It replaces compatible fragments of one
+rim with one radial HFR. It leaves conflicted rims and nearby accepted
+compact sources alone. Check the blended-pupil and compact companion
+controls separately. New matches alone cannot demonstrate a better
+focus solution or recover a star that was never measured.
+
+The pairs experiment therefore runs the annular search independently.
+Six pairs rotate about fixed midpoints in each field. Their separations
+range from 0.65 to 3 outer radii, with equal flux or a 35% companion.
+Each member must match a distinct truth for the pair to count. Compare
+the first exposure with an independent noise draw, then with one at four
+pixels more defocus. Positions and fluxes stay fixed. The repeat checks
+motion without changing the underlying size. The growing case tests
+whether changing overlap causes mistaken associations. These synthetic
+fields change radius while keeping the stellar PSF model fixed.
+
+### Decompose overlapping ring profiles
+
+```sh
+python -m ml.eval.bge.pupil_blends "$results/doublets"
+python -m ml.eval.bge.pupil_blends "$results/doublets-repeat" --replicate
+python -m ml.eval.bge.pupil_blends "$results/controls" --controls
+python -m ml.eval.bge.pupil_blends "$results/controls-repeat" --controls --replicate
+python -m ml.eval.bge.pupil_companions "$results/companions"
+python -m ml.eval.bge.pupil_companions "$results/companions-repeat" --replicate
+```
+
+A close companion can illuminate the dark center used by the annular
+filter. `pupil_edges` votes inward along local gradients, refines circles
+on coherent rays and solves for both radial light profiles and one sky
+plane simultaneously. Each profile has one unknown intensity per pixel
+of radius. Three weighted least-squares passes limit the influence of
+asymmetric features. The solver declines masked support and groups of
+more than two. Isolated large and faint pupils can lose support here.
+
+Inspect `precise` in addition to `both_accurate`. Both require a distinct
+match for each member with half-flux radius within 10% of truth.
+`precise` additionally requires both centers within 1.5 pixels. The usual
+radius for matching a large pupil can include the other center's vicinity.
+The fixed and varied versions share layouts. Changes in seeing, sky tilt,
+noise, vane geometry, brightness and obstruction are drawn once per
+varied trio. Pair members in a frame share the same pupil model.
+
+`pupil_companions` keeps the radial results and only adds unambiguous
+members of isolated doublets. Its new draws include variable optical
+parameters and the same single-frame controls. In `scenes.jsonl`,
+`correct` checks the sign of the change. `verified` also requires every
+agreeing vote to link the same precisely measured truth across stations.
+In `controls.jsonl` check original count, unmatched additions and lost
+identities separately. Neither algorithm can prove that a ring is stellar
+or resolve every compact source on top of a broad pupil.
+
+### Inspect compact peaks superposed on a ring
+
+```sh
+python -m ml.eval.bge.pupil_peaks "$results/peaks"
+python -m ml.eval.bge.pupil_peaks "$results/peaks-repeat" --replicate
+python -m ml.eval.bge.pupil_reference "$results/peers"
+python -m ml.eval.bge.pupil_reference "$results/peers-repeat" --replicate
+python -m ml.eval.bge.pupil_reference "$results/confirm" --confirm
+python -m ml.eval.bge.pupil_reference "$results/confirm-repeat" --confirm --replicate
+```
+
+These mixed scales are a deliberate stress test. A compact object and a
+large defocused ring in the same image may have different origins.
+A residual cannot be assumed to be a second star at the same focus.
+
+The first study fits a sky plane outside each accepted pupil, subtracts
+a radial median and fits one compact candidate with the pixel-integrated
+profile model. The noise estimate includes angular variation outside
+the candidate. `existing` counts accepted compact measurements from the
+development extraction. The result compares sampled HFR with the
+pixel-area truth of the compact component. A match requires a center
+within 1.5 pixels.
+
+When a bright core hides the pupil's hollow center, the second study
+searches unclaimed outer edges. It subtracts a template built from at
+least three other compatible pupil images, aligned by center and radius
+and scaled by annular brightness. Here `existing` is the first radial
+diagnostic. The `--confirm` study uses fresh draws and compares this
+combined result with a stricter policy that requires the independent
+template inside 0.23 outer radii. A sky gradient can otherwise survive
+under the assumed central hole.
+
+Read `protocol.json` for the independent seed batches, then compare
+`summary.json` and per-image `peaks.jsonl`. Positions and image noise
+are shared within each seed across separation and brightness changes.
+The knots control keeps every pixel identical while treating the compact
+flux as sky. It demonstrates that the image alone cannot establish
+stellar identity. No diagnostic here changes a focus measurement.
+
 ## Known limitations
 
 Simulations use Gaussian/Poisson noise, ideal flat fields, analytic PSFs and
