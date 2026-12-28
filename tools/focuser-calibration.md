@@ -62,6 +62,18 @@ For unbinned raw Bayer FITS from Achernar, choose one fixed detector phase from 
 
 Use fixed camera settings throughout. Copy the exact FITS `INSTRUME`, `EXPTIME`, `GAIN` and `ISOSPEED` into `optics.camera_instrument`, `exposure_s`, `camera_gain` and `iso_speed`. If a sensitivity key is absent, use JSON null for that field. At least one must be present. Camera gain is the reported control value. The separate `gain_e_per_adu` is the measured conversion factor. Use unbinned input with UTC `DATE-OBS` at exposure start. The reducer records these header cards for each file. A missing timestamp, gain/ISO, exposure, or instrument blocks a measured packet. Confirm the actual camera serial and mode against the saved external log since an instrument string alone may identify only the model.
 
+If the camera records a `FOCPOS` card, the verifier checks it against the controller position in `reported`. Achernar writes this card when the focuser position was reliable and stable during capture. A missing card leaves this check unavailable. Keep the independent displacement and time log either way. A `FILTER` card must stay consistent across the block and across load cases. Confirm the filter independently even when the header includes a name.
+
+To save manual file matching, finish the manifest and `optical.csv` first. Put only the corresponding captures under `captures/` inside the session, with no subfolders or masks there. For a Bayer sensor set `cfa_sample` in the generated recipe first. Keep its blank frame list. Run the optional offline indexer.
+
+```sh
+session=~/focuser-calibration-2026-12-28
+python3 tools/focuser_calibration.py index-fits "$session" --frames captures \
+  --output "$session/optical-images.draft.json"
+```
+
+The output is a draft with one file and SHA-256 digest per log row. Matching requires a unique UTC start time within 50 ms. Ambiguous times, duplicate pixels, conflicts with camera settings and extra FITS files block the index. Review every match, preserve the digests, and transfer the reviewed entries into `optical-images.json`. Complete the star coordinates, offsets, bad-pixel masks, gain and aperture settings yourself. A zero shift still needs an explicit entry. The indexer leaves the original recipe untouched. The full verifier repeats the capture checks and verifies any recorded file digests.
+
 Fill the generated `optical-images.json` and give every `optical.csv` frame exactly one image entry. The catalog coordinates are zero-based `(x, y)` pixel centers with `y` increasing with FITS array row. Provide each frame’s measured `dx` and `dy` translation in the same coordinate system. The reducer recenters near those predictions and rejects mismatches. List paths relative to the recipe and provide a same-shape bad-pixel mask if available, with 1 for bad and 0 for valid. Match `source` and the fixed star IDs to the calibration manifest. The reducer rejects repeated IDs or repeated decoded pixels, even when copied files have different names or FITS headers.
 
 Choose one aperture radius large enough to capture the worst defocused wings and a separated, clean sky annulus. Use the same sizes for all exposures. The reducer screens each fixed star for detector saturation, nonfinite and flagged pixels, incomplete apertures, contaminated sky, likely secondary peaks, and a flux SNR of at least 50. It checks that the outer aperture ring is consistent with a flux plateau. Inspect cutouts for blends the automatic check can miss, high background gradients, clouds, wind blur, diffraction spikes crossing a neighbor, and tracking or seeing changes. A contaminated observation blocks the packet rather than dropping a mismatched star. Reacquire a poor block and preserve the original records and reasons.

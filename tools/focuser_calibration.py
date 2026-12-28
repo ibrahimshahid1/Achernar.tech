@@ -595,6 +595,7 @@ def check_captures(packet, groups_by_case, frames):
     started = timestamp(identity["started_at"], "started_at")
     finished = timestamp(identity["finished_at"], "finished_at")
     intervals = []
+    filters = set()
     for case in packet["load_cases"]:
         name = case["id"]
         origin = timestamp(case["optical_started_at"], f"{name}.optical_started_at")
@@ -606,6 +607,15 @@ def check_captures(packet, groups_by_case, frames):
             if not meta and packet["source"] == "demonstration":
                 continue
             require(meta.get("INSTRUME") == optics["camera_instrument"], f"{frame}: FITS camera changed")
+            if "FOCPOS" in meta:
+                # Achernar records this only when the position was reliable
+                # and stationary across the exposure. Compare to the readback.
+                position = integer(meta["FOCPOS"], f"{frame}: FITS FOCPOS")
+                require(position == row["reported"], f"{frame}: FITS FOCPOS conflicts with logged position")
+            if "FILTER" in meta:
+                require(isinstance(meta["FILTER"], str) and meta["FILTER"].strip(), f"{frame}: invalid FITS FILTER")
+            filters.add(meta.get("FILTER"))
+            require(len(filters) == 1, f"{frame}: FITS FILTER changed or missing from part of the session")
             require(abs(positive(meta.get("EXPTIME"), "EXPTIME") - optics["exposure_s"]) <= 1e-6,
                     f"{frame}: FITS exposure changed")
             for header, key in (("GAIN", "camera_gain"), ("ISOSPEED", "iso_speed")):
@@ -624,6 +634,65 @@ def check_captures(packet, groups_by_case, frames):
         intervals.append((origin, end))
     intervals.sort()
     require(all(a[1] <= b[0] for a, b in zip(intervals, intervals[1:])), "load case optical blocks overlap")
+
+
+def index_fits(directory, frames_directory):
+    """Draft a time-matched recipe without guessing the stars or their motion."""
+    if __package__:
+        from . import focuser_stars as stars
+    else:
+        import focuser_stars as stars
+
+    packet = load_json((directory / "manifest.json").read_bytes())
+    cases, *_ = setup(packet, False)
+    by_case = table((directory / "optical.csv").read_bytes(), "optical", cases)
+    recipe = load_json((directory / "optical-images.json").read_bytes())
+    require(recipe["schema"] == stars.SCHEMA and recipe["source"] in (None, packet["source"]),
+            "expected a matching recipe or blank template")
+    require(recipe["frames"] == stars.RECIPE["frames"],
+            "indexing expects a blank frames list from init, preserve existing image assignments")
+    recipe["source"] = packet["source"]
+    if recipe["stars"] == stars.RECIPE["stars"]:
+        recipe["stars"] = [dict(id=ident, x=None, y=None) for ident in packet["optics"]["reference_star_ids"]]
+    expected = {}
+    for case in packet["load_cases"]:
+        start = timestamp(case["optical_started_at"], "optical_started_at")
+        for row in by_case[case["id"]]:
+            frame = row["frame"]
+            require(frame not in expected, "optical.csv: a frame ID was reused")
+            expected[frame] = start + timedelta(seconds=row["elapsed_s"])
+    require(expected, "optical.csv: supply the recorded exposures")
+    root = directory.resolve()
+    path = (root / frames_directory).resolve()
+    require(path.is_relative_to(root) and path.is_dir(), "select a FITS directory inside the session")
+    paths = sorted(p for p in path.iterdir() if p.suffix.lower() in (".fits", ".fit", ".fts"))
+    require(len(paths) == len(expected), "expected one FITS file per logged exposure in the selected directory")
+    found, pixels = {}, set()
+    shape = None
+    for candidate in paths:
+        filename = str(candidate.relative_to(root))
+        camera = {}
+        data, digest = stars.read_image(stars.asset(root, filename), False,
+                                        sample=recipe.get("cfa_sample"), capture=camera)
+        if shape is None:
+            shape = data.shape
+        require(shape == data.shape, f"{filename}: dimensions changed")
+        fingerprint = stars.pixel_digest(data)
+        require(fingerprint not in pixels, f"{filename}: duplicate exposure pixels")
+        pixels.add(fingerprint)
+        observed = timestamp(camera["DATE-OBS"], f"{filename}.DATE-OBS", fits=True)
+        matches = [key for key, stamp in expected.items() if abs(observed-stamp) <= timedelta(milliseconds=50)]
+        require(len(matches) == 1, f"{filename}: no unique exposure within 50 ms of DATE-OBS")
+        ident = matches[0]
+        require(ident not in found, f"{ident}: more than one FITS exposure matches the same log row")
+        found[ident] = dict(capture=camera, file=filename, file_sha256=digest)
+    check_captures(packet, by_case, found)
+    recipe["frames"] = [
+        dict(frame=ident, file=found[ident]["file"], file_sha256=found[ident]["file_sha256"],
+             dx=None, dy=None, bad_mask=None)
+        for ident in expected
+    ]
+    return recipe
 
 
 def verify(directory, mechanical_only=False):
@@ -734,6 +803,10 @@ def main():
     sub = parser.add_subparsers(dest="operation", required=True)
     scaffold = sub.add_parser("init", help="create a blank evidence bundle in a new directory")
     scaffold.add_argument("directory", type=Path)
+    index = sub.add_parser("index-fits", help="draft an unapproved image recipe by matching recorded UTC times")
+    index.add_argument("directory", type=Path)
+    index.add_argument("--frames", type=Path, required=True, help="FITS directory relative to the session")
+    index.add_argument("--output", type=Path, required=True, help="new recipe draft filename")
     check = sub.add_parser("verify", help="emit an offline JSON review receipt")
     check.add_argument("directory", type=Path)
     check.add_argument("--mechanical-only", action="store_true", help="review scale, reversal and stability evidence")
@@ -743,7 +816,9 @@ def main():
         if args.operation == "init":
             init(args.directory)
         else:
-            receipt = json.dumps(verify(args.directory, args.mechanical_only), indent=2, allow_nan=False) + "\n"
+            result = (index_fits(args.directory, args.frames) if args.operation == "index-fits"
+                      else verify(args.directory, args.mechanical_only))
+            receipt = json.dumps(result, indent=2, allow_nan=False) + "\n"
             if args.output is None:
                 sys.stdout.write(receipt)
             else:

@@ -346,6 +346,24 @@ class TestCalibration(unittest.TestCase):
                 frame["capture"] = {**meta, key: value}
                 self.check()
 
+    def test_fits_filter_and_position_follow_actual_capture(self):
+        for sample in self.stars.values():
+            sample["capture"]["FILTER"] = "Clear"
+        for row in self.rows["optical"]:
+            self.stars[row[3]]["capture"]["FOCPOS"] = row[8]
+        self.assertEqual(self.check()["status"], "demonstration_only")
+        sample = self.stars["high-1-2"]["capture"]
+        sample["FOCPOS"] += 1
+        with self.assertRaisesRegex(Invalid, "FOCPOS conflicts"):
+            self.check()
+        sample.pop("FOCPOS")
+        sample["FILTER"] = "H-alpha"
+        with self.assertRaisesRegex(Invalid, "FILTER changed"):
+            self.check()
+        sample.pop("FILTER")
+        with self.assertRaisesRegex(Invalid, "FILTER changed"):
+            self.check()
+
     def test_budget_includes_readback_uncertainty(self):
         motion = self.packet["motion"]
         motion.update(arrival_tolerance_steps=1, preload_steps=23)

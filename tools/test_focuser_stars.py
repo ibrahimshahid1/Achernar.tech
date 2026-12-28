@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from focuser_calibration import init, verify
+from focuser_calibration import index_fits, init, verify
 from focuser_stars import RECIPE, disk_weights, hfr, read_image, reduce, select_plane, star
 from test_focuser_calibration import demo_capture, fixture, write_bundle
 
@@ -72,6 +72,77 @@ def image_demo(directory, fits=False, mosaic=False):
     write_bundle(directory, packet, rows)
     recipe_for(directory, widths, fits=fits, headers={row[3]: demo_capture(row) for row in rows["optical"]},
                mosaic=mosaic)
+
+
+class TestIndex(unittest.TestCase):
+    def setUp(self):
+        try:
+            from astropy.io import fits
+        except ImportError:
+            self.skipTest("Astropy is required for FITS")
+        self.fits = fits
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "demo"
+        image_demo(self.folder, fits=True, mosaic=True)
+        self.path = self.folder / "optical-images.json"
+        self.recipe = json.loads(self.path.read_text())
+        self.directory = self.folder / "captures"
+        self.directory.mkdir()
+        for i, item in enumerate(self.recipe["frames"]):
+            (self.folder / item["file"]).rename(self.directory / f"{60-i:03d}.fits")
+        self.path.write_text(json.dumps(dict(self.recipe, frames=RECIPE["frames"])))
+
+    def test_reversed_filenames_match_by_utc_and_leave_translation_for_review(self):
+        original = self.path.read_bytes()
+        draft = index_fits(self.folder, "captures")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(len(draft["frames"]), 60)
+        for row, reference in zip(draft["frames"], self.recipe["frames"], strict=True):
+            self.assertEqual(row["frame"], reference["frame"])
+            self.assertIsNone(row["dx"])
+            self.assertIsNone(row["dy"])
+            row.update(dx=0, dy=0)
+        self.assertEqual(draft["frames"][0]["file"], "captures/060.fits")
+        self.path.write_text(json.dumps(draft))
+        receipt = verify(self.folder)
+        self.assertEqual(receipt["status"], "demonstration_only")
+        with self.fits.open(self.directory / "060.fits", mode="update") as hdus:
+            hdus[0].header["OBJECT"] = "Changed after indexing"
+        with self.assertRaisesRegex(ValueError, "indexed FITS bytes changed"):
+            verify(self.folder)
+        with self.assertRaisesRegex(ValueError, "preserve existing"):
+            index_fits(self.folder, "captures")
+
+    def test_wrong_position_or_duplicate_timestamp_blocks_pairing(self):
+        target = self.directory / "060.fits"
+        with self.fits.open(target, mode="update") as hdus:
+            hdus[0].header["FOCPOS"] = 991
+        with self.assertRaisesRegex(ValueError, "FOCPOS conflicts"):
+            index_fits(self.folder, "captures")
+        with self.fits.open(target, mode="update") as hdus:
+            hdus[0].header["FOCPOS"] = 1000
+            hdus[0].header["DATE-OBS"] = self.fits.getval(self.directory / "059.fits", "DATE-OBS")
+        with self.assertRaisesRegex(ValueError, "same log row"):
+            index_fits(self.folder, "captures")
+        with self.fits.open(target, mode="update") as hdus:
+            hdus[0].header["DATE-OBS"] = "2026-12-28T23:30:01.051"
+        with self.assertRaisesRegex(ValueError, "within 50 ms"):
+            index_fits(self.folder, "captures")
+
+    def test_index_rejects_partial_foreign_or_duplicate_capture_sets(self):
+        with self.assertRaisesRegex(ValueError, "inside the session"):
+            index_fits(self.folder, "..")
+        with self.assertRaisesRegex(ValueError, "one FITS"):
+            index_fits(self.folder, ".")
+        (self.directory / "060.fits").write_bytes((self.directory / "059.fits").read_bytes())
+        with self.assertRaisesRegex(ValueError, "duplicate exposure pixels"):
+            index_fits(self.folder, "captures")
+
+    def test_no_implicit_bayer_phase(self):
+        self.path.write_text(json.dumps(RECIPE))
+        with self.assertRaisesRegex(ValueError, "explicit cfa_sample"):
+            index_fits(self.folder, "captures")
 
 
 class TestStars(unittest.TestCase):

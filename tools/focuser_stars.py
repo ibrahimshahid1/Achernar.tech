@@ -16,7 +16,7 @@ import numpy as np
 
 SCHEMA = "achernar-focuser-stars-v2"
 LIMIT_KEYS = ("SATURATE", "LINMAX0", "LINMAX1", "LINMAX2", "LINMAX3")
-CAPTURE_KEYS = ("INSTRUME", "EXPTIME", "ISOSPEED", "GAIN", "DATE-OBS", "XBINNING", "YBINNING",
+CAPTURE_KEYS = ("INSTRUME", "EXPTIME", "ISOSPEED", "GAIN", "DATE-OBS", "XBINNING", "YBINNING", "FOCPOS", "FILTER",
                 "TIMESYS", "BAYERPAT", "XBAYROFF", "YBAYROFF", *LIMIT_KEYS)
 RECIPE = {
     "schema": SCHEMA, "source": None, "linear_mono_adu": False, "cfa_sample": None,
@@ -267,6 +267,8 @@ def reduce(path):
         capture = {}
         image, file_sha = read_image(asset(path.parent, frame["file"]), recipe["source"] == "demonstration",
                                      sample=sample, capture=capture)
+        if "file_sha256" in frame:
+            require(frame["file_sha256"] == file_sha, f"{ident}: indexed FITS bytes changed")
         # Decoder limits are conservative upper bounds. The frame's raw code
         # range may be much smaller than its FITS container's integer range.
         limit = min([saturation] + [finite(capture[k], k) for k in LIMIT_KEYS if k in capture])
