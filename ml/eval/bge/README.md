@@ -811,6 +811,67 @@ wrong landings and no false blank decisions. Check tighter errors and
 motion as well. These gates describe an experiment, without authority
 to move the focuser.
 
+### Backlash, travel and independently rendered image quality
+
+The [terminal replay](backlash.md) keeps the scan fixed and varies the
+last motion. The loading experiment changes the gap throughout the scan.
+It compares loading the first station and the final approach against loading
+only at delivery, including a matched-delay control. The reserve experiment
+uses a two-sided fit from already available exposures when the next station
+would leave too little travel to approach the estimated target. The ordinary
+early-stop check still takes precedence. Refusals count against the optical
+success fraction. Blank starts are separate.
+
+Use the matching offline BGE environment. On node01 the following commands
+read frozen development records and write to new output directories. The
+strict assessment uses independent seeds, a modeled 60-step gap throughout,
+65-step approaches, a 2,100-step total budget and at most 51 images per
+start. A pass requires an effective area at most 5% above the separately
+rendered ideal star at the same time, seeing and subpixel positions.
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+bge=/scratch/achernar_ml_runs/achernar-bge-runs
+run=$(python3 -m ml.run_storage bge "ibr80-focus-$(date -u +%Y%m%dT%H%M%SZ)") || exit 1
+archive="$bge/ibr80-trajectory"
+loaded="$bge/ibr80-scan-preload-dec28"
+bank="$bge/ibr80-reserve-validation-dec28"
+python -m ml.eval.bge.backlash_study "$archive" "$run/terminal"
+python -m ml.eval.bge.reserve_focus "$archive" "$loaded" "$run/reserve"
+python -m ml.eval.bge.reserve_focus_validation assess "$bank/regenerated-inputs" \
+  "$bank/verified-detector/widths.json" "$run/strict"
+python -m ml.eval.bge.reserve_tolerance "$bank/strict-results" "$run/tolerance"
+```
+
+Use `regenerated-inputs`, `verified-detector` and `strict-results` together.
+The strict replay requires the same source for generation and scoring.
+Its sensitivity study binds the exact decision rows and rerenders each
+landed star at offsets of 0 and ±1, ±2, ±5 and ±10 steps with the same
+delivery time. A pass through a magnitude requires one visit to meet the
+area threshold at every sampled signed offset up to that magnitude.
+No sign is selected using the true focus. These counts do not bound
+unsampled positions or establish a tolerance for a physical drive.
+
+For new acquisition data, use `landing_check prepare ARCHIVE INPUTS` and
+`scan_preload prepare ARCHIVE INPUTS` in separate folders. For fresh seed
+reproduction use `reserve_focus_validation prepare INPUTS`. Run each with
+`python -m ml.eval.bge.<module>`. Measure each set with
+`landing_check measure INPUTS BINARY DETECTOR` on a host compatible with
+the original Rust test binary. Its digest must match `prepare.json`. The
+archived Mac binary cannot run natively on Linux. The large bank used
+streamed batches, with matching input hashes and control receipts before
+reusing measurements. For the original scan score
+`landing_check assess ARCHIVE INPUTS DETECTOR/widths.json RESULTS`, then
+`scan_preload assess ARCHIVE INPUTS DETECTOR/widths.json PREVIOUS RESULTS`
+using the corresponding inputs and widths for each experiment.
+`PREVIOUS` is the prior landing-check result directory. The reserve replay
+expects its loaded input tree to have `inputs/`, `detector/widths.json`
+and `results/`.
+
+For the installed rig, see the [focuser procedure](../../../tools/focuser-calibration.md).
+The physical reference is an observed bracketed scan under load. Synthetic
+motor steps have no direct conversion to a particular manufacturer's drive.
+
 ## Development sky and source-width checks
 
 The following commands compare the original SEP reference with experimental
@@ -1048,6 +1109,36 @@ are shared within each seed across separation and brightness changes.
 The knots control keeps every pixel identical while treating the compact
 flux as sky. It demonstrates that the image alone cannot establish
 stellar identity. No diagnostic here changes a focus measurement.
+
+### Residual glow, detector motion and faint companions
+
+Use a fresh run directory for each experiment. The
+[split-dark comparison](glow.md), [residual check](glow_followup.md) and
+[paired pointing experiment](glow_motion.md) distinguish background error,
+missed sources and recovered targets. The next comparison retains good
+first-frame detections while considering a second pointing near a mask.
+
+```sh
+python -m ml.eval.bge.glow_recovery "$run/recovery" --stage validation
+```
+
+The [masked rim follow-up](glow_seed_protocol.md) needs the matching
+stage's recovery rows to replay decisions. Report fixed, shifted and
+co-moving controls separately. An unidentifiable co-moving shape can pass
+the same tests as a star. The [guide catalog veto](glow_witness.md)
+replays these decisions against independent simulated positions. It can
+reject inconsistent motion but cannot identify an exact co-moving alias.
+
+For faint companions compare the [two-exposure baseline](companions.md),
+[empirical templates](empirical_pupils.md), [sparse peers](sparse_pupils.md)
+and [known pointing shift](companion_dither.md). The
+[fixed-center width study](companion_width.md) and
+[recentered fractional aperture experiment](companion_precision.md)
+measure the primary separately from the proposed neighbor. Check both
+individual widths and the change across the pair. The
+[small-change experiment](companion_direction.md) keeps the estimator
+fixed and separates the effects of the decision threshold and support
+rule. A gain in photometry alone does not establish a better focus direction.
 
 ## Known limitations
 
