@@ -911,6 +911,42 @@ single-frame fallbacks. A shorter range there can reflect abstention.
   of camera exposures. Do not substitute a vote, confidence score or
   unlabeled area for human truth.
 
+### Audit suggestion quality and decide where another review helps
+
+Use the frozen two-pass records and checksums from the 50-image campaign.
+The spatial test requires the original data directory, both independently recorded audit
+digests embedded in the test and the frozen proposals. Keep the outputs
+away from the readers. Use a new directory for `run`.
+
+```bash
+frozen="$root/ibr104-review2"
+python -m ml.eval.coc_review_spatial --audit "$audit" --work "$frozen/work" \
+  --history "$history" --out "$run/spatial.json"
+python -m ml.eval.coc_review_value --verification "$frozen/score/verification.json" \
+  --verification-sha256 0cfe0fdfcb5f9f2f387319c6ce69f2ba4f87b6b4f843ffa857557ec226e3f275 \
+  --priority "$audit/priority.csv" --joint "$frozen/joint.json" \
+  --warnings "$frozen/veto.json" --out "$run/value.json"
+```
+
+The spatial audit hides a half or quadrant of each frame. The editor's
+copy rule can consult only known labels outside that region and a 16-pixel
+buffer. Each partition scores each known camera pixel once. Compare
+coverage, class recall including abstentions, errors by observing episode
+and conditional accuracy. These are overlapping development checks on an
+already inspected population. They cannot certify unknown pixels or
+justify automatic copying.
+
+The value calculation separates the first 50, the remaining 198 and
+development images outside the original list. It ranks complete images
+by the largest possible reduction in the width of temporal minus
+current-frame MAE, with original reporting decisions and episode weights
+fixed. It separately counts reports whose error or obstruction status is
+still uncertain. Even identical forecasts can be wrong. An image with no
+effect on the difference can therefore matter for evaluating whether a
+forecast should have been released. Protected pixels can prevent the
+maximum possible reduction. A score near zero within 1e-9 percentage
+points is treated as rounding residue.
+
 ## Transfer across the public camera eras (E9)
 
 Use the original E8 history directory, its read-only pairing database,
