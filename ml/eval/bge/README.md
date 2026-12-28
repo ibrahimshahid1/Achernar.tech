@@ -463,13 +463,14 @@ constant maps. e = B_hat - B_true.
 
 ## Offline aperture comparison
 
-Run the isolated synthetic experiment from the repository root with the BGE
-Python environment. Choose a fresh external output directory for each run.
+Run the isolated synthetic experiment from the repository root on node01
+with the BGE Python environment.
 
 ```sh
+run=$(python3 -m ml.run_storage bge "ibr80-aperture-$(date -u +%Y%m%dT%H%M%SZ)") || exit 1
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
   python -m ml.eval.bge.aperture_shapes \
-  --out ../achernar-bge-runs/ibr80-aperture-shapes/example --seed 802812 --draws 3
+  --out "$run/example" --seed 802812 --draws 3
 python -m pytest -q ml/tests/test_bge_aperture_shapes.py
 ```
 

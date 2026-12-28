@@ -3,6 +3,34 @@
 Training dataset locations and external-drive requirements are documented in
 [`docs/training-data-storage.md`](../docs/training-data-storage.md).
 
+## Experiment storage
+
+Use the SSD on **node01** for experiment artifacts. From the project root on
+that host, allocate a new container before launching a run.
+
+```sh
+df -h /scratch/achernar_ml_runs
+run=$(python3 -m ml.run_storage bge "ibr80-$(date -u +%Y%m%dT%H%M%SZ)" --minimum-gib 2) || exit 1
+printf '%s\n' "$run"
+```
+
+The result is under `/scratch/achernar_ml_runs/achernar-bge-runs`. Use `fqe`,
+`coc` or another family to create its sibling. For a writer that creates its
+own output directory use `"$run/results"`. The space check does not reserve
+blocks. A new job must not reuse an existing container. Use
+`ACHERNAR_ML_RUNS` only for an explicit mount of that root on another host.
+When a worker lacks that mount, stage a unique run and verify its transfer
+to node01. Preserve code hashes, split identities, seeds and commands with
+the results. Maintain backups of unique evidence separately from scratch.
+
+The BGE and FQE Mac copies are historical snapshots. Their old absolute
+paths and virtual environments may be invalid on Linux. Use a native
+environment and verify artifact hashes when relocating paths. Earlier
+node01 results live under `achernar-coc-runs/legacy-ibr78`. Keep training
+data on the data drive and production models in their existing locations.
+
+## Models
+
 Model development for Achernar's intelligence layer:
 
 - **AstroM3** — the tri-modal embedding (spec §7.6.9). This *is* AstroM3
