@@ -872,6 +872,12 @@ For the installed rig, see the [focuser procedure](../../../tools/focuser-calibr
 The physical reference is an observed bracketed scan under load. Synthetic
 motor steps have no direct conversion to a particular manufacturer's drive.
 
+The [arrival image check](landing_quality.md) and [two-sided fine focus
+study](fine_return.md) reuse the frozen terminal-reserve decisions and
+score the first science image. Compare the [one-direction return](monotone_return.md)
+on common eligible starts. The [seating repeatability study](return_repeatability.md)
+holds the measured decisions fixed while varying the final seating error.
+
 ## Development sky and source-width checks
 
 The following commands compare the original SEP reference with experimental
@@ -1129,6 +1135,11 @@ the same tests as a star. The [guide catalog veto](glow_witness.md)
 replays these decisions against independent simulated positions. It can
 reject inconsistent motion but cannot identify an exact co-moving alias.
 
+The [pupil coding experiment](glow_identity.md) tests which artifacts can
+follow a change to the optical pupil. The [sharp catalog comparison](glow_catalog.md)
+uses a separate image and tests the effect of registration error on false
+admissions and lost stellar measurements.
+
 For faint companions compare the [two-exposure baseline](companions.md),
 [empirical templates](empirical_pupils.md), [sparse peers](sparse_pupils.md)
 and [known pointing shift](companion_dither.md). The
@@ -1139,6 +1150,8 @@ individual widths and the change across the pair. The
 [small-change experiment](companion_direction.md) keeps the estimator
 fixed and separates the effects of the decision threshold and support
 rule. A gain in photometry alone does not establish a better focus direction.
+The [repeat exposure study](companion_repeat.md) compares one and three
+exposure pairs near the move threshold on the same synthetic layouts.
 
 ## Known limitations
 
