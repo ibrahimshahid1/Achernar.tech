@@ -911,6 +911,17 @@ single-frame fallbacks. A shorter range there can reflect abstention.
   of camera exposures. Do not substitute a vote, confidence score or
   unlabeled area for human truth.
 
+### Check obstruction and abstention on the fit episodes
+
+The [patch audit](../eval/coc_local_obstruction.md) distinguishes locating
+some obscured pixels from recognizing when a camera is unusable.
+The [interval ranking and glare checks](../eval/coc_obstruction_order.md)
+compare routes, training cutoffs and matched warning counts.
+The [cold-start replay](../eval/coc_cold_start.md) removes all history
+and checks single-frame reports and the cost of requiring every model
+to permit a number. The [reader audit](../eval/coc_peer_audit.md) measures
+where multiple readers made the same mistake on concealed labels.
+
 ### Audit suggestion quality and decide where another review helps
 
 Use the frozen two-pass records and checksums from the 50-image campaign.
