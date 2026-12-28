@@ -98,6 +98,7 @@ def build(runs, packet, priority, joint, warnings, out):
     out.mkdir(parents=True, exist_ok=False)
     for name in ("index.html", "score.js"):
         shutil.copyfile(ASSETS / name, out / name)
+    shutil.copyfile(ASSETS.parent / "coc_review_assets" / "draft.js", out / "draft.js")
     (out / "study.js").write_text("const STUDY=" + json.dumps(payload, separators=(",", ":"),
                                                             allow_nan=False) + ";\n")
     campaign.save(out / "verification.json", dict(

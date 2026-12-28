@@ -77,19 +77,20 @@ def context(history, items, ordered, where, *, prepare=False):
     return ages, receipt
 
 
-def annotations(work, items, packet):
+def annotations(work, items, packet, expected_audit_sha256):
     """Rebuild masks from the frozen files, without changing the freeze."""
     dest = work / "frozen"
     blob = (dest / "freeze.json").read_bytes()
     frozen = load_json(blob)
     audit_bytes = (work / "results.json").read_bytes()
+    require(digest(audit_bytes) == expected_audit_sha256, "Audit differs from independently recorded digest")
     audit = load_json(audit_bytes)
     hashes, drafts, panels = campaign.proposals(items, packet, work)
     require(frozen["readers"] == hashes and frozen["images"] == len(items)
             and frozen["revision"] == audit["revision"] == campaign.REVISION
             and frozen["source"] == digest(Path(campaign.__file__).read_bytes())
             and frozen["priority_sha256"] == campaign.ORDER
-            and audit["freeze"] == digest(blob) and audit["draft"] is True
+            and audit["freeze"] == digest(blob) and audit["draft"] is True and audit["dev_only"] is True
             and audit["training_approved"] is False and audit["runtime_eligible"] is False,
             "Campaign not frozen or mismatch with audit")
     for k, draft in drafts.items():
@@ -118,11 +119,16 @@ def screened(first, second, checks):
     return np.where(take, first, campaign.UNKNOWN).astype(np.uint8)
 
 
-def build(work, history, items, ordered, packet, out):
+def overlap_conflicts(checks):
+    return sum(sum(line[j] for j in range(3) if i != j)
+               for check in checks for i, line in enumerate(check))
+
+
+def build(work, history, items, ordered, packet, out, initial_audit_sha256, temporal_audit_sha256):
     paired = work / "temporal"
     ages, receipt = context(history, items, ordered, paired)
-    one, a, stamp_a = annotations(work, items, packet)
-    two, b, stamp_b = annotations(paired, items, packet)
+    one, a, stamp_a = annotations(work, items, packet, initial_audit_sha256)
+    two, b, stamp_b = annotations(paired, items, packet, temporal_audit_sha256)
     require(one["original"] == two["original"] and len(two["queue"]) == len(items)
             and [e["id"] for e in two["queue"]] == [r["public_id"] for r in ordered[:len(items)]],
             "Different studies or priority queues")
@@ -143,7 +149,7 @@ def build(work, history, items, ordered, packet, out):
         layers = {k: campaign.encode(b[key][k], allowed)
                   for k in ("consensus", "majority", "unanimous")}
         layers.update(initial=campaign.encode(a[key]["majority"], allowed), screened=draft)
-        conflict = sum(sum(line[j] for j in range(3) if i != j) for i, line in enumerate(checks[1]))
+        conflict = overlap_conflicts(checks)
         require(sum(n for _, n, _ in layers["majority"]) == row["eligible"], "Incomplete voting")
         info[key] = dict(**layers, notes=[note[number]["note"] for note in notes],
                          age=ages[number]["previous_seconds_ago"], rank=row["rank"],
@@ -196,6 +202,8 @@ def main():
     for option in ("packet", "work", "priority", "history"):
         cli.add_argument("--"+option, type=Path, required=True)
     cli.add_argument("--out", type=Path)
+    cli.add_argument("--initial-audit-sha256", help="Initial audit digest recorded when the audit was issued")
+    cli.add_argument("--temporal-audit-sha256", help="Paired audit digest recorded when the audit was issued")
     cli.add_argument("--count", type=int, default=50)
     args = cli.parse_args()
     items, ordered = campaign.queue(args.packet, args.priority, args.count)
@@ -205,10 +213,11 @@ def main():
         campaign.prepare(args.packet, items, where / "raw")
         context(args.history, items, ordered, where, prepare=True)
         shutil.copyfile(ASSETS / "protocol.txt", where / "protocol.txt")
-    elif args.out:
-        build(args.work, args.history, items, ordered, args.packet, args.out)
     else:
-        cli.error("Choose a fresh output directory with --out")
+        if not args.out or not args.initial_audit_sha256 or not args.temporal_audit_sha256:
+            cli.error("Build requires --out and the independently recorded digests for both audits")
+        build(args.work, args.history, items, ordered, args.packet, args.out,
+              args.initial_audit_sha256, args.temporal_audit_sha256)
 
 
 if __name__ == "__main__":

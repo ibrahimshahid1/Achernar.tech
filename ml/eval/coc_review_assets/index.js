@@ -35,7 +35,7 @@ for(const [id,r] of first.slice(0,2)){
  clip.append(make('b','↗'));a.append(thumb(id,r),clip);$('pair').append(a);
 }
 const mistakes=first.slice(0,2).reduce((s,x)=>s+x[1].conflicts,0);
-$('explanation').textContent='Three readers agreed confidently on '+fmt(mistakes)+' pixels here that conflict with published labels. '+
+$('explanation').textContent='Confident votes conflicted with published labels '+fmt(mistakes)+' times across the two review passes. '+
  (first[0][1].related.includes(first[1][0])?'Compare these same-day exposures for fixed patterns. ':'Inspect each exposure and its predecessor. ')+
  'Copying is disabled on flagged frames.';
 for(const [big,small] of [

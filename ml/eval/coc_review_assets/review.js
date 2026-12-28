@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id), entries=PACKET.items.filter(e=>DETAILS[
 const colors=[[83,203,243,187],[243,247,254,183],[245,141,144,202]], empty=[239,180,79,76];
 const canvas=$('overlay'),ctx=canvas.getContext('2d'),ring=$('ring').getContext('2d');
 const byId=new Map(entries.map((e,i)=>[e.id,i])), drafts=new Map();
+const draftEntries=new Map(entries.map(e=>[e.id,e]));
+const header={schema:PACKET.schema,revision:PACKET.revision,size:N,dev_only:true,training_approved:false,draft:true,items:[]};
 const currency=n=>n.toLocaleString('en-US'), note=(s,error=false)=>{$('msg').textContent=s;$('msg').classList.toggle('error',error)};
 const fresh=()=>new Uint8Array(length).fill(255);
 let ix=0, pen=-1, allowed, values, dirty=false, before, previous, pointer=null, active=false, changed=false;
@@ -25,13 +27,14 @@ function assign(id,labels){
 }
 function progress(){
   const item=entries[ix];
-  let marked=0;
-  for(const k of values)if(k!==255)marked++;
+  let marked=0, proposed=0;
+  for(const k of values){if(k<3)marked++; else if(k!==255)proposed++}
   $('coverage').textContent=(100*marked/item.open).toFixed(1)+'%';
   $('prog').value=marked/item.open;
-  $('todo').textContent=currency(item.open-marked)+' of '+currency(item.open)+' editable pixels open.'+(item.held?' '+item.held+' source conflicts locked.':'');
+  $('todo').textContent=currency(item.open-marked)+' of '+currency(item.open)+' pixels awaiting your marks.'+
+    (proposed?' '+currency(proposed)+' unreviewed proposals.':'')+(item.held?' '+item.held+' source conflicts locked.':'');
   $('memory').textContent=(dirty?'Unexported · ':'')+drafts.size+' draft'+(drafts.size===1?'':'s');
-  $('export').disabled=!drafts.size;
+  $('export').disabled=!drafts.size&&!dirty;
   $('undo').disabled=earlier||!historyBack.length;
   $('redo').disabled=earlier||!historyForward.length;
   $('position').textContent='Image '+(ix+1)+' of '+entries.length;
@@ -155,20 +158,21 @@ function restore(from,to){
  to.push(values);values=from.pop();assign(entries[ix].id,values);dirty=true;redraw();progress();
  note('Your draft has changed. Export a fresh copy to keep it.');
 }
-function encode(labels){
+function encode(labels,proposed=false){
  const runs=[];
  for(let i=0;i<length;){
   const c=labels[i];let j=i+1;
   while(j<length&&labels[j]===c)j++;
-  if(c!==255)runs.push([i,j-i,c]);
+  if(c!==255&&((c>=3)===proposed))runs.push([i,j-i,c%3]);
   i=j;
  }
  return runs;
 }
 function exportDraft(){
  finish();
- const items=Array.from(drafts,([id,labels])=>({id,key:entries[byId.get(id)].key,runs:encode(labels)}));
- const offered={schema:PACKET.schema,revision:PACKET.revision,size:N,dev_only:true,training_approved:false,draft:true,items};
+ const items=Array.from(drafts,([id,labels])=>({id,key:entries[byId.get(id)].key,
+  runs:encode(labels),proposals:encode(labels,true)}));
+ const offered={...header,schema:OPERATOR_SCHEMA,items};
  const url=URL.createObjectURL(new Blob([JSON.stringify(offered)],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download='achernar-public-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -178,34 +182,25 @@ async function importDraft(file){
  if(!file)return;
  try{
   if(file.size>128*1024**2)throw Error("Draft file is too large.");
-  const d=JSON.parse(await file.text());
+  const {images}=decodeDraft(JSON.parse(await file.text()),header,draftEntries);
   finish();
-  if(d.schema!==PACKET.schema||d.revision!==PACKET.revision||d.size!==N||d.draft!==true||d.dev_only!==true||d.training_approved!==false||!Array.isArray(d.items)||!d.items.length||d.items.length>entries.length)throw Error('The file does not match this public packet.');
   const imports=new Map();
-  for(const row of d.items){
-   const e=entries[byId.get(row.id)];
-   if(!e||e.key!==row.key||imports.has(row.id)||!Array.isArray(row.runs)||!row.runs.length||row.runs.length>e.open)throw Error('A draft image is invalid.');
-   const active=area(e), combined=drafts.has(e.id)?drafts.get(e.id).slice():fresh();
-   let last=0;
-   for(const run of row.runs){
-    if(!Array.isArray(run)||run.length!==3||!run.every(Number.isSafeInteger))throw Error('Invalid draft encoding.');
-    const [i,n,k]=run;
-    if(i<last||n<=0||i+n>length||k<0||k>2)throw Error('Invalid class or position.');
-    for(let j=i;j<i+n;j++){
-     if(!active[j])throw Error('Draft overlaps a protected pixel.');
-     if(combined[j]!==255&&combined[j]!==k)throw Error('The file conflicts with a current draft. Export before reopening in a fresh tab.');
-     combined[j]=k;
-    }
-    last=i+n;
+  for(const [id,labels] of images){
+   const combined=drafts.has(id)?drafts.get(id).slice():fresh();
+   for(let j=0;j<length;j++){
+    const k=labels[j];
+    if(k===255)continue;
+    if(combined[j]!==255&&combined[j]!==k)throw Error('The file conflicts with a current draft. Export before reopening in a fresh tab.');
+    combined[j]=k;
    }
-   imports.set(row.id,combined);
+   imports.set(id,combined);
   }
   const old=drafts.size;
   for(const [id,v]of imports)drafts.set(id,v);
   dirty=dirty||old>0;
   $('layer').value='work';
-  selectImage(byId.get(d.items[0].id));
-  note('Imported '+imports.size+' compatible image drafts. Export a merged copy after editing.');
+  selectImage(imports.size?byId.get(imports.keys().next().value):ix);
+  note('Restored '+imports.size+' image drafts as recorded in the file. Export a merged copy after editing.');
  }catch(err){note('Nothing imported. '+(err instanceof SyntaxError?'Choose a JSON draft.':err.message),true)}
 }
 for(let i=0;i<Math.ceil(entries.length/10);i++)$('batch').add(new Option('Batch '+String(i+1).padStart(2,'0'),String(i)));
@@ -234,7 +229,7 @@ window.addEventListener('keydown',event=>{
 });
 window.addEventListener('keyup',e=>{if(e.key===' '){peek=false;visibility()}});
 window.addEventListener('blur',()=>{peek=false;visibility();finish()});
-window.addEventListener('beforeunload',e=>{if((dirty&&drafts.size)||changed){e.preventDefault();e.returnValue=true}});
+window.addEventListener('beforeunload',e=>{if(dirty||changed){e.preventDefault();e.returnValue=true}});
 let earlier=false, layers={};
 const info=()=>DETAILS[entries[ix].id];
 function expand(list){
@@ -275,7 +270,7 @@ function setView(){
  $('time').setAttribute('aria-pressed',String(earlier));
  $('copySafe').disabled=earlier||!info().usable;
  $('explain').textContent=earlier?'Earlier frame, read-only. Return to the current exposure to edit.':({
-  work:'Your working copy. Only this layer is exported. Hold Space for the current original.',
+  work:'Solid colors are operator marks. Patterned proposals still need your marks. Hold Space for the original.',
   screened:'Both teams agreed confidently and passed the available overlap checks. Amber gaps still need review.',
   consensus:'Only confident three-way agreement is colored. Amber pixels remain unresolved.',
   majority:'Sensitivity only. Includes uncertain guesses and a third-reader tiebreak. Editing opens your draft.',
@@ -290,7 +285,12 @@ function tint(i,layer){
  switch(layer){
   case 'disagree':return layers.unanimous[i]===255?[255,85,144,195]:[65,118,137,34];
   case 'change':return layers.majority[i]!==layers.initial[i]?[255,178,60,195]:[65,118,137,34];
-  case 'work':return values[i]===255?empty:colors[values[i]];
+  case 'work':{
+   const value=values[i];
+   if(value===255)return empty;
+   if(value<3)return colors[value];
+   return ((i%N+Math.floor(i/N))%6<3)?colors[value-3]:empty;
+  }
   default:{const val=layers[layer][i];return val===255?empty:colors[val]}
  }
 }
@@ -304,11 +304,11 @@ $('copySafe').onclick=()=>{
  if(earlier||!active||!info().usable)return;
  const prior=values.slice();let n=0;
  for(let i=0;i<length;i++){
-  if(allowed[i]&&values[i]===255&&layers.screened[i]!==255){values[i]=layers.screened[i];n++}
+  if(allowed[i]&&values[i]===255&&layers.screened[i]!==255){values[i]=layers.screened[i]+3;n++}
  }
  if(n){historyBack.push(prior);if(historyBack.length>24)historyBack.shift();historyForward=[];assign(entries[ix].id,values);dirty=true}
  $('layer').value='work';$('show').checked=true;setView();visibility();
- note(n?currency(n)+' proposed pixels added to this image. Check them before exporting. Undo reverses the copy.':'No eligible gaps left for these proposals.');
+ note(n?currency(n)+' suggestions added. Paint over each region you can confirm. Undo reverses the copy.':'No eligible gaps left for these proposals.');
 };
 function editView(){
  earlier=false;$('layer').value='work';$('show').checked=true;setView();visibility();

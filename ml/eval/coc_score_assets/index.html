@@ -41,13 +41,13 @@ section p{font-size:14px}.over{text-transform:uppercase;letter-spacing:.12em;col
 <option value="consensus">Confident agreement</option>
 <option value="majority">All 50 proposals, including guesses</option>
 <option value="initial">All 50 single-frame proposals</option>
-</select><button id="import">Open my draft</button><input id="file" type="file" accept=".json,application/json" hidden></nav>
+</select><button id="import">Open draft or scenario</button><input id="file" type="file" accept=".json,application/json" hidden></nav>
 <div role="status" id="message"></div>
 <div class="legend"><span><i class="old"></i>Published range &nbsp; &nbsp;<i class="new"></i>With selected labels</span><b>Percentage points &nbsp; · &nbsp; Dashed line marks zero</b></div>
 <div id="out"></div>
 <details><summary>How to compare these results</summary>
-<p>All edits remain provisional. Choosing a scenario assumes each included proposal is correct. An incorrect proposal can narrow the range in the wrong direction. The page reads local files only and keeps your draft separate from the published evidence.</p>
+<p>Operator drafts count only pixels marked in the editor. Copied suggestions remain open until marked. A proposal scenario assumes each included label is correct. An incorrect label can narrow the range in the wrong direction.</p>
 <p>Every comparison keeps the same exposures and report decisions as before your edits. All seeds share a single possible truth for each image. Average images within each seed and observing episode, then seeds and episodes. Only images with confirmed visible sky can measure cloud error. Fully obstructed and unknown-sky cases still matter when auditing bad reports.</p>
 <p>Each row covers a different set of images. A narrow range can come from declining more images or falling back to the same current exposure. No row proves that an estimate is safe to release. The listed frame numbers identify where complete annotation could remove the most remaining uncertainty within the selected 50.</p>
 </details>
-</main><script src="study.js"></script><script src="score.js"></script></html>
+</main><script src="study.js"></script><script src="draft.js"></script><script src="score.js"></script></html>

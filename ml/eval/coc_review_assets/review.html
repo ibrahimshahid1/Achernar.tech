@@ -48,7 +48,7 @@ a{color:var(--sea);text-underline-offset:3px}.brand a{text-decoration:none}.comp
 </figure>
 <aside class="side">
 <div class="rail campaign"><div class="bar wide"><strong>Temporal review</strong><span id="dissent"></span></div>
-<small id="accepted"></small><small id="safety"></small><button id="copySafe" class="wide">Copy screened pixels into gaps</button>
+<small id="accepted"></small><small id="safety"></small><button id="copySafe" class="wide">Copy screened suggestions</button>
 <details id="reasons"><summary>Read the three assessments</summary><div id="narratives"></div></details></div>
 <div class="rail"><div class="bar wide"><strong id="position">Image</strong><output id="coverage">0%</output></div><progress id="prog" max="1" value="0"></progress>
 <div class="muted num" id="todo"></div><small><span class="line" style="--c:var(--amber)"></span>Amber marks editable gaps. Existing labels and the area outside the camera are locked.</small></div>
@@ -62,7 +62,7 @@ a{color:var(--sea);text-underline-offset:3px}.brand a{text-decoration:none}.comp
 <div class="bar wide"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><label><input type="checkbox" id="show" checked>Overlay</label></div>
 <small>Hold Space to see the original. Use the arrow keys to change images.</small></div>
 <div class="rail"><div role="status" id="msg" class="note wide">Drafts stay in this tab. Export before you close or reload the page.</div>
-<details><summary>Scope and controls</summary><p>The camera footprint follows the public release. Prior annotations are hidden. Draft is the editable layer. The other layers are provisional previews. Blocked applies where contamination prevents judging sky versus cloud. A stationary pattern is a clue, and may still let you see the sky.</p><p>Paint only new observations. A review can remain incomplete. Import adds compatible draft pixels. Undo and redo apply to the current image. Magnified images scroll in Inspect mode.</p><p>These public development images were selected for their value in reducing label uncertainty. This packet cannot measure performance on independent nights. It contains no private camera review or predicted classes.</p></details></div>
+<details><summary>Scope and controls</summary><p>The camera footprint follows the public release. Prior annotations are hidden. Draft is the editable layer. The other layers are provisional previews. Blocked applies where contamination prevents judging sky versus cloud. A stationary pattern is a clue, and may still let you see the sky.</p><p>Paint only new observations. A review can remain incomplete. Import resumes editor exports and preserves the recorded distinction between marks and suggestions. Only include files whose origin you know. Undo and redo apply to the current image. Magnified images scroll in Inspect mode.</p><p>These public development images were selected for their value in reducing label uncertainty. This packet cannot measure performance on independent nights. It contains no private camera review or predicted classes.</p></details></div>
 </aside>
 </div><footer>LenghuSky-8 · Public development images · Gaps only · Draft annotations only. No model training, approval or upload.</footer>
-</main><script src="data.js"></script><script src="packet.js"></script><script src="review.js"></script></html>
+</main><script src="data.js"></script><script src="packet.js"></script><script src="draft.js"></script><script src="review.js"></script></html>

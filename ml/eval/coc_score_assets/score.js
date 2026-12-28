@@ -11,28 +11,14 @@ const description={
 const requireValue=(value,message)=>{if(!value)throw Error(message)};
 
 function validate(data){
- const invalid='Choose a development draft exported from this 50-frame review.';
- requireValue(data&&typeof data==='object'&&Object.keys(data).length===Object.keys(header).length,invalid);
- for(const [k,v] of Object.entries(header))if(k!=='items')requireValue(data[k]===v,invalid);
- requireValue(Array.isArray(data.items)&&data.items.length>0&&data.items.length<=Object.keys(ids).length,invalid);
+ const {images,operator}=decodeDraft(data,header,new Map(Object.entries(ids)),true);
  const counts=Object.create(null);
- for(const row of data.items){
-  requireValue(row&&Object.hasOwn(ids,row.id)&&!Object.hasOwn(counts,row.id),invalid);
-  const item=ids[row.id];
-  requireValue(item.key===row.key&&Array.isArray(row.runs)&&row.runs.length>0&&row.runs.length<=item.open,invalid);
-  const allowed=new Uint8Array(512*512),stats=[0,0,0];
-  for(let i=0;i<item.allowed.length;i+=2)allowed.fill(1,item.allowed[i],item.allowed[i]+item.allowed[i+1]);
-  let end=0;
-  for(const run of row.runs){
-   requireValue(Array.isArray(run)&&run.length===3&&run.every(Number.isSafeInteger),invalid);
-   const [start,n,label]=run;
-   requireValue(start>=end&&n>0&&start+n<=allowed.length&&label>=0&&label<=2,invalid);
-   for(let i=start;i<start+n;i++)requireValue(allowed[i], 'The draft touches a locked pixel.');
-   end=start+n;stats[label]+=n;
-  }
-  counts[row.id]=stats;
+ for(const [id,labels] of images){
+  const stats=[0,0,0];
+  for(const label of labels)if(label<3)stats[label]++;
+  if(stats.some(n=>n>0))counts[id]=stats;
  }
- return counts;
+ return {counts,operator};
 }
 
 // The loss is piecewise linear in one shared truth fraction. Check both
@@ -108,7 +94,7 @@ function render(counts,label){
  const total=Object.values(counts).reduce((n,x)=>n+x[0]+x[1]+x[2],0);
  const parts=Object.entries(studies).map(([k,s])=>panel(k,s,counts));
  $('out').replaceChildren(...parts);
- $('message').textContent=label+'  ·  '+Object.keys(counts).length+' images  ·  '+fmt(total)+' proposed pixels';
+ $('message').textContent=label+'  ·  '+Object.keys(counts).length+' images  ·  '+fmt(total)+' pixels included';
  $('message').classList.remove('error');
 }
 function preview(){
@@ -122,8 +108,8 @@ $('file').onchange=async()=>{
  if(!file)return;
  try{
   requireValue(file.size<=128*1024**2,'File is too large.');
-  const counts=validate(JSON.parse(await file.text()));
-  render(counts,file.name);$('preset').selectedIndex=-1;
+  const {counts,operator}=validate(JSON.parse(await file.text()));
+  render(counts,(operator?'Operator-reported marks · ':'External scenario · ')+file.name);$('preset').selectedIndex=-1;
  }catch(err){
   $('preset').value='base';preview();
   $('message').textContent='Published bounds restored. '+(err instanceof SyntaxError?'Choose a valid JSON file.':err.message);

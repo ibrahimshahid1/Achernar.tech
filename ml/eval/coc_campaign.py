@@ -23,6 +23,7 @@ ORDER = "5ca03832bd6f4b8077818d17355ceb6be05bc2b7d7582ee61a8ce67091b9ea04"
 READERS = ("reviewA", "reviewB", "primary")
 MODES = (*READERS, "consensus", "unanimous", "majority")
 SCHEMA = "achernar-public-sky-drafts-v1"
+OPERATOR_SCHEMA = "achernar-public-sky-operator-v1"
 
 
 def require(ok, reason):
@@ -168,31 +169,43 @@ def empty():
 
 
 def verify(draft, items):
-    """Validate exported drafts independently, including after manual correction."""
+    """Validate a scenario or count only operator-marked pixels in an editor export."""
     header = empty()
+    operator = isinstance(draft, dict) and draft.get("schema") == OPERATOR_SCHEMA
+    if operator:
+        header["schema"] = OPERATOR_SCHEMA
     require(isinstance(draft, dict) and set(draft) == set(header)
             and all(type(draft[k]) is type(v) and draft[k] == v
                     for k, v in header.items() if k != "items")
             and isinstance(draft["items"], list), "Not a compatible development draft")
     lookup = {r["id"]: r for r in items.values()}
     counts = {}
+    seen = set()
+    fields = ("runs", "proposals") if operator else ("runs",)
     for row in draft["items"]:
+        require(isinstance(row, dict) and set(row) == {"id", "key", *fields}, "Malformed draft image")
         name = row["id"]
-        require(name in lookup and name not in counts and row["key"] == lookup[name]["key"],
+        require(isinstance(name, str) and name in lookup and name not in seen and row["key"] == lookup[name]["key"],
                 "Unverified or repeated image")
         mask = allowed_mask(lookup[name]).ravel()
-        runs = row["runs"]
-        require(isinstance(runs, list) and 1 <= len(runs) <= mask.sum(), "Invalid run count")
-        counts[name] = [0, 0, 0]
-        end = 0
-        for run in runs:
-            require(isinstance(run, list) and len(run) == 3
-                    and all(type(v) is int for v in run), "Invalid run encoding")
-            i, n, k = run
-            require(k in (0, 1, 2) and end <= i and n > 0 and i+n <= mask.size and mask[i:i+n].all(),
-                    "Draft includes locked, overlapping or invalid pixels")
-            counts[name][k] += n
-            end = i+n
+        require(all(isinstance(row[field], list) for field in fields)
+                and 1 <= sum(len(row[field]) for field in fields) <= mask.sum(), "Invalid run count")
+        seen.add(name)
+        manual = [0, 0, 0]
+        for field in fields:
+            end = 0
+            for run in row[field]:
+                require(isinstance(run, list) and len(run) == 3
+                        and all(type(v) is int for v in run), "Invalid run encoding")
+                i, n, k = run
+                require(k in (0, 1, 2) and end <= i and n > 0 and i+n <= mask.size and mask[i:i+n].all(),
+                        "Draft includes locked, overlapping or invalid pixels")
+                if field == "runs":
+                    manual[k] += n
+                mask[i:i+n] = False
+                end = i+n
+        if sum(manual):
+            counts[name] = manual
     return counts
 
 
@@ -205,17 +218,23 @@ def proposals(items, packet, work):
         require(isinstance(review, dict) and review.keys() == items.keys(), "Incomplete review")
         readers[name] = review
     require(len(set(checksums.values())) == len(READERS), "Duplicated review")
+    votes = {name: hashlib.sha256() for name in READERS}
     drafts = {mode: empty() for mode in MODES}
     panels = {}
     for number, item in items.items():
         data, allowed = source(packet, item)
         require((work / "raw" / (number + ".png")).read_bytes() == data, "Review source changed")
-        layers = combine([raster(readers[k][number]) for k in READERS])
+        images = [raster(readers[k][number]) for k in READERS]
+        for name, (labels, certain) in zip(READERS, images, strict=True):
+            votes[name].update(labels.tobytes())
+            votes[name].update(certain.tobytes())
+        layers = combine(images)
         for mode, draft in drafts.items():
             runs = encode(layers[mode], allowed)
             if runs:
                 draft["items"].append(dict(id=item["id"], key=item["key"], runs=runs))
         panels[item["id"]] = layers
+    require(len({vote.digest() for vote in votes.values()}) == len(READERS), "Duplicated review votes")
     for draft in drafts.values():
         verify(draft, items)
     return checksums, drafts, panels
@@ -252,7 +271,8 @@ def scores(cm):
 
     return dict(confusion=cm.tolist(), scored=int(table.sum()), available=int(cm.sum()),
                 coverage=ratio(table.sum(), cm.sum()), accuracy=ratio(correct.sum(), table.sum()),
-                class_recall=[ratio(x, n) for x, n in zip(correct, rows, strict=True)],
+                class_recall=[ratio(x, n) for x, n in zip(correct, cm.sum(1), strict=True)],
+                class_conditional_recall=[ratio(x, n) for x, n in zip(correct, rows, strict=True)],
                 class_precision=[ratio(x, n) for x, n in zip(correct, cols, strict=True)])
 
 
@@ -407,16 +427,20 @@ def main():
         if not args.audit_root:
             cli.error("Audit requires --audit-root")
         analyze(items, ordered, args.packet, args.work, paths, args.audit_root, args.runs, args.out)
+        print(digest(args.out.read_bytes()))
     else:
         if not args.draft:
             cli.error("Score requires --draft")
         for item in items.values():
             source(args.packet, item)
         data = args.draft.read_bytes()
-        additions = verify(load_json(data), items)
+        draft = load_json(data)
+        additions = verify(draft, items)
         report = evaluate(*cohort(args.runs), additions, ordered)
         save(args.out, dict(draft=True, dev_only=True, training_approved=False, runtime_eligible=False,
-                            draft_sha256=digest(data), sensitivity=report))
+                            draft_sha256=digest(data),
+                            annotations="operator_reported" if draft["schema"] == OPERATOR_SCHEMA else "scenario",
+                            sensitivity=report))
 
 
 if __name__ == "__main__":

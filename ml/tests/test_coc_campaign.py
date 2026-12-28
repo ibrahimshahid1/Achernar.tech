@@ -1,9 +1,11 @@
 """Tiny synthetic reader layers only. No survey files or live models required."""
 import copy
+import io
 import json
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from ml.eval import coc_campaign as c
 
@@ -74,6 +76,42 @@ def test_export_ignores_locked_and_unsure():
     assert c.verify(c.empty(), items) == {}
 
 
+def test_operator_export_does_not_count_proposals():
+    draft, items = fixture()
+    draft["schema"] = c.OPERATOR_SCHEMA
+    item = draft["items"][0]
+    item.update(runs=[[0, 1, 0]], proposals=[[1, 1, 2], [4, 1, 1]])
+    assert c.verify(draft, items) == {"anon": [1, 0, 0]}
+    item["runs"] = []
+    assert c.verify(draft, items) == {}
+    draft["items"].append(dict(item))
+    with pytest.raises(ValueError, match="repeated"):
+        c.verify(draft, items)
+    draft["items"].pop()
+    for proposal in ([[0, 2, 1]], [[2, 1, 2]], [[4, 1, 3]]):
+        item.update(runs=[[0, 1, 0]], proposals=proposal)
+        with pytest.raises(ValueError, match="locked, overlapping or invalid"):
+            c.verify(draft, items)
+
+
+def test_duplicate_votes_detected_under_different_format_and_notes(tmp_path):
+    packet, work = tmp_path / "packet", tmp_path / "work"
+    (packet / "source").mkdir(parents=True)
+    (work / "raw").mkdir(parents=True)
+    stream = io.BytesIO()
+    Image.new("RGB", (N, N)).save(stream, "PNG")
+    image = stream.getvalue()
+    item = dict(id="anon", sha256=c.digest(image), allowed=[0, 6], open=6)
+    item["key"] = c.digest(image+c.allowed_mask(item).tobytes())
+    (packet / "source/anon.png").write_bytes(image)
+    (work / "raw/001.png").write_bytes(image)
+    for i, reader in enumerate(c.READERS):
+        (work / reader).mkdir()
+        (work / reader / "proposals.json").write_text(json.dumps({"001": dict(panel(), note=reader)}, indent=i))
+    with pytest.raises(ValueError, match="Duplicated review votes"):
+        c.proposals({"001": item}, packet, work)
+
+
 @pytest.mark.parametrize("bad", [
     [[0, 3, 1]], [[0, 1, 1], [0, 1, 1]], [[4, 2, 0], [0, 2, 1]],
     [[0, 0, 0]], [[0, 1, False]], [[4, 1, 3]], [[N*N-1, 2, 1]], [],
@@ -109,6 +147,10 @@ def test_quality_distinguishes_open_and_error():
     assert result["class_recall"] == [1., 0., 1.]
     assert result["class_precision"] == [.5, None, 1.]
     json.dumps(result, allow_nan=False)
+
+    result = c.scores(np.array([[10, 0, 0, 0], [0, 10, 0, 0], [0, 0, 3, 97]]))
+    assert result["class_recall"][2] == .03
+    assert result["class_conditional_recall"][2] == 1.
 
 
 def test_bounds_update_uses_same_truth_across_seeds():

@@ -746,9 +746,12 @@ separate.
 
 ### Prepare and freeze a review
 
-For a new review set `run` to the fresh directory. For a replay, skip
-preparation and use the existing frozen work directories. Commands use Bash
-arrays and the existing COC environment.
+For a new review set `run` to the fresh directory. To replay with the
+same code, keep the existing freezes and write audit results to fresh
+paths. After a change to the rasterizer or vote checks, copy only the
+original reader submissions, images and context into fresh work folders.
+Freeze and audit those copies. Commands use Bash arrays and the existing
+COC environment. Run with `set -euo pipefail`.
 
 ```bash
 root=/scratch/achernar_ml_runs/achernar-coc-runs
@@ -779,13 +782,21 @@ for pass in "$work" "$work/temporal"; do
 done
 for pass in "$work" "$work/temporal"; do
   python -m ml.eval.coc_campaign audit "${queue[@]}" --work "$pass" \
-    --runs "$camera" --audit-root "$audit" --out "$pass/results.json"
+    --runs "$camera" --audit-root "$audit" --out "$pass/results.json" \
+    | tee "$pass/issued.sha"
 done
 python -m ml.eval.coc_review_bundle build "${queue[@]}" --work "$work" \
-  --history "$history" --out "$run/viewer"
+  --history "$history" --out "$run/viewer" \
+  --initial-audit-sha256 "$(cat "$work/issued.sha")" \
+  --temporal-audit-sha256 "$(cat "$work/temporal/issued.sha")"
 ```
 
 The freeze binds raw images, review hashes, the queue and the rasterizer.
+It rejects identical vote maps even if notes or formatting differ.
+Store the two printed audit hashes in the independent run record at issue
+time. Use those recorded values to check the receipts before repackaging.
+Recomputing digests from editable results defeats this check. Class recall
+includes all reference pixels of that class, including unresolved votes.
 Reproduce older studies with their original source snapshot. For a replay
 choose fresh output names. The bundle additionally checks prior-image hashes,
 order, geometry identifiers from the public manifest and same-day membership.
@@ -799,8 +810,13 @@ of that image. These checks cannot measure accuracy on unlabeled pixels.
 
 Open `viewer/index.html` offline. The editor starts empty. Inspect the
 current and earlier exposures, leave uncertain pixels open, and export a
-draft before closing. Validate a draft and recalculate the original bounds
-with the following command.
+draft before closing. Copied proposals remain separate until painted
+by an operator, even for a same-class edit. The editor resumes only
+`achernar-public-sky-operator-v1` files. Both calculators score only
+the marked pixels from such an export. Older drafts lack this distinction
+and can enter a calculator as sensitivity scenarios only. An operator
+export is a self-reported draft and still needs review. Validate a draft
+and recalculate the original bounds with the following command.
 
 ```bash
 python -m ml.eval.coc_campaign score "${queue[@]}" --work "$work" \
@@ -851,6 +867,11 @@ single-frame fallbacks. A shorter range there can reflect abstention.
   in the coverage and bad-report audit. Compare the learned scores at
   training-derived cutoffs. Retrospective equal-count comparisons consume
   evaluation ranks and cannot act as prospective thresholds.
+- `coc_sky_report` checks the 128-grid active pixels against the registered
+  camera and producer mask. A changed mask, even with a matching name,
+  prevents a percentage. Only an independently verified pair can trigger
+  a repeat veto. Unverified predecessor content cannot affect the current
+  prediction or independently force a repeat veto.
 - `coc_reviewed_sky.classify` composes the two routes for a matching
   development fold. A suspected repeat retains the single-image labels and
   withholds the number. With `preserve_warnings=True`, either the RGB-only
