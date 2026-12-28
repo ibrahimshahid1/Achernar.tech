@@ -23,11 +23,35 @@ When a worker lacks that mount, stage a unique run and verify its transfer
 to node01. Preserve code hashes, split identities, seeds and commands with
 the results. Maintain backups of unique evidence separately from scratch.
 
-The BGE and FQE Mac copies are historical snapshots. Their old absolute
-paths and virtual environments may be invalid on Linux. Use a native
-environment and verify artifact hashes when relocating paths. Earlier
-node01 results live under `achernar-coc-runs/legacy-ibr78`. Keep training
-data on the data drive and production models in their existing locations.
+Use the SSD copies of the historical BGE and FQE experiments. The Mac
+BGE folder is retired. The Mac FQE folder is a historical copy. Use
+`achernar-bge-runs/ibr105-mac-replay/ibr80-*` for the archived IBR-80
+inputs on Linux. This view resolves seven Mac data links and shares the
+original files, so treat it as read-only. New experiments go in a fresh
+sibling run. Leave paths embedded in old records unchanged and verify
+hashes when mapping them to the SSD. Use native Python environments.
+The two old `scratch-b` links to the missing `review-b` driver worktree
+were already broken on the Mac.
+
+The frozen Rust detector used by the December focus sweeps runs on
+Apple Silicon. For a fresh measurement of those synthetic frames, use the
+verified instrument and `replay.sh` in
+`achernar-bge-runs/ibr105-detector-20261228/provenance/`. Copy that folder
+to the Mac, check `shasum -a 256 -c repro.sha256` there and grant execute
+permission to the verified test binary. From the recorded source revision,
+run `bash /path/to/replay.sh /path/to/binary <new-node01-bge-run-name>`.
+Allocate the run on node01 first. This streams one batch at a time and
+returns the checked results to the SSD. Replaying existing measurements
+on Linux needs no Mac detector.
+
+For the FQE 1.1.0 prototype, use the seed from the original training
+configuration (`mixed-s1`, seed 1). The archived staging metadata has an
+obsolete seed of 0. The installed metadata reference and CPU parity
+fixture are under `achernar-fqe-runs/ibr105-reference-20261228/`.
+
+Earlier node01 cloud results live under `achernar-coc-runs/legacy-ibr78`.
+Keep training data on the data drive and production models in their
+existing locations.
 
 ## Models
 
