@@ -10,32 +10,32 @@ import json
 import math
 import statistics
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
-SCHEMA = "achernar-focuser-calibration-v2"
+SCHEMA = "achernar-focuser-calibration-v3"
 DIRECTIONS = {"inward": -1, "outward": 1}
 FILES = {
     "scale": (
         "case cycle direction start_target start_reported start_um "
-        "end_target end_reported end_um"
+        "end_target end_reported end_um path"
     ).split(),
-    "reversal": "case cycle direction point target reported um".split(),
+    "reversal": "case cycle direction point target reported path um".split(),
     "stability": (
         "case cycle target before_reported return_reported held_reported "
-        "before_um return_um held_um hold_s"
+        "before_um return_um held_um hold_s prior_target outbound_path approach_path"
     ).split(),
     "optical": (
         "case visit kind frame elapsed_s prior_target prior_um target reported "
-        "approach um from_previous_path approach_path"
+        "approach move_started_s move_done_s um from_previous_path approach_path"
     ).split(),
 }
 TEMPLATE = {
     "schema": SCHEMA,
     "source": None,
     "identity": {
-        "session_id": None, "started_at": None, "operator": None,
+        "session_id": None, "started_at": None, "finished_at": None, "operator": None,
         "rig_id": None, "device_id": None, "hardware_revision": None,
         "firmware": None, "configuration_id": None, "optical_train": None,
     },
@@ -45,7 +45,7 @@ TEMPLATE = {
         "safe_envelope_evidence": None, "stop_evidence": None,
         "clear_min": None, "clear_max": None, "operating_min": None, "operating_max": None,
         "clearance_steps": None, "max_move_steps": None, "max_run_travel_steps": None,
-        "settle_ms": None,
+        "settle_ms": None, "max_hidden_travel_per_command_steps": None,
         "arrival_tolerance_steps": None, "compensation_owner": None,
         "firmware_backlash_enabled": None, "achernar_backlash_enabled": None,
         "compensation_evidence": None, "hidden_in_steps": None, "hidden_out_steps": None,
@@ -57,17 +57,18 @@ TEMPLATE = {
         "f_ratio": None, "wavelength_nm": None,
         "focal_plane_um_per_drawtube_um": None, "mapping_evidence": None,
         "reference_method": None, "reference_star_ids": [],
+        "camera_instrument": None, "exposure_s": None, "camera_gain": None, "iso_speed": None,
     },
     "criteria": {
         "max_scale_relative_span": 0.10, "max_return_fraction": 0.25,
         "max_hold_fraction": 0.25, "min_hold_s": 120,
-        "max_hfr_increase_fraction": 0.10, "hfr_error_floor_px": 0.02,
+        "max_hfr_increase_fraction": 0.10, "hfr_error_floor_px": 0.05,
         "max_optical_block_s": 900, "area_measurement_floor_fraction": 0.002,
     },
     "load_cases": [{
         "id": None, "altitude_deg": None, "temperature_start_c": None,
         "temperature_end_c": None, "load_description": None, "optical_start_target": None,
-        "evidence": None,
+        "evidence": None, "optical_started_at": None,
     }],
 }
 
@@ -125,14 +126,24 @@ def load_json(payload):
     return json.loads(payload, object_pairs_hook=object_pairs, parse_constant=reject_constant)
 
 
+def timestamp(value, name, fits=False):
+    value = nonempty(value, name)
+    require("T" in value, f"{name}: expected ISO 8601 date and time")
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if fits and stamp.utcoffset() is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    require(stamp.utcoffset() is not None, f"{name}: supply an ISO 8601 time with UTC offset")
+    return stamp.astimezone(timezone.utc)
+
+
 def setup(packet, mechanical_only):
     require(packet["schema"] == SCHEMA, "manifest.json: unsupported schema")
     choice(packet["source"], {"measured", "demonstration"}, "source")
     identity = packet["identity"]
     for key in TEMPLATE["identity"]:
         nonempty(identity[key], f"identity.{key}")
-    stamp = datetime.fromisoformat(identity["started_at"].replace("Z", "+00:00"))
-    require(stamp.utcoffset() is not None, "identity.started_at: supply an ISO 8601 time with UTC offset")
+    require(timestamp(identity["started_at"], "identity.started_at")
+            < timestamp(identity["finished_at"], "identity.finished_at"), "identity: invalid session duration")
 
     motion = packet["motion"]
     mode = choice(motion["mode"], {"absolute", "relative"}, "motion.mode")
@@ -147,7 +158,7 @@ def setup(packet, mechanical_only):
     for key in (
         "clear_min", "clear_max", "operating_min", "operating_max", "clearance_steps",
         "max_move_steps", "max_run_travel_steps", "settle_ms", "arrival_tolerance_steps", "hidden_in_steps",
-        "hidden_out_steps", "preload_steps",
+        "hidden_out_steps", "preload_steps", "max_hidden_travel_per_command_steps",
     ):
         integer(motion[key], f"motion.{key}")
     lower, upper = motion["operating_min"], motion["operating_max"]
@@ -173,9 +184,11 @@ def setup(packet, mechanical_only):
         and motion["achernar_backlash_enabled"] is (owner == "achernar"),
         "motion: recorded compensation toggles disagree with the single effective owner",
     )
-    require(owner != "off" or hidden_in == hidden_out == 0, "motion: compensation is off but hidden motion is declared")
-    require(owner != "achernar" or hidden_in + hidden_out > 0,
-            "motion: active Achernar compensation requires bounded extra raw travel")
+    extra = motion["max_hidden_travel_per_command_steps"]
+    require(extra >= 2 * max(hidden_in, hidden_out),
+            "motion: hidden travel per command must include any outbound excursion and return")
+    require(owner != "off" or extra == 0, "motion: compensation is off but hidden motion is declared")
+    require(owner != "achernar" or extra > 0, "motion: active Achernar compensation requires bounded extra raw travel")
     approach = DIRECTIONS[choice(motion["final_approach"], DIRECTIONS, "motion.final_approach")]
     require(0 < motion["preload_steps"] < upper - lower, "motion: invalid final approach preload")
 
@@ -188,6 +201,14 @@ def setup(packet, mechanical_only):
     mapping = positive(optics["focal_plane_um_per_drawtube_um"], "optics.focal_plane_um_per_drawtube_um")
     nonempty(optics["mapping_evidence"], "optics.mapping_evidence")
     if not mechanical_only:
+        nonempty(optics["camera_instrument"], "optics.camera_instrument")
+        positive(optics["exposure_s"], "optics.exposure_s")
+        require(optics["camera_gain"] is not None or optics["iso_speed"] is not None,
+                "optics: record the camera gain or ISO speed")
+        if optics["iso_speed"] is not None:
+            positive(optics["iso_speed"], "optics.iso_speed")
+        if optics["camera_gain"] is not None:
+            number(optics["camera_gain"], "optics.camera_gain")
         nonempty(optics["reference_method"], "optics.reference_method")
         require(isinstance(optics["reference_star_ids"], list), "optics.reference_star_ids: expected an array")
         stars = [nonempty(star, "reference star ID") for star in optics["reference_star_ids"]]
@@ -201,7 +222,8 @@ def setup(packet, mechanical_only):
                 f"criteria.{field}: exceeds the v1 limit")
     require(positive(criteria["min_hold_s"], "criteria.min_hold_s") >= TEMPLATE["criteria"]["min_hold_s"],
             "criteria: hold must be at least 120 s")
-    positive(criteria["hfr_error_floor_px"], "criteria.hfr_error_floor_px")
+    require(positive(criteria["hfr_error_floor_px"], "criteria.hfr_error_floor_px") >= 0.05,
+            "criteria: HFR floor must be at least 0.05 selected-plane pixels")
     require(0 < positive(criteria["max_optical_block_s"], "criteria.max_optical_block_s") <= 900,
             "criteria: optical block must be at most 900 s")
 
@@ -270,6 +292,9 @@ def scale(rows, direction, error, motion, criteria, label):
         for row in repeats:
             for prefix in ("start", "end"):
                 landed(row[f"{prefix}_target"], row[f"{prefix}_reported"], motion, label)
+            path = recorded_path(row["path"], row["start_target"], row["end_target"], motion, label,
+                                 sign * direction)
+            check_budget(path, motion, label)
             steps = sign * direction * (row["end_reported"] - row["start_reported"])
             distance = sign * (row["end_um"] - row["start_um"])
             require(steps > 0 and distance >= 40 * error,
@@ -298,15 +323,22 @@ def reversal(rows, direction, error, low_scale, high_scale, motion, label):
             for row in samples:
                 landed(row["target"], row["reported"], motion, item)
             first, baseline, *after = samples
+            require(first["path"] == "start", f"{item}: first point must mark preload start")
+            legs = [
+                recorded_path(b["path"], a["target"], b["target"], motion, item,
+                              sign * direction * (-1 if i == 0 else 1))
+                for i, (a, b) in enumerate(zip(samples, samples[1:]))
+            ]
+            check_budget([sum(items) for items in zip(*legs)], motion, item)
             preload = sign * direction * (first["reported"] - baseline["reported"])
             require(preload >= motion["preload_steps"] and sign * (first["um"] - baseline["um"]) > 2 * error,
                     f"{item}: opposite-side preload did not travel")
             steps = [sign * direction * (row["reported"] - baseline["reported"]) for row in after]
             targets = [sign * direction * (row["target"] - baseline["target"]) for row in after]
             distance = [sign * (row["um"] - baseline["um"]) for row in after]
-            require(all(0 < b - a <= motion["max_move_steps"]
+            require(all(0 < b - a
                         for seq in (steps, targets) for a, b in zip([0] + seq, seq)),
-                    f"{item}: reversal steps must be monotone and within the per-move limit")
+                    f"{item}: reversal steps must be monotone")
             require(all(b - a >= -2 * error for a, b in zip([0.0] + distance, distance)),
                     f"{item}: drawtube reversed during a monotone command")
             lower = []
@@ -339,6 +371,12 @@ def stability(rows, error, motion, criteria, half_zone, label):
     for row in rows:
         for prefix in ("before", "return", "held"):
             landed(row["target"], row[f"{prefix}_reported"], motion, label)
+        sign = DIRECTIONS[motion["positive_direction"]] * DIRECTIONS[motion["final_approach"]]
+        require(sign * (row["target"] - row["prior_target"]) - 2 * motion["arrival_tolerance_steps"]
+                >= motion["preload_steps"], f"{label}: insufficient return preload")
+        out = recorded_path(row["outbound_path"], row["target"], row["prior_target"], motion, label)
+        back = recorded_path(row["approach_path"], row["prior_target"], row["target"], motion, label, sign)
+        check_budget([a + b for a, b in zip(out, back)], motion, label)
         require(row["hold_s"] >= criteria["min_hold_s"], f"{label}: hold below required duration")
         returned.append(abs(row["return_um"] - row["before_um"]) + 2 * error)
         held.append(abs(row["held_um"] - row["return_um"]) + 2 * error)
@@ -356,13 +394,24 @@ def recorded_path(value, start, end, motion, label, direction=None):
         positions = [integer(int(stop), label) for stop in value.split()]
         require(positions and positions[-1] == end, f"{label}: path must end at the recorded target")
     steps = list(zip([start] + positions, positions))
+    tolerance = motion["arrival_tolerance_steps"]
+    slack = 2 * tolerance
+    hidden = motion["max_hidden_travel_per_command_steps"]
     for a, b in steps:
         landed(b, b, motion, label)
-        require(0 < abs(b - a) <= motion["max_move_steps"], f"{label}: command exceeds per-move limit")
-        require(direction is None or direction * (b - a) > 0, f"{label}: final approach path reversed")
+        require(all(motion["operating_min"] + tolerance <= p <= motion["operating_max"] - tolerance
+                    for p in (a, b)), f"{label}: readback envelope leaves operating range")
+        require(0 < abs(b - a) and abs(b - a) + slack + hidden <= motion["max_move_steps"],
+                f"{label}: command, hidden travel and possible readback error exceed per-move limit")
+        require(direction is None or direction * (b - a) > slack,
+                f"{label}: final approach path reversed or direction unresolved")
     lower = sum(abs(b - a) for a, b in steps)
-    allowance = len(steps) * 2 * (motion["hidden_in_steps"] + motion["hidden_out_steps"])
-    return lower, allowance
+    return lower, len(steps) * slack, len(steps) * hidden
+
+
+def check_budget(components, motion, label):
+    require(sum(components) <= motion["max_run_travel_steps"],
+            f"{label}: route with readback and compensation allowances exceeds cumulative travel budget")
 
 
 def area_ratio(visit, best):
@@ -378,14 +427,23 @@ def optical(rows, direction, approach, error, motion, optics, criteria, half_zon
     times = [row["elapsed_s"] for row in rows]
     require(times and times[0] >= 0 and all(a < b for a, b in zip(times, times[1:])),
             f"{label}: frames must be in capture order with strictly increasing elapsed time")
-    require(times[-1] - times[0] <= criteria["max_optical_block_s"], f"{label}: optical block took too long")
+    duration = optics["exposure_s"]
+    require(times[-1] + duration <= criteria["max_optical_block_s"], f"{label}: optical block took too long")
+    require(all(b - a >= duration - 1e-8 for a, b in zip(times, times[1:])),
+            f"{label}: overlapping exposures")
     visits = []
     previous_target = first_target
     travel = 0
+    readback = 0
     allowance = 0
+    previous_end = 0
     for name, frames in groups(rows, "visit").items():
         first, last = frames[0], frames[-1]
         item = f"{label}, visit {name}"
+        require(previous_end - 1e-8 <= first["move_started_s"] < first["move_done_s"]
+                and first["elapsed_s"] - first["move_done_s"] >= motion["settle_ms"] / 1000 - 1e-8,
+                f"{item}: move overlaps exposure or does not allow settle time")
+        previous_end = last["elapsed_s"] + duration
         require(len(frames) >= 3, f"{item}: require three distinct frames")
         require(sum(first["elapsed_s"] <= time <= last["elapsed_s"] for time in times) == len(frames),
                 f"{item}: visit frames must be contiguous")
@@ -394,21 +452,23 @@ def optical(rows, direction, approach, error, motion, optics, criteria, half_zon
         require(motion["operating_min"] <= prior <= motion["operating_max"] and prior != target,
                 f"{item}: prior approach point is out of range or identical to target")
         visit_direction = DIRECTIONS[choice(first["approach"], DIRECTIONS, item)]
-        require(visit_direction == approach and direction * approach * (target - prior) >= motion["preload_steps"],
+        require(visit_direction == approach and direction * approach * (target - prior)
+                >= motion["preload_steps"] + 2 * motion["arrival_tolerance_steps"],
                 f"{item}: final physical approach or command-side preload was insufficient")
         for value, start, end, sign in (
             (first["from_previous_path"], previous_target, prior, None),
             (first["approach_path"], prior, target, direction * approach),
         ):
-            distance, hidden = recorded_path(value, start, end, motion, item, sign)
+            distance, endpoint, hidden = recorded_path(value, start, end, motion, item, sign)
             travel += distance
+            readback += endpoint
             allowance += hidden
-        require(travel + allowance <= motion["max_run_travel_steps"],
-                f"{item}: optical route with compensation allowance exceeds cumulative travel budget")
+        check_budget((travel, readback, allowance), motion, item)
         previous_target = target
         for frame in frames:
             require(all(frame[key] == first[key] for key in (
                 "kind", "target", "prior_target", "prior_um", "approach", "from_previous_path", "approach_path",
+                "move_started_s", "move_done_s",
             )),
                     f"{item}: frames disagree about the visit")
             landed(target, frame["reported"], motion, item)
@@ -476,7 +536,11 @@ def optical(rows, direction, approach, error, motion, optics, criteria, half_zon
             f"{label}: independent anchor widths drifted or changed beyond frame scatter")
     require(anchor_shift <= criteria["max_hold_fraction"] * half_zone,
             f"{label}: independent anchor positions drifted")
-    bracket = (ordered[index - 1]["um"], ordered[index + 1]["um"])
+    # A single sample can only be excluded if another sample is strictly sharper
+    # even after allowing for both intervals. Include the flanks outside every tie.
+    smallest_upper = min(visit["hfr_high_px"] for visit in ordered)
+    candidates = [i for i, visit in enumerate(ordered) if visit["hfr_low_px"] <= smallest_upper]
+    bracket = (ordered[min(candidates) - 1]["um"], ordered[max(candidates) + 1]["um"])
     worst_landing_width = max(visit["hfr_high_px"] for visit in anchors + landing)
     require(worst_landing_width <= hfr_limit, f"{label}: anchored or repeated landing misses independent HFR limit")
     landing_error = max(abs(visit["um"] - bound) for visit in landing + anchors for bound in bracket)
@@ -498,6 +562,8 @@ def optical(rows, direction, approach, error, motion, optics, criteria, half_zon
         "independent_best": best, "empirical_best_area_visit": best_area,
         "area_ratio_limit": 1.05, "landed_area_quality": quality,
         "recorded_logical_travel_steps": travel, "hidden_travel_allowance_steps": allowance,
+        "endpoint_error_allowance_steps": readback, "travel_upper_steps": travel + readback + allowance,
+        "compatible_hfr_minimum_visits": [ordered[i]["visit"] for i in candidates],
         "sampled_minimum_bracket_um": list(bracket),
         "worst_landing_hfr_px": worst_landing_width,
         "landing_hfr_limit_px": hfr_limit,
@@ -505,6 +571,59 @@ def optical(rows, direction, approach, error, motion, optics, criteria, half_zon
         "physical_landing_error_upper_um": conservative_error,
         "landings": landing,
     }
+
+
+def supporting_hashes(directory, packet, reserved):
+    motion = packet["motion"]
+    refs = [motion[key] for key in ("origin_evidence", "safe_envelope_evidence", "stop_evidence",
+                                   "compensation_evidence")]
+    refs += [packet["optics"]["mapping_evidence"]] + [case["evidence"] for case in packet["load_cases"]]
+    root = directory.resolve()
+    generated = {(root / name).resolve() for name in reserved}
+    hashes = {}
+    for name in sorted(set(refs)):
+        path = (root / name).resolve()
+        require(not Path(name).is_absolute() and path.is_relative_to(root) and path not in generated
+                and path.is_file() and path.stat().st_size > 0, f"missing or invalid supporting evidence: {name}")
+        with path.open("rb") as file:
+            hashes[name] = hashlib.file_digest(file, "sha256").hexdigest()
+    return hashes
+
+
+def check_captures(packet, groups_by_case, frames):
+    identity, optics = packet["identity"], packet["optics"]
+    started = timestamp(identity["started_at"], "started_at")
+    finished = timestamp(identity["finished_at"], "finished_at")
+    intervals = []
+    for case in packet["load_cases"]:
+        name = case["id"]
+        origin = timestamp(case["optical_started_at"], f"{name}.optical_started_at")
+        rows = groups_by_case[name]
+        require(rows, f"{name}: missing optical frames")
+        for row in rows:
+            frame = row["frame"]
+            meta = frames[frame].get("capture", {})
+            if not meta and packet["source"] == "demonstration":
+                continue
+            require(meta.get("INSTRUME") == optics["camera_instrument"], f"{frame}: FITS camera changed")
+            require(abs(positive(meta.get("EXPTIME"), "EXPTIME") - optics["exposure_s"]) <= 1e-6,
+                    f"{frame}: FITS exposure changed")
+            for header, key in (("GAIN", "camera_gain"), ("ISOSPEED", "iso_speed")):
+                require(meta.get(header) == optics[key], f"{frame}: FITS {header} changed")
+            require(all(meta.get(key, 1) == 1 for key in ("XBINNING", "YBINNING")),
+                    f"{frame}: expected unbinned images")
+            require(meta.get("TIMESYS", "UTC") == "UTC", f"{frame}: expected UTC FITS times")
+            actual = (timestamp(meta.get("DATE-OBS"), f"{frame}.DATE-OBS", fits=True) - origin).total_seconds()
+            require(abs(actual - row["elapsed_s"]) <= 0.050, f"{frame}: FITS time differs from session log")
+            # Run all timing gates on detector stamps too. The logging tolerance
+            # must never excuse a short settle interval or overlapping exposures.
+            row["fits_elapsed_s"] = actual
+        end = origin + timedelta(seconds=max(max(row["elapsed_s"], row.get("fits_elapsed_s", 0))
+                                             for row in rows) + optics["exposure_s"])
+        require(started <= origin < end <= finished, f"{name}: captures outside the recorded session")
+        intervals.append((origin, end))
+    intervals.sort()
+    require(all(a[1] <= b[0] for a, b in zip(intervals, intervals[1:])), "load case optical blocks overlap")
 
 
 def verify(directory, mechanical_only=False):
@@ -517,6 +636,7 @@ def verify(directory, mechanical_only=False):
         inputs["optical-images.json"] = (directory / "optical-images.json").read_bytes()
     packet = load_json(inputs["manifest.json"])
     cases, direction, approach, error, half_zone = setup(packet, mechanical_only)
+    evidence_sha = supporting_hashes(directory, packet, [*names, "optical.csv", "optical-images.json"])
     measurements = {
         name: table(inputs[f"{name}.csv"], name, cases)
         for name in FILES if f"{name}.csv" in inputs
@@ -537,6 +657,7 @@ def verify(directory, mechanical_only=False):
                 "optical image recipe changed during reduction")
         frames = star_evidence["frames"]
         require(set(ids) == set(frames), "optical rows and image recipe have different frame IDs")
+        check_captures(packet, measurements["optical"], frames)
         stars = set(packet["optics"]["reference_star_ids"])
         for row in exposures:
             measured = frames[row["frame"]]["stars"]
@@ -567,10 +688,13 @@ def verify(directory, mechanical_only=False):
         if not mechanical_only:
             require(motion["preload_steps"] >= min_preload,
                     f"{case}: final approach preload does not exceed observed reversal bounds")
-            case_report["optical"] = optical(
-                measurements["optical"][case], direction, approach, error, motion, optics, criteria,
-                half_zone, hi, hold_bound, f"{case} optical", conditions[case]["optical_start_target"],
-            )
+            rows = measurements["optical"][case]
+            parameters = (direction, approach, error, motion, optics, criteria, half_zone, hi, hold_bound,
+                          f"{case} optical", conditions[case]["optical_start_target"])
+            case_report["optical"] = optical(rows, *parameters)
+            if any("fits_elapsed_s" in row for row in rows):
+                require(all("fits_elapsed_s" in row for row in rows), f"{case}: missing FITS times")
+                optical([dict(row, elapsed_s=row["fits_elapsed_s"]) for row in rows], *parameters)
         reports[case] = case_report
     review_ready = not mechanical_only and packet["source"] == "measured" and direction == 1
     if mechanical_only:
@@ -586,6 +710,7 @@ def verify(directory, mechanical_only=False):
         "source": packet["source"], "identity": packet["identity"], "motion_review": motion,
         "load_cases": packet["load_cases"], "criteria": criteria,
         "drawtube_half_zone_um": half_zone, "cases": reports, "stellar_reduction": star_evidence,
+        "supporting_evidence_sha256": evidence_sha,
         "validator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "input_sha256": {name: hashlib.sha256(payload).hexdigest() for name, payload in inputs.items()},
     }

@@ -14,7 +14,10 @@ from pathlib import Path
 import numpy as np
 
 
-SCHEMA = "achernar-focuser-stars-v1"
+SCHEMA = "achernar-focuser-stars-v2"
+LIMIT_KEYS = ("SATURATE", "LINMAX0", "LINMAX1", "LINMAX2", "LINMAX3")
+CAPTURE_KEYS = ("INSTRUME", "EXPTIME", "ISOSPEED", "GAIN", "DATE-OBS", "XBINNING", "YBINNING",
+                "TIMESYS", "BAYERPAT", "XBAYROFF", "YBAYROFF", *LIMIT_KEYS)
 RECIPE = {
     "schema": SCHEMA, "source": None, "linear_mono_adu": False, "cfa_sample": None,
     "gain_e_per_adu": None, "saturation_adu": None,
@@ -53,7 +56,7 @@ def select_plane(image, header, sample, mask):
     return image[y::2, x::2]
 
 
-def read_image(path, demo, mask=False, sample=None):
+def read_image(path, demo, mask=False, sample=None, capture=None):
     payload = path.read_bytes()
     header = {}
     if path.suffix.lower() == ".npy" and demo:
@@ -66,12 +69,27 @@ def read_image(path, demo, mask=False, sample=None):
             raise ValueError("reading FITS requires Astropy and NumPy in the offline Python environment") from exc
         with fits.open(io.BytesIO(payload), memmap=False) as hdus:
             hdus.verify("exception")
+            for key in (*CAPTURE_KEYS, "BZERO", "BSCALE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2"):
+                if key in hdus[0].header:
+                    require(hdus[0].header.count(key) == 1, f"{path.name}: duplicate FITS {key}")
             image = hdus[0].data
             header = hdus[0].header
     require(image is not None and image.ndim == 2 and image.dtype.kind in "buif",
             f"{path.name}: expected one two-dimensional numeric image in the primary array")
     if mask:
         require(np.all((image == 0) | (image == 1)), f"{path.name}: bad mask must contain only 0 and 1")
+    if capture is not None:
+        for key in CAPTURE_KEYS:
+            if key in header:
+                value = header[key]
+                require(type(value) in (str, float, int), f"{path.name}: invalid FITS {key}")
+                if isinstance(value, float):
+                    require(math.isfinite(value), f"{path.name}: non-finite FITS {key}")
+                capture[key] = value
+        if not demo:
+            require({"INSTRUME", "EXPTIME", "DATE-OBS"}.issubset(capture)
+                    and ("GAIN" in capture or "ISOSPEED" in capture),
+                    f"{path.name}: missing camera, exposure, time or sensitivity metadata")
     return select_plane(image, header, sample, mask), hashlib.sha256(payload).hexdigest()
 
 
@@ -93,23 +111,45 @@ def sky_stats(pixels):
     return float(np.mean(pixels[clean])), float(np.var(pixels[clean], ddof=1)), int(clean.sum())
 
 
+def disk_contribution(x, y, radius):
+    """Signed disk area between the center and (x,y), in pixel units."""
+    a = np.minimum(np.abs(x), radius)
+    b = np.minimum(np.abs(y), radius)
+    corner = np.minimum(a, np.sqrt(np.maximum(0, radius**2 - b**2)))
+
+    def segment(t):
+        return 0.5 * (t * np.sqrt(np.maximum(0, radius**2 - t**2)) + radius**2 * np.arcsin(t / radius))
+
+    return np.sign(x * y) * (b * corner + segment(a) - segment(corner))
+
+
+def disk_weights(x, y, radius):
+    """Exact overlaps with unit squares, assuming uniform signal inside each pixel."""
+    return (disk_contribution(x + .5, y + .5, radius) - disk_contribution(x - .5, y + .5, radius)
+            - disk_contribution(x + .5, y - .5, radius) + disk_contribution(x - .5, y - .5, radius))
+
+
 def hfr(p, xp, yp, cx, cy, aperture):
-    # Subdivide square pixels at fixed quadrature points to reduce radial binning artifacts.
-    sub = (np.arange(4) + 0.5) / 4 - 0.5
-    yy, xx = np.meshgrid(sub, sub, indexing="ij")
-    radius = np.hypot(xp[:, None] - cx + xx.ravel(), yp[:, None] - cy + yy.ravel()).ravel()
-    which = np.argsort(radius)
-    sorted_radii = radius[which]
-    cumulative = np.cumsum(np.repeat(p / 16, 16)[which])
-    halfway = cumulative[-1] / 2
-    crossings = np.flatnonzero(cumulative >= halfway)
-    require(len(crossings) > 0, "half-flux radius unresolved")
-    i = crossings[0]
-    previous = cumulative[i - 1] if i else 0
-    start = sorted_radii[i - 1] if i else 0
-    estimate = start + (sorted_radii[i] - start) * (halfway - previous) / (cumulative[i] - previous)
-    require(0 < estimate < aperture * 0.8, "half-flux radius unresolved or aperture truncated")
-    return float(estimate)
+    x = xp - cx
+    y = yp - cy
+    distance = np.hypot(x, y)
+    half_diag = math.sqrt(.5)
+
+    def enclosed(radius):
+        full = distance <= radius - half_diag
+        edge = (~full) & (distance < radius + half_diag)
+        return p[full].sum() + np.dot(p[edge], disk_weights(x[edge], y[edge], radius))
+
+    halfway = p.sum() / 2
+    lo, hi = 0., 0.8 * aperture
+    require(enclosed(hi) > halfway, "half-flux radius unresolved or aperture truncated")
+    while hi - lo > 1.e-4:
+        mid = (lo + hi) / 2
+        if enclosed(mid) < halfway:
+            lo = mid
+        else:
+            hi = mid
+    return (hi + lo) / 2
 
 
 def star(image, bad, x, y, settings):
@@ -167,13 +207,25 @@ def star(image, bad, x, y, settings):
     require(0 < noise_power <= 0.25 * power, "stellar area is dominated by noise correction")
     area = (flux**2 - flux_variance) / (power - noise_power)
     require(1 <= area <= n, "corrected stellar area is outside physical pixel bounds")
+    radius = hfr(p, xx[inside], yy[inside], cx, cy, aperture)
+    require(radius >= 1.25 and area >= 14,
+            "undersampled star on the selected plane, cannot distinguish focus from pixel phase")
     return {
         "center_xy": [cx, cy], "flux_adu": flux, "sky_adu": background,
         "sky_variance_adu2": variance, "sky_pixels": n_sky, "snr": snr,
-        "hfr_px": hfr(p, xx[inside], yy[inside], cx, cy, aperture),
+        "hfr_px": radius,
         "area_px2": area, "noise_power_fraction": noise_power / power,
         "aperture_wing_flux_fraction_upper": (wing_flux + 3 * math.sqrt(wing_variance)) / flux,
     }
+
+
+def asset(root, value):
+    require(isinstance(value, str) and value.strip() and not Path(value).is_absolute(),
+            "use a relative image or mask path")
+    candidate = (root / value).resolve()
+    require(candidate.is_relative_to(root.resolve()) and candidate.is_file(),
+            f"{value}: missing image or mask inside bundle")
+    return candidate
 
 
 def reduce(path):
@@ -212,8 +264,14 @@ def reduce(path):
     for frame in recipe["frames"]:
         ident = frame["frame"]
         require(isinstance(ident, str) and ident.strip() and ident not in records, "frame IDs must be nonempty and unique")
-        image, file_sha = read_image(path.parent / frame["file"], recipe["source"] == "demonstration",
-                                     sample=sample)
+        capture = {}
+        image, file_sha = read_image(asset(path.parent, frame["file"]), recipe["source"] == "demonstration",
+                                     sample=sample, capture=capture)
+        # Decoder limits are conservative upper bounds. The frame's raw code
+        # range may be much smaller than its FITS container's integer range.
+        limit = min([saturation] + [finite(capture[k], k) for k in LIMIT_KEYS if k in capture])
+        require(limit > 0, f"{ident}: invalid FITS saturation or linearity limit")
+        frame_settings = (aperture, inner, outer, gain, limit, min_snr, max_shift)
         if shape is None:
             shape = image.shape
         require(image.shape == shape, f"{ident}: image dimensions changed")
@@ -222,18 +280,19 @@ def reduce(path):
         used_pixels.add(pixel_sha)
         mask, mask_sha = None, None
         if frame["bad_mask"] is not None:
-            mask, mask_sha = read_image(path.parent / frame["bad_mask"], recipe["source"] == "demonstration",
+            mask, mask_sha = read_image(asset(path.parent, frame["bad_mask"]), recipe["source"] == "demonstration",
                                         mask=True, sample=sample)
             require(mask.shape == image.shape, f"{ident}: bad mask shape differs from image")
         x_offset, y_offset = (finite(frame[axis], f"{ident}.{axis}") for axis in ("dx", "dy"))
         result = {}
         for name, (x, y) in catalog.items():
             try:
-                result[name] = star(image, mask, x + x_offset, y + y_offset, settings)
+                result[name] = star(image, mask, x + x_offset, y + y_offset, frame_settings)
             except ValueError as exc:
                 raise ValueError(f"{ident}/{name}: {exc}") from exc
         records[ident] = {"file_sha256": file_sha, "image_pixels_sha256": pixel_sha,
-                          "mask_sha256": mask_sha, "stars": result}
+                          "mask_sha256": mask_sha, "capture": capture, "saturation_cutoff_adu": limit,
+                          "stars": result}
     require(records, "image recipe has no frames")
     try:
         astropy_version = version("astropy")

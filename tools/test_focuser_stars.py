@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 
 from focuser_calibration import init, verify
-from focuser_stars import RECIPE, read_image, reduce, select_plane, star
-from test_focuser_calibration import fixture, write_bundle
+from focuser_stars import RECIPE, disk_weights, hfr, read_image, reduce, select_plane, star
+from test_focuser_calibration import demo_capture, fixture, write_bundle
 
 
 CENTERS = [(25, 25), (69, 25), (25, 70), (69, 70), (115, 46)]
@@ -33,7 +33,7 @@ def exposure(seed, sigma, centers=CENTERS, flux=95000.0):
     return (rng.poisson(expected * GAIN) / GAIN + rng.normal(0, 6, SHAPE)).astype(np.float32)
 
 
-def recipe_for(directory, frames, fits=False):
+def recipe_for(directory, frames, fits=False, headers=None, mosaic=False):
     recipe = copy.deepcopy(RECIPE)
     recipe.update(
         source="demonstration", linear_mono_adu=True, gain_e_per_adu=GAIN, saturation_adu=50000,
@@ -48,7 +48,14 @@ def recipe_for(directory, frames, fits=False):
         if fits:
             from astropy.io import fits as fits_io
 
-            fits_io.PrimaryHDU(image).writeto(asset)
+            header = fits_io.Header(headers[name] if headers else {})
+            if mosaic:
+                pixels = np.full((2 * SHAPE[0], 2 * SHAPE[1]), 60000, dtype=np.float32)
+                pixels[0::2, 1::2] = image
+                image = pixels
+                header["BAYERPAT"] = "RGGB"
+                recipe["cfa_sample"] = dict(pattern="RGGB", x=1, y=0)
+            fits_io.PrimaryHDU(image, header=header).writeto(asset)
         else:
             with asset.open("xb") as output:
                 np.save(output, image, allow_pickle=False)
@@ -58,15 +65,109 @@ def recipe_for(directory, frames, fits=False):
     return path
 
 
-def image_demo(directory, fits=False):
+def image_demo(directory, fits=False, mosaic=False):
     init(directory)
     packet, rows, widths = fixture()
     packet["optics"]["reference_method"] = "independent fixed apertures, local sky and shot-noise correction"
     write_bundle(directory, packet, rows)
-    recipe_for(directory, widths, fits=fits)
+    recipe_for(directory, widths, fits=fits, headers={row[3]: demo_capture(row) for row in rows["optical"]},
+               mosaic=mosaic)
 
 
 class TestStars(unittest.TestCase):
+    def test_disk_pixel_intersections_conserve_aperture_area(self):
+        y, x = np.mgrid[-8:9, -8:9]
+        for dx, dy in ((0., 0.), (.5, .5), (.237, .42)):
+            for radius in (.15, .5, 1.3, 4.125, 7.75):
+                weights = disk_weights(x - dx, y - dy, radius)
+                self.assertLessEqual(abs(weights.sum() - math.pi * radius**2), 1.e-10)
+                self.assertGreaterEqual(weights.min(), -1.e-12)
+                self.assertLessEqual(weights.max(), 1 + 1.e-12)
+
+    def test_pixel_phase_alone_cannot_qualify_as_a_focus_curve(self):
+        # Constant circular optical PSF integrated into pixels at different
+        # pointing phases. The same variation appears on a CFA sublattice.
+        rng = np.random.default_rng(924741)
+        settings = (8, 11, 16, GAIN, 64000, 50, 1)
+        y, x = np.indices(SHAPE)
+        for sigma in (.48, 1.1, 1.3, 1.5):
+            areas, radii = [], []
+            for phase in (.065, .49, .26, .065, .26, .49):
+                def along(length):
+                    q = (np.arange(length + 1) - 25.5 - phase) / (math.sqrt(2) * sigma)
+                    return np.diff([math.erf(v) / 2 for v in q])
+
+                integrated = np.outer(along(SHAPE[0]), along(SHAPE[1]))
+                areas.append(1 / (integrated**2).sum())
+                center = 25 + phase
+                use = (x - center)**2 + (y - center)**2 <= 8**2
+                radii.append(hfr(integrated[use], x[use], y[use], center, center, 8))
+                expected = SKY + 85_000 * integrated
+                image = rng.poisson(expected * GAIN) / GAIN + rng.normal(0, 5, SHAPE)
+                if sigma < 1:
+                    with self.assertRaisesRegex(ValueError, "undersampled"):
+                        star(image, None, center, center, settings)
+                else:
+                    star(image, None, center, center, settings)
+            if sigma < 1:
+                self.assertGreater(max(areas) / min(areas), 1.25)
+                self.assertGreater(max(radii) / min(radii), 1.25)
+            else:
+                self.assertLess(max(areas) / min(areas), 1.002)
+                self.assertLess(max(radii) - min(radii), .10)
+
+    def test_real_mosaic_fits_capture_provenance_and_session(self):
+        try:
+            from astropy.io import fits
+        except ImportError:
+            self.skipTest("Astropy is required for FITS")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "demo"
+            image_demo(path, fits=True, mosaic=True)
+            result = verify(path)
+            self.assertFalse(result["ready_for_supervised_trial_review"])
+            self.assertEqual(result["stellar_reduction"]["frames"]["high-1-0"]["capture"]["ISOSPEED"], 800)
+            with fits.open(path / "high-1-0.fits", mode="update") as hdus:
+                hdus[0].header["INSTRUME"] = "Second camera"
+            with self.assertRaisesRegex(ValueError, "FITS camera"):
+                verify(path)
+
+    def test_measured_fits_without_header_cannot_pass(self):
+        try:
+            import astropy
+        except ImportError:
+            self.skipTest("Astropy is required for FITS")
+        with tempfile.TemporaryDirectory() as folder:
+            path = recipe_for(Path(folder), {"partial": 2}, fits=True)
+            recipe = json.loads(path.read_text())
+            recipe["source"] = "measured"
+            path.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                reduce(path)
+
+    def test_cfa_card_duplicates_and_declared_sensor_limits(self):
+        try:
+            from astropy.io import fits
+        except ImportError:
+            self.skipTest("Astropy is required for FITS")
+        for key in ("SATURATE", "LINMAX1", "BAYERPAT"):
+            with self.subTest(card=key), tempfile.TemporaryDirectory() as folder:
+                path = recipe_for(Path(folder), {"one": 1.8}, fits=True, mosaic=True)
+                with fits.open(path.parent / "one.fits", mode="update") as hdus:
+                    hdus[0].header.append((key, "BGGR" if key == "BAYERPAT" else 4095))
+                with self.assertRaisesRegex(ValueError, "saturated|duplicate FITS"):
+                    reduce(path)
+
+    def test_image_outside_bundle_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "demo"
+            image_demo(path)
+            file = path / "low-0-0.npy"
+            moved = file.rename(path.parent / "outside.npy")
+            file.symlink_to(moved)
+            with self.assertRaisesRegex(ValueError, "inside bundle"):
+                verify(path)
+
     def test_bayer_requires_explicit_fixed_phase(self):
         image = np.arange(12 * 14).reshape(12, 14)
         header = {"BAYERPAT": "RGGB"}
