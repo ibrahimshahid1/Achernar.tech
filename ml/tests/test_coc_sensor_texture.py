@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from dataclasses import replace
+import hashlib
 
 import numpy as np
 import pytest
@@ -9,7 +10,8 @@ from ml.eval import coc_sensor_texture as texture, coc_sky_report as sky
 from ml.eval import coc_release_audit as audit
 
 
-def test_feature_gating_and_region():
+def test_feature_gating_and_region(monkeypatch):
+    monkeypatch.setitem(sky.REGISTERED_AREA, ("public", "mask"), hashlib.sha256(bytes([1]) * 128**2).hexdigest())
     rng = torch.Generator().manual_seed(3)
     rgb = torch.rand(3, 128, 128, generator=rng)*.6+.2
     now = sky.base.Exposure("b", "public", "mask", datetime(2018, 7, 1, 6, 30), rgb)
@@ -132,7 +134,8 @@ def test_calibration_fails_closed_and_repeat_only_suppresses_percentage():
     assert cutoff["screen"] is None and cutoff["abstain"] == ["obstruction"]
 
 
-def test_no_trusted_link_preserves_single_image_classification():
+def test_no_trusted_link_preserves_single_image_classification(monkeypatch):
+    monkeypatch.setitem(sky.REGISTERED_AREA, ("a", "mask"), hashlib.sha256(bytes([1]) * 128**2).hexdigest())
     from ml.eval import coc_reviewed_sky as guarded
 
     class Model(torch.nn.Module):
@@ -149,5 +152,12 @@ def test_no_trusted_link_preserves_single_image_classification():
     labels, a = guarded.classify(Model().eval(), None, now, roi, spec)
     same, b = guarded.classify(Model().eval(), None, now, roi, spec, prior, predecessor_id="one")
     assert torch.equal(labels, same) and a["report"]["estimate"] == 1
-    assert b["method"] == "rgb" and b["report"]["abstain"] == ["suspected_repeat"]
+    assert b["method"] == "rgb" and b["report"] == a["report"]
+    assert b["history"] == "unverified_payload"
+    def stamp(x):
+        return sky.evidence.Capture(x.identifier, x.camera, x.geometry, x.captured.isoformat(),
+                                    sky.evidence.pixels(x.rgb))
+    _, c = guarded.classify(Model().eval(), None, now, roi, spec, prior, predecessor_id="one",
+                            link=sky.evidence.Link(stamp(now), stamp(prior)))
+    assert c["report"]["abstain"] == ["suspected_repeat"]
     assert b["report"]["runtime_eligible"] is False

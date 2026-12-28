@@ -8,6 +8,7 @@ pixel-level comparisons and use a separate interpolation before argmax.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import math
 
 import numpy as np
@@ -20,6 +21,26 @@ from ml.train import coc_temporal as temporal
 
 SIZE = temporal.SIZE
 MARGIN = math.log(3)  # 3:1 conditional softmax odds, not a calibrated probability
+
+# Independent registration for this public camera. Generated from the archive
+# pinned by coc_prevalence.MASKS_SHA by applying content_zones(mask) > 0.
+# Hash row-major one-byte booleans on the model grid, independent of labels.
+REGISTERED_AREA = {
+    ("LenghuSky-8", "mask_2018-05-01-00-02-44"): "a84502058cf95cf08c746f4c3905c2deffd3368ad7f5ec2eeaf4dad7a0f0dc7a",
+    ("LenghuSky-8", "mask_2018-09-27-19-19-49"): "70a9b6a75be740d9ffa4ecb981481e6d4626c892afacb08215ca68034a734a5b",
+    ("LenghuSky-8", "mask_2019-04-24-15-39-36"): "6aa031343395b99c0d2cd1ead8101c4d112c70110bbbbc30fd0533d66e4e648d",
+    ("LenghuSky-8", "mask_2019-06-26-18-23-18"): "92abb3eb211bacc93eafb1ecf573709ca829a913bd50ecaad7e488f062fd4a0b",
+    ("LenghuSky-8", "mask_2019-07-05-11-59-14"): "ac60365a92cd26034dfb5162660d2da675a08bfe803bc9812d6ea08bb261a318",
+    ("LenghuSky-8", "mask_2020-08-26-17-24-23"): "4b51513654e491b6e17b6f88e554c9d700f7c7f53a1b993c1cdd4103b5c81aa6",
+    ("LenghuSky-8", "mask_2020-09-16-15-30-23"): "3c399e3dc5d3f7df7761dd7d6abace32fe7e7c737c34d34be82cdbb9369664ed",
+    ("LenghuSky-8", "mask_2020-09-23-12-18-53"): "7a168e778e6f46d8880e1c16345db72f07610f4a6acf7e10c0fa6b27f852be94",
+    ("LenghuSky-8", "mask_2020-10-18-14-31-56"): "1f542de1a2c0131142a18edb79cd87dc4569f2427a51f32e394be62432c677dd",
+    ("LenghuSky-8", "mask_2021-05-10-14-39-39"): "31eb2bd0e1d062b2552364393244a86a99dcc3220f764a8f65eac87e1a0c1d0f",
+    ("LenghuSky-8", "mask_2022-06-01-19-41-30"): "cc24ab163937c5f03579ec1d987c4f4cb5e216c1de79599bf9c7c2078c96d625",
+    ("LenghuSky-8", "mask_2023-03-27-11-15-06"): "b02c6710202a5356a16dc837288a4cba879400bebb75dae115c42d2ac9605b64",
+    ("LenghuSky-8", "mask_2023-09-27-18-09-48"): "071249a11b62d14983893f612c1a7627725ffff6397e0dc86157da8e9133d094",
+    ("LenghuSky-8", "mask_2023-09-27-20-47-06"): "875a41beb74fefa5413134537ce5ba15033a37be05843f38ccd5cd7a65aedce1",
+}
 
 
 @dataclass(frozen=True)
@@ -72,12 +93,7 @@ def smoothed_copy(now, previous):
     return bool(torch.quantile((low-low.median()).abs(), .95) <= 1.5)
 
 
-def reason(now, previous, predecessor_id):
-    """Screen clocks, repeats and translations, without attesting payloads.
-
-    The expected ID is supplied by a separately verified ordered capture
-    index. The prior frame cannot prove its own identity.
-    """
+def _metadata(now, previous, predecessor_id):
     if not base.valid(now.rgb):
         raise ValueError("No usable current exposure")
     if previous is None:
@@ -96,6 +112,10 @@ def reason(now, previous, predecessor_id):
         return status
     if age < 1.0:
         return "invalid_age"
+    return "paired"
+
+
+def _content(now, previous):
     duplicate = integrity.screen(now.rgb, previous.rgb)
     if duplicate:
         return duplicate
@@ -122,12 +142,22 @@ def reason(now, previous, predecessor_id):
     return "paired"
 
 
+def reason(now, previous, predecessor_id):
+    """Unattested diagnostic for image-only challenge runs. Never release on this alone."""
+    status = _metadata(now, previous, predecessor_id)
+    return _content(now, previous) if status == "paired" else status
+
+
 def verified_reason(now, previous, expected, link):
-    """The caller supplies the link from a separate ordered capture record."""
-    status = reason(now, previous, expected)
-    if status == "paired" and (not isinstance(link, evidence.Link) or not link.matches(now, previous)):
+    """Only an independently indexed payload can trigger a content-based veto."""
+    status = _metadata(now, previous, expected)
+    # Eligibility can identify an exact duplicate before the image diagnostics.
+    # A forged repeat must not change the current-only release decision.
+    if status not in ("paired", "duplicate"):
+        return status
+    if not isinstance(link, evidence.Link) or not link.matches(now, previous):
         return "unverified_payload"
-    return status
+    return _content(now, previous) if status == "paired" else status
 
 
 def verified_area(now, roi):
@@ -136,7 +166,9 @@ def verified_area(now, roi):
         return False
     a = roi.active
     return (isinstance(a, torch.Tensor) and a.device.type == "cpu" and a.dtype == torch.bool
-            and a.shape == (SIZE, SIZE) and bool(a.any()))
+            and a.layout == torch.strided and a.shape == (SIZE, SIZE) and bool(a.any())
+            and REGISTERED_AREA.get((roi.camera, roi.geometry))
+            == hashlib.sha256(a.contiguous().numpy().tobytes()).hexdigest())
 
 
 def finite_logits(x, shape):

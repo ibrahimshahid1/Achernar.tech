@@ -20,7 +20,8 @@ def bind(now, prior):
 
 
 @pytest.fixture
-def pair():
+def pair(monkeypatch):
+    monkeypatch.setitem(sky.REGISTERED_AREA, ("a", "roi"), hashlib.sha256(bytes([1]) * 128**2).hexdigest())
     rng = torch.Generator().manual_seed(123)
     x = torch.rand(3, 128, 128, generator=rng)*.6+.2
     now = base.Exposure("two", "a", "roi", datetime(2026, 1, 2, 12, 0), x)
@@ -135,8 +136,11 @@ def test_optional_current_head_does_not_receive_the_prior(pair):
 
 def test_unknown_area_never_gives_percentage(pair):
     now, prior, roi = pair
+    swapped = roi.active.clone()
+    swapped[1, 1] = False
     for bad in (None, replace(roi, camera="other"), replace(roi, geometry=""),
-                replace(roi, active=~roi.active), replace(roi, active=roi.active.float())):
+                replace(roi, active=~roi.active), replace(roi, active=roi.active.float()),
+                replace(roi, active=swapped)):
         _, d = sky.classify(RGB().eval(), Head().eval(), now, bad, prior, predecessor_id="one", link=bind(now, prior))
         assert d["history"] == "unverified_geometry"
         assert d["camera"] is None and d["report"]["estimate"] is None
@@ -169,6 +173,9 @@ def test_cutoffs_and_ambiguity(pair):
 def test_missing_or_stale_payload_never_enables_history(pair):
     now, prior, roi = pair
     a = bind(now, prior)
+    for stale in (replace(prior, rgb=now.rgb), replace(prior, rgb=now.rgb + .01)):
+        assert sky.verified_reason(now, stale, "one", a) == "unverified_payload"
+        assert sky.verified_reason(now, stale, "one", bind(now, stale)) in ("duplicate", "near_duplicate")
     model, head = RGB().eval(), Head().eval()
     expected, _ = sky.classify(model, None, now, roi)
     for link in (None, replace(a, previous=None), replace(a, now=replace(a.now, camera="b")),
