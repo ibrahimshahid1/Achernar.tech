@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'unsafe-inline'; img-src 'self' file:; script-src 'self' file:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Public sky review • Achernar</title>
+<style>
+:root{color-scheme:dark;--ink:#f0f7fb;--muted:#a7bdcb;--border:#2b3e4a;--surface:#101f2a;--sea:#86e3c7;--amber:#f4c075;--rose:#ec97a5}
+*{box-sizing:border-box}
+body{margin:0;background:#0a131c;color:var(--ink);font:15px/1.51 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1264px;width:92%;margin:0 auto;padding:23px 0 50px}
+a{color:var(--sea);text-underline-offset:4px}a:focus-visible,select:focus-visible{outline:3px solid var(--sea);outline-offset:3px}
+header,.row,nav,.head,.end,.title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--border);padding-bottom:18px}.brand{display:flex;align-items:center;gap:11px;letter-spacing:.18em;font-size:13px;font-weight:690}
+.brand b{color:var(--sea);font-size:20px}.over{letter-spacing:.14em;text-transform:uppercase;font-size:11px;color:var(--sea);font-weight:650}
+.tag{color:var(--muted);font-size:13px;font-weight:500}.title{margin:30px 0 21px;gap:20px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,3.6vw,47px);line-height:1.12;letter-spacing:-.04em;margin-bottom:7px}
+p,small,.sub{color:var(--muted)}h2{font-size:23px;letter-spacing:-.025em;font-weight:620}
+h3{font-size:19px;font-weight:610;letter-spacing:-.02em}small{font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:25px;border:1px solid var(--sea);background:var(--sea);color:#082820;border-radius:7px;padding:11px 18px;text-decoration:none;font-weight:650;white-space:nowrap}.btn:hover{background:#acf6df}
+.grid{display:grid;grid-template-columns:1.24fr 1fr;gap:18px}
+section,aside{border:1px solid var(--border);border-radius:14px;min-width:0;padding:24px;background:var(--surface)}
+section h2,aside h2{margin-top:3px}section p,aside p{margin-top:6px;font-size:14px}
+#plot{margin:18px 0 15px}
+.range{margin:12px 0 15px}.range .row{font-size:14px;font-weight:570}.num{font-weight:650;color:var(--tone)}
+.track{width:100%;height:14px;position:relative;margin-top:7px;background:#203541;border-radius:4px}
+.track:after{content:'';position:absolute;left:58.8235%;top:-3px;height:20px;border-left:1.5px dashed white}
+.track i{position:absolute;inset-block:0;border-radius:4px;background:var(--tone)}
+.key{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:-6px 0 2px}
+.call{margin-top:12px;border-top:1px solid var(--border);padding-top:13px}
+.call b{font-size:17px;letter-spacing:-.018em;color:var(--amber)}.call p{margin-top:3px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.frame{display:block;color:var(--ink);border-radius:8px;overflow:hidden;border:1px solid var(--border);background:#0a131b;text-decoration:none}
+.frame:hover,.card:hover{border-color:var(--sea)}.frame img{width:100%;aspect-ratio:1;display:block;object-fit:cover}
+.frame span{display:flex;justify-content:space-between;padding:7px 10px;font-size:13px}.frame b{color:var(--sea)}
+aside .over{color:var(--amber)}aside p strong{color:var(--ink)}
+#quality{display:grid;grid-template-columns:repeat(4,1fr);margin:21px 0 28px;padding:17px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.metric{padding:0 21px;border-left:1px solid var(--border)}.metric:first-child{border:none;padding-left:0}.metric h3{font-size:25px;line-height:1.22;color:var(--sea)}.metric span{font-size:13px;color:var(--muted)}
+.head{margin:4px 0 16px}select{appearance:auto;background:var(--surface);padding:9px 12px;color:inherit;border:1px solid #45606e;border-radius:7px;font:inherit}
+nav label{font-size:14px;color:var(--muted)}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(194px,1fr));gap:14px}
+.card{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#101f2a;color:inherit;text-decoration:none}
+.card img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#060b10}.caption{padding:12px 13px}.caption .row{gap:5px;margin-bottom:6px}.caption small{display:block}
+.flag{color:var(--amber);font-size:12px}.clear{color:var(--sea)}.links{display:flex;flex-wrap:wrap;gap:15px;margin:12px 0}
+details{border:1px solid var(--border);border-radius:9px;padding:12px 16px;margin-bottom:26px}
+details p{max-width:96ch;margin:10px 0;font-size:14px}summary{cursor:pointer;color:var(--ink);font-weight:550}
+footer{margin:22px 0;font-size:13px;color:var(--muted)}
+@media(max-width:990px){.grid{grid-template-columns:1fr}#quality{grid-template-columns:1fr 1fr;gap:20px}.metric:nth-child(odd){border:0;padding:0}.pair{max-width:580px}}
+@media(max-width:550px){main{width:92%;padding:17px 0}.title{gap:12px;margin:23px 0}.brand{letter-spacing:.14em}section,aside{padding:18px}.range .row{font-size:13px;gap:3px}.metric{padding:0 0 0 14px}#quality{gap:15px}.metric h3{font-size:22px}.tag{font-size:12px}#cards{grid-template-columns:1fr 1fr;gap:10px}.caption{padding:8px}.card .row{display:block}.flag{display:block}.frame span{font-size:12px}nav{gap:5px}select{font-size:14px;max-width:100%}.links{gap:10px}}
+</style>
+<main>
+<header><div class="brand"><b>✦</b> ACHERNAR</div><div class="tag">LenghuSky-8 &nbsp; / &nbsp; Development images &nbsp; / &nbsp; Offline</div></header>
+<div class="title"><div><h1>Public sky review</h1><p id="intro">Inspect the original exposures before accepting any proposals.</p></div><a href="review.html" class="btn" id="start">Start reviewing <span>→</span></a></div>
+<div class="grid">
+<section>
+<div class="over">Cloud estimation error</div>
+<h2>Can we tell which model wins?</h2>
+<p>Full-camera mean absolute error, temporal minus single frame. Every gap may take any valid class. Values are percentage points.</p>
+<div id="plot"></div>
+<div class="key"><span>← Temporal better</span><span>Single frame better →</span></div>
+<div class="call"><b id="answer"></b><p id="width"></p></div>
+</section>
+<aside>
+<div class="over">Where agreement broke down</div>
+<h2>Check the shared mistakes first</h2>
+<div class="pair" id="pair"></div>
+<p id="explanation"></p>
+</aside>
+</div>
+<div id="quality"></div>
+<details>
+<summary>How to read the ranges and check a draft</summary>
+<p id="how"></p>
+<p>Open a frame, compare it with its earlier exposure and mark what you can identify. The draft starts blank. Preview disagreements, changes between passes, or all proposals. A repeated texture can reveal contamination. Mark a region blocked only when you cannot judge the sky there.</p>
+<p>The copy button requires confident agreement in both passes, no conflicts on confidently reviewed published pixels in either pass, and some published support for the proposed class in that image. It fills empty pixels only. This is a conservative review aid. Published areas may differ from still-open ones.</p>
+<p>Export your own draft before closing. Store it separately from the following provisional files. Importing a full proposal would fill uncertain areas with guesses. There is no automatic training, publishing or upload.</p>
+<div class="links"><a href="drafts/screened.json" download>Screened draft</a><a href="drafts/consensus.json" download>Confident draft</a><a href="drafts/majority.json" download>All proposals</a><a href="provenance.json" download>File checksums</a></div>
+</details>
+<div class="head"><div><h2>Review queue</h2><p>Frame numbers follow the original priority list.</p></div>
+<nav><label for="sort">Order</label><select id="sort"><option value="review">Review first</option><option value="rank">Original priority</option><option value="disagree">Most disagreement</option><option value="remaining">Remaining uncertainty</option></select></nav></div>
+<div id="cards"></div>
+<footer>Public development images only. Model predictions stay hidden during review. Results on these selected frames cannot establish performance on new nights.</footer>
+</main>
+<script src="data.js"></script><script src="index.js"></script></html>

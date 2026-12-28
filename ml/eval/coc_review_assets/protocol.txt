@@ -1,0 +1,22 @@
+Review every numbered current image in raw/ independently. Each public LenghuSky-8 development frame is a 512 by 512 PNG. The purpose is to propose regions for later adjudication. Work only with the supplied anonymous image files and this guide. Do not consult human annotations, model predictions, other reviewers, source identifiers, holdouts or previous studies. Never use the images or drafts for training.
+
+Use the survey classes
+0  Clear sky including the Milky Way or stars
+1  Cloud including visible thin cloud and cloud that impairs observing
+2  Contamination that prevents judging the sky, such as dirt, dew, glare, saturation or snow
+
+Review the entire disk. The importer will lock previously annotated pixels, inconsistent source regions and the area outside the camera footprint. For ambiguous areas give a tentative class with sure=false. Keep this setting for unclear boundaries, noise and uncertain veils. Brightness or a lack of motion alone cannot establish obstruction. A mark that leaves the sky interpretable does not automatically count as blocked.
+
+Where a previous/ directory is supplied, examine its matching earlier exposure for each numbered frame. context.json gives the elapsed time in seconds and any other same-day exposures in raw/. Compare patterns across images to distinguish evolving cloud from stationary contamination. Record only the current exposure and mention your comparison in the note.
+
+Return one UTF-8 proposals.json in your own assigned directory. It must have exactly one entry for each image, using the file stem as the key. A single example follows.
+
+{"001":{"base":0,"sure":true,"paint":[[1,false,"p",117,149,130,230,160,172],[2,true,"e",230,200,51,20],[0,true,"r",230,260,280,281]],"note":"Describe specific evidence and uncertainty."}}
+
+The base applies everywhere first. Apply paint in order, allowing later shapes to replace earlier ones. An empty paint list is valid for a uniform field. Each shape starts with integer class, Boolean certainty and one of the following codes.
+
+p  Filled polygon with three or more x,y pairs
+e  Filled ellipse with center x,y and radii rx,ry
+r  Filled rectangle from x1,y1 to x2,y2
+
+Use integers 0 through 511 with origin at top left, x increasing rightward and y downward. Use positive radii. Include a brief visual rationale for each frame without extra fields.
