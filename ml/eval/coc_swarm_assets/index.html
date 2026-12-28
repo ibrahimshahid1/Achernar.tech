@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; img-src 'self' file:; style-src 'self' file: 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Achernar · Public sky review</title>
+<link href="atlas.css" rel="stylesheet">
+<script defer src="data.js"></script>
+<script defer src="view.js"></script>
+</head>
+<body>
+<header>
+ <div class="frame mast">
+  <a class="brand" href="#results" aria-label="Achernar results"><svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="currentColor" opacity=".48"/><path fill="currentColor" d="M18 0l2.6 14.5L31 18l-10.4 2.7L18 36l-2.7-15.3L5 18l10.3-3.5Z"/><circle fill="#f7c17e" cx="28.5" cy="7" r="2.2"/></svg>ACHERNAR</a>
+  <nav aria-label="Review"><a href="#results">Findings</a><a href="#atlas">Sky atlas</a><a href="#checks">Validation</a><a href="#files">Data</a></nav>
+  <span class="flag">Public development</span>
+ </div>
+</header>
+<main class="frame">
+<noscript>Enable JavaScript to read the offline charts and masks.</noscript>
+<div class="error" id="error" hidden role="alert"></div>
+<section id="results">
+ <div class="kicker"><span class="dot"></span> Cloud cover &nbsp; / &nbsp; LenghuSky-8 &nbsp; / &nbsp; <span id="size"></span></div>
+ <h1>How much does the previous image help?</h1>
+ <p class="lead" id="headline"></p>
+ <div class="split">
+ <article class="panel">
+  <div class="spread">
+   <h2>Change in cloud error</h2>
+   <label>Reporting rule <select id="arm"><option value="original">Original</option><option value="guarded">History checks</option><option value="warnings">Preserve warnings</option></select></label>
+  </div>
+  <p id="population"></p>
+  <div id="intervals" aria-live="polite"></div>
+  <div class="spread flanks"><span>← Lower error with history</span><span>Lower error from current image →</span></div>
+  <div class="rule"></div>
+  <div class="controls">
+   <label>Proposals <select id="method"><option value="supported">Supported interiors</option><option value="complete">All suggestions</option><option value="strict">Strict interiors</option><option value="majority">Initial majority</option></select></label>
+   <label>Allow for <select id="budget"><option value="max_percent_per_image">Pixel mistakes</option><option value="failed_episodes">Failed episodes</option></select></label>
+   <label><span id="levelLabel">Per image</span> <select id="level"></select></label>
+  </div>
+  <p id="conclusion" class="conclusion"></p>
+  <p class="small">The bars bound the difference in mean absolute error in percentage points (pp). Negative values favor the temporal classifier. All three seeds share one sky state per image. Each episode has equal weight. The ranges describe missing labels. They do not measure sampling error.</p>
+ </article>
+ <aside class="panel preview">
+  <div class="spread"><h2>Inspect the evidence</h2><span class="code" id="sampleLabel"></span></div>
+  <a id="sampleLink" class="shot previewShot" href="#atlas" aria-label="Inspect featured image"><img id="previewRaw" width="512" height="512" alt="Current all-sky exposure"><canvas id="previewMask" width="512" height="512" aria-hidden="true"></canvas></a>
+  <div class="legend"><span class="clear">Clear</span><span class="cloud">Cloud</span><span class="block">Obstructed</span></div>
+  <p id="featureText"></p>
+  <div class="spread"><div class="controls"><button type="button" id="featureBack" aria-label="Previous example">←</button><button type="button" id="featureNext" aria-label="Next example">→</button></div>
+   <a id="featureOpen" href="#atlas" class="accent">Open image ↗</a></div>
+ </aside>
+ </div>
+ <div class="duo">
+  <article class="panel"><div class="kicker">Review design</div><h2>From the first 50 to the full queue</h2><p id="pilotReason"></p><div id="stages"></div><p class="small">The priority queue targets model disagreements. It cannot represent the frequency of cloud or contamination on a typical night.</p></article>
+  <article class="panel"><div class="kicker">Coverage and agreement</div><h2>What the readers could resolve</h2><p id="supportedText"></p><div id="overviewPerformance"></div><a class="accent" href="#checks">Inspect the concealed controls ↗</a></article>
+ </div>
+</section>
+<section id="atlas" hidden>
+ <div class="kicker">Post-review atlas &nbsp; / &nbsp; Read-only</div>
+ <div class="spread title"><h1 id="captureTitle">Sky atlas</h1><span class="code" id="idCode"></span></div>
+ <div class="panel toolbar">
+  <div class="controls">
+   <label>Group <select id="cohort"><option value="all">All captures</option><option value="pilot">First 50</option><option value="additional">Additional images</option><option value="other_episodes">Other nights</option><option value="contested">Reader dissent</option><option value="changed">Revised majority</option><option value="low">Control agreement below 50%</option><option value="fallback">Single-frame fallback</option></select></label>
+   <label>Order <select id="sort"><option value="rank">Original priority</option><option value="conflict">Most dissent</option><option value="control">Most control errors</option><option value="residual">Remaining uncertainty</option><option value="coverage">Least supported</option></select></label>
+   <label>Capture <select id="capture"></select></label>
+   <button id="back" aria-label="Previous capture">←</button><button id="forward" aria-label="Next capture">→</button>
+   <small id="place"></small>
+  </div>
+  <div class="controls">
+   <label>Reference <select id="reference"><option value="current">Current exposure</option><option value="prior">Earlier exposure</option><option value="context">Reference shown to readers</option><option value="known">All published labels</option><option value="concealed">Concealed control</option></select></label>
+   <label>Overlay <select id="overlay"></select></label>
+   <label>Opacity <input id="opacity" type="range" min="0" max="100" value="68"></label>
+   <button id="flip" type="button">Compare earlier</button>
+   <button id="turn" type="button" aria-pressed="false" hidden>Turn prior 180°</button>
+  </div>
+ </div>
+ <div id="noMatches" class="panel" hidden>No captures in this selection. Choose another group.</div>
+ <div id="inspection">
+ <div class="duo pair">
+  <figure><div class="shot" id="referenceShot"><img id="referenceImage" alt="Exposure for comparison" width="512" height="512"><canvas id="referenceLayer" width="512" height="512" aria-hidden="true"></canvas></div><figcaption id="referenceCaption"></figcaption></figure>
+  <figure><div class="shot" id="suggestionShot"><img id="currentImage" alt="Current exposure with review overlay" width="512" height="512"><canvas id="overlayLayer" width="512" height="512" aria-label="Select a pixel for its class votes"></canvas></div><figcaption id="overlayCaption"></figcaption></figure>
+ </div>
+ <div class="spread under"><div class="legend"><span class="clear">Clear</span><span class="cloud">Cloud</span><span class="block">Obstruction</span><span class="dispute">Disagreement</span><span class="revised">Revised</span></div><span class="small">Use ← → to browse. Select a pixel to inspect it.</span></div>
+ <div class="probe code" id="probe" aria-live="polite"></div>
+ <div class="spread"><div class="small" id="comparedWith"></div><div class="controls small" id="peers"></div></div>
+ <div class="duo">
+  <article class="panel"><div class="kicker">Reading the field</div><h2>Adjudicator’s reasoning</h2><p id="adjudicator"></p><div id="readerNotes"></div></article>
+  <article class="panel"><div class="kicker">Camera footprint</div><h2 id="area"></h2><div id="frameBreakdown"></div><p id="controlCaption"></p><p class="small" id="frameNote"></p></article>
+ </div>
+ </div>
+</section>
+<section id="checks" hidden>
+ <div class="kicker">Transfer check &nbsp; / &nbsp; Labels hidden during review</div>
+ <h1>How often did the readers agree with the survey?</h1>
+ <p class="lead">All frames in an observing episode share a concealed quadrant. A 16-pixel buffer separates that control from the visible labels. The survey favors easy regions, so agreement here can overstate accuracy in unmarked areas.</p>
+ <article class="panel">
+  <div class="spread"><h2>Controls at the native resolution</h2><div class="controls">
+   <label>Group <select id="checkGroup"></select></label>
+   <label>Reading <select id="checkMethod"></select></label></div></div>
+  <div id="metrics" class="metrics"></div>
+  <div id="matrix"></div>
+  <p id="checksNote"></p>
+  <p class="small">Rows show published classes. Columns show proposed classes. Coverage counts the control pixels given a class. Conditional agreement counts matches among those assigned. Overall recall counts every missed pixel, including abstentions.</p>
+ </article>
+ <div class="duo">
+ <article class="panel"><div class="kicker">What changes with the fourth review?</div><h2>Different readings of the same field</h2><div id="allMethods"></div><p class="small">A, B and C worked in separate sessions with the same model family. The adjudicator saw their maps and explanations. Shared errors remain possible, even under unanimity.</p></article>
+ <article class="panel"><div class="kicker">Watch list</div><h2>Largest control disagreements</h2><p>These are known pixels where the selected reading conflicts with the concealed survey labels. Open an image to compare.</p><div id="misses"></div><p class="small">Ranking uses the number of wrong assignments. Unassigned control pixels have their own column in the matrix.</p></article>
+ </div>
+ <article class="panel standalone">
+  <div class="kicker">Exploratory comparison &nbsp; / &nbsp; Same concealed pixels</div>
+  <h2>How much can the visible labels explain on their own?</h2>
+  <p id="matchedHeadline"></p>
+  <div id="baselines"></div>
+  <p id="matchedNote"></p>
+  <p id="filterBound"></p>
+  <p class="small">One comparison assigns the most common displayed class to every pixel. Another copies the nearest displayed label by Euclidean distance. The agreement filter keeps a reader suggestion only where the nearest label matches. It was devised after the first 50 and never changes the nine review layers. Both simple comparisons ignore the photographs.</p>
+  <p class="small">Fraction errors compare displayed + newly assigned controls against displayed + all eligible concealed controls. Pixels in the 16-pixel buffer are omitted. The calculation averages within episodes first. It assesses the known part of the camera only.</p>
+ </article>
+ <article class="panel standalone">
+  <div class="kicker">Exploratory check &nbsp; / &nbsp; Original reporting rule</div>
+  <div class="spread"><h2>Can the drawings recover a known range?</h2><label>Allow mistakes per image <select id="recoveryBudget"><option value="0">0%</option><option value="5">5%</option><option value="10">10%</option></select></label></div>
+  <p id="recoveryLead"></p>
+  <div id="recoveryTable"></div>
+  <p class="small">Each row restores the exact same pixels twice, once with their published classes and once with the suggested classes. An image loses an endpoint if a suggestion rules out a value the survey permits. The total shift adds up those inward movements before errors from different images can cancel. Fewer losses can reflect lower coverage.</p>
+  <p class="small">This check keeps every other survey label, including the buffer. It requires displayed clear or cloudy sky. All untested images, calls and weights stay fixed. The error allowance applies to the suggested classes only. <a href="download/recovery-protocol.txt">Read the design ↗</a></p>
+ </article>
+ <article class="panel standalone">
+  <div class="spread"><h2>Would the reporting rule miss a bad estimate?</h2><label>Assume correct <select id="riskMethod"></select></label></div>
+  <p id="riskIntro"></p><div id="risks"></div>
+  <p class="small">A bad estimate has over 25 pp of cloud error or comes from a camera over 30% obstructed. All reports count here, including cases without published visible sky. The comparison of error changes on the Findings page needs some published sky. The median requires all three seeds to issue estimates and counts each capture once.</p>
+ </article>
+</section>
+<section id="files" hidden>
+ <div class="kicker">Offline data &nbsp; / &nbsp; Development use only</div>
+ <h1>Take the review with you</h1>
+ <p class="lead">The review preserves all published and protected pixels. Every new mark is a machine suggestion. The files are separate from operator drafts, training data and release decisions.</p>
+ <div class="duo">
+ <article class="panel"><h2>Evidence and drawings</h2>
+  <a href="download/sky-review.zip" download class="primary">Download the data bundle ↓</a>
+  <p>Includes per-image counts, all nine proposal layers, the three reader maps and adjudicator edits, pilot results, methods and audit results. The bundle also contains the exploratory checks. It omits the original photographs.</p>
+  <div id="fileLinks"></div>
+ </article>
+ <article class="panel"><h2>How to read the masks</h2>
+  <p>The coordinate origin is the upper left of a 512 × 512 exposure. Each JSON run contains a start index, a length and a class. The zero-based index is 512 × row + column. Clear is 0, cloud is 1, and obstruction is 2. Omitted pixels receive no new label.</p>
+  <p>The NumPy file contains three arrays in priority order, with shape (images, 512, 512). Each unsigned byte is a proposal or 255 for no addition. The arrays are named <code>complete</code>, <code>supported</code> and <code>strict</code>. Use <code>public_id</code> to join records.</p>
+  <p>Supported interiors require at least two confident initial readers, no confident initial opposition and a confident adjudicator who agrees. Strict interiors require all four to agree confidently. Each rule excludes pixels within three pixels of a class or confidence boundary in the drawings.</p>
+  <p>For complete suggestions a confident adjudicator prevails. If tentative, the adjudicator breaks three-way splits and the initial majority stands elsewhere. These masks include guesses.</p>
+  <a href="download/rules.txt">Read the pre-scoring decisions ↗</a>
+  <p><a href="download/corroboration.txt">Read the follow-up control design ↗</a></p>
+ </article>
+ </div>
+ <article class="panel standalone"><h2>Provenance</h2><p>The imagery and original partial labels come from Yicheng Rui and colleagues, <cite>LenghuSky-8</cite> (arXiv:2603.16429, Appendix C). Only preselected public development exposures were reviewed. Readers saw the current capture, an earlier exposure and part of the existing survey mask where available. Nothing in this archive qualifies a model for the Canon R50.</p><p id="exposureCaveat"></p><p id="orientationCases"></p><p id="receipt" class="code"></p><a href="SHA256SUMS" download>File checksums ↓</a></article>
+</section>
+</main>
+<footer class="frame"><span>Achernar · Public sky review</span><span>Local analysis &nbsp; / &nbsp; No training approval</span></footer>
+</body>
+</html>

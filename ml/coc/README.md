@@ -947,6 +947,123 @@ forecast should have been released. Protected pixels can prevent the
 maximum possible reduction. A score near zero within 1e-9 percentage
 points is treated as rounding residue.
 
+### Reproduce the public development annotation campaign
+
+The queue contains 248 LenghuSky-8 development exposures. Each reader
+sees the current frame, an earlier capture and a subset of the original
+survey labels. Time order does not establish registration. Check the
+horizon, orientation, field of view and fixed marks before interpreting
+an earlier exposure. Use the current image alone when necessary. The
+separate reporting rule can veto history even when an earlier image is
+useful to a visual reviewer.
+
+Use a new SSD run for each replay. The archived `ibr108-swarm` directory
+provides `audit/`, the anonymized reader materials in `packet/readers/`,
+raw drawings and arbitration in `packet/returns/`, the assignment and
+renderer hashes, and the two sealed JSON records. Keep its files intact.
+No command below writes into the original review or into a survey mask.
+Use the COC Python environment. The spatial comparison additionally
+uses SciPy from `ml/requirements-public-data.lock.txt`.
+
+```bash
+set -euo pipefail
+root=/scratch/achernar_ml_runs/achernar-coc-runs
+ref="$root/ibr108-swarm"
+name="ibr108-replay-$(date -u +%Y%m%dT%H%M%SZ)"
+out=$(python3 -m ml.run_storage coc "$name")
+history="$root/legacy-ibr78/ibr94-source"
+policy="$root/ibr104-review2"
+common=(--packet "$ref/packet" --audit "$ref/audit" --history "$history")
+inputs=("${common[@]}" --runs "$root/legacy-ibr78/ibr100" --policy "$policy")
+python -m ml.eval.coc_anchored_inputs --audit "$ref/audit" --history "$history" --output "$out/inputs"
+cmp "$ref/packet/inputs.json" "$out/inputs/inputs.json"
+(cd "$ref" && sha256sum --quiet -c reader-inputs.sha256)
+
+python -m ml.eval.coc_swarm seal --packet "$ref/packet" --count 50 --output "$out/sealed-50.json"
+python -m ml.eval.coc_swarm seal --packet "$ref/packet" --count 248 \
+  --pilot "$out/sealed-50.json" --output "$out/sealed-248.json"
+for n in 50 248
+do
+  cmp "$ref/sealed-$n.json" "$out/sealed-$n.json"
+  python -m ml.eval.coc_swarm_score "${inputs[@]}" --sealed "$out/sealed-$n.json" \
+    --sha256 "$(sha256sum "$ref/sealed-$n.json" | cut -d' ' -f1)" --output "$out/study$n"
+  cmp "$ref/study$n/summary.json" "$out/study$n/summary.json"
+done
+
+study=$(sha256sum "$ref/study248/summary.json" | cut -d' ' -f1)
+pilot=$(sha256sum "$ref/study50/summary.json" | cut -d' ' -f1)
+python -m ml.eval.coc_swarm_transfer "${inputs[@]}" --previous "$policy/work" \
+  --study "$out/study248" --sha256 "$study" --output "$out/transfer"
+cmp "$ref/transfer248/transfer.json" "$out/transfer/transfer.json"
+python -m ml.eval.coc_swarm_view "${common[@]}" --policy "$policy" \
+  --runs "$root/legacy-ibr78/ibr100" \
+  --study "$out/study248" --sha256 "$study" --pilot "$out/study50" --pilot-sha256 "$pilot" \
+  --transfer "$out/transfer" --transfer-sha256 "$(sha256sum "$ref/transfer248/transfer.json" | cut -d' ' -f1)" \
+  --output "$out/atlas"
+(cd "$out/atlas" && sha256sum --quiet -c SHA256SUMS)
+```
+
+The byte comparisons assume the archived code and dependency versions.
+Open `atlas/index.html` offline. `download/sky-review.zip` contains the
+machine suggestions, counts, decisions and provenance. Only the local
+atlas includes photographs. The exports use the development draft schema.
+They grant no human, training, acceptance or live-report status.
+
+Use `np.load("proposals.npz", allow_pickle=False)` on the NumPy export.
+Arrays `complete`, `supported` and `strict` have shape (images, 512, 512).
+Join by `public_id` and check `rank`, `revision` and `training_approved`.
+Clear, cloud and obstruction are 0, 1 and 2. A value of 255 means no
+proposal, including existing survey labels, protected pixels, positions
+outside the camera or abstentions. Never interpret that value as clear.
+
+For a new reading of the **same** archived inputs, copy only the reader
+materials, rules, assignment text and renderer files into a fresh tree.
+Reuse the exact manifest and its directory layout. Keep the survey
+references outside reviewer access. Do not show any reader priority
+ranks, sealed work, previous scores or the post-review atlas. The
+original resolution is 512 × 512. Group 0 covers the first 50 and
+groups 1 through 6 have 33 exposures each. Readers a, b and c work in
+separate sessions. After all three write their group files, run
+`python -m ml.eval.coc_swarm prepare --packet "$work/packet" --group "$g" --instructions "$work/adjudicate.txt"`.
+The archived `votes.cjs` renders the three categorical planes and
+disagreement panel with Playwright using `SWARM_ROOT="$work"` and the
+group number as the first argument. Give each assigned adjudicator
+its own votes, source cards and notes. It can start from a reader's
+drawing, amend it or draw a new one. A fourth review with access to
+the earlier maps does not count as an independent vote. Freeze and
+score the pilot before deciding whether to extend. Use freshly issued
+checksums for a new set of drawings. The byte comparisons above apply
+only to a replay of the archived decisions.
+
+One hash-selected quadrant per observing episode is withheld from
+every reader. An additional 16-pixel margin separates its test pixels
+from displayed labels. The full interpretation includes guesses.
+Supported interiors require a confident adjudicator, at least two
+confident matching first readers and no confident opposition. Strict
+interiors require four confident matches. Both apply a 7 × 7 minimum
+filter per class and clip to eligible pixels. A check against the nearest
+visible survey label is an exploratory veto only. On the same controls
+compare it to the unfiltered decisions, the earlier blind protocols and
+the nearest class alone. Accuracy on these conservative survey regions
+cannot identify error on unmarked pixels.
+
+The separate recovery test in the atlas withholds just the concealed
+survey labels from the original camera counts. It scores the rest of
+the survey, including the buffer unseen by readers, as fixed. It then
+compares replacing withheld cells with reviewer predictions versus the
+published classes on the exact same subset. It sums the inward movement
+of endpoints by frame so that errors in opposite directions cannot cancel.
+The same procedure allows up to 5% or 10% errors per frame. Images without
+displayed visible sky or concealed controls keep their original counts.
+No genuinely missing pixel is filled in this check.
+
+The error comparison fixes camera geometry, reporting decisions, episode
+weights and one latent truth across all seeds. The pixel budget permits
+up to the specified fraction of suggestions to be wrong in **each** image.
+The episode check restores all unknowns on the most influential dates
+without dropping their predictions. Neither test supplies a probability
+of model superiority. The original survey-only range remains authoritative.
+
 ## Transfer across the public camera eras (E9)
 
 Use the original E8 history directory, its read-only pairing database,
