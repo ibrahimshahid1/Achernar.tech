@@ -23,8 +23,8 @@ When a worker lacks that mount, stage a unique run and verify its transfer
 to node01. Preserve code hashes, split identities, seeds and commands with
 the results. Maintain backups of unique evidence separately from scratch.
 
-Use the SSD copies of the historical BGE and FQE experiments. The Mac
-BGE folder is retired. The Mac FQE folder is a historical copy. Use
+Use the SSD copies of the historical BGE and FQE experiments. Both Mac
+run folders have been retired. Do not recreate them for new work. Use
 `achernar-bge-runs/ibr105-mac-replay/ibr80-*` for the archived IBR-80
 inputs on Linux. This view resolves seven Mac data links and shares the
 original files, so treat it as read-only. New experiments go in a fresh
@@ -48,6 +48,20 @@ For the FQE 1.1.0 prototype, use the seed from the original training
 configuration (`mixed-s1`, seed 1). The archived staging metadata has an
 obsolete seed of 0. The installed metadata reference and CPU parity
 fixture are under `achernar-fqe-runs/ibr105-reference-20261228/`.
+To replay the nine development trials and classical comparison from
+saved predictions, follow `achernar-fqe-runs/ibr105-report-20261228T215705Z/REPLAY.md`
+on node01. Regenerate the report, selection and gate evidence together
+in an unused output directory. The original receipts contain historical
+absolute paths and hashes of the files to which they refer. This replay
+uses the recorded parity check. The separate CPU fixture exercises the
+archived ONNX file without retraining or installing a model.
+
+For recovery, the inventories, restore helpers and verified removal
+receipts are in `manifests/20261228/retire-{bge,fqe}-mac/` under the SSD
+root. Keep each helper with its own inventory and the shared parent
+`manifest.py`. The independent encrypted recovery copies are on the data
+drive. The archived Mac virtual environments contain links to Mac tools.
+Use the native Linux environments on node01.
 
 Earlier node01 cloud results live under `achernar-coc-runs/legacy-ibr78`.
 Keep training data on the data drive and production models in their
