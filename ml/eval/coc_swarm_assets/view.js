@@ -1,11 +1,21 @@
 "use strict";
 // All data are local. No network reads, storage mutations or user imports.
+if (typeof RESULTS === "undefined") {
+  const banner = document.getElementById("error");
+  banner.hidden = false;
+  banner.textContent = "Could not open the review data. Keep data.js and the frames folder beside index.html.";
+  throw new Error(banner.textContent);
+}
 const {summary, pilot, samples} = RESULTS;
 const el = id => document.getElementById(id);
 const say = (id, message) => { el(id).textContent = message; };
 const setHTML = (id, content) => { el(id).innerHTML = content; };
 const nfmt = value => value.toLocaleString("en-US");
-const pp = (n, digits = 2) => (n < 0 ? "−" : n > 0 ? "+" : "") + Math.abs(n).toFixed(digits);
+const pp = (n, digits = 2) => {
+  const size = Math.abs(n);
+  if (size < 1e-9) return (0).toFixed(digits);
+  return (n < 0 ? "−" : "+") + size.toFixed(Math.max(digits, Math.ceil(-Math.log10(size)) + 1));
+};
 const bounds = pair => pp(pair[0]) + " to " + pp(pair[1]) + " pp";
 const percentage = (x, digits = 1) => x == null ? "—" : (x * 100).toFixed(digits) + "%";
 const total = a => a.reduce((sum, x) => sum+x, 0);
@@ -58,14 +68,15 @@ function updateBounds() {
     ["Published labels only", original.free, "#a1b7d0"],
     ["First 50 · all suggestions", first.complete.free, "#98c5fc"],
     ["Supported interiors", estimates.supported.free, "#cbb3ff"],
-    [samples.length+" · all suggestions", estimates.complete.free, "#81e3d3"],
+    ["All suggestions · includes guesses", estimates.complete.free, "#81e3d3"],
     [methods[key]+" · "+amount, error, "#fac483"]
   ];
   const names = {original:"Existing RGB obstruction cutoff", guarded:"History verification and repeat vetoes",
     warnings:"Preserve obstruction warnings"};
   const interior = estimates.supported.free;
   say("headline", `The survey alone allows ${bounds(original.free)}. Accepting the supported interiors narrows the range to ${bounds(interior)}. ${decision(interior)}`);
-  say("population", `${names[arm]}. Fixed comparison of ${nfmt(original.cases)} calls on ${original.images} images across ${original.episodes} episodes.`);
+  const scope=RESULTS.inScope[arm];
+  say("population", `${names[arm]}. Fixed comparison of ${nfmt(original.cases)} calls on ${original.images} images across ${original.episodes} episodes. It includes ${scope.scored} reviewed images. Additional labels can narrow this range on ${scope.informative} of them.`);
   setHTML("intervals", rows.map(([name, pair, color]) => bar(name, pair, original.free, color)).join(""));
   const scenario = frac ? `Up to ${count}% of proposed pixels in each image may change class.` :
     `Any ${count} entire ${count===1?"episode":"episodes"} may revert to published labels alone.`;
@@ -82,8 +93,10 @@ function findings() {
   say("size", `${samples.length} images · ${full.episodes} episodes`);
   const pilotBounds = pilot.comparisons.original.results.complete.free;
   const gain = pilot.decision.remaining_pp.toFixed(2);
-  say("pilotReason", `Counting every suggestion as correct gave ${bounds(pilotBounds)} for the original comparison after 50 images. The next 198 could remove another ${gain} pp. The majority matched ${percentage(initial.hidden.majority.accuracy)} of concealed control pixels, enough to extend the review. Both rows below include guesses.`);
-  const steps = [["First 50",initial,pilot.comparisons.original.results.complete],["Full queue",full,results.complete]];
+  const next = samples.length>50 ? "We extended the review." : "The pilot met the criteria to continue.";
+  say("pilotReason", `Counting every suggestion as correct gave ${bounds(pilotBounds)} after 50 images. Either model could win. Another 198 images offered ${gain} pp of potential narrowing. The initial majority matched ${percentage(initial.hidden.majority.accuracy)} of concealed controls. ${next} The table includes guesses.`);
+  const steps = [["First 50",initial,pilot.comparisons.original.results.complete]];
+  if (samples.length>50) steps.push(["Full queue",full,results.complete]);
   setHTML("stages", table(["Stage","Pixels proposed","Width","Removed"], steps.map(([name,s,r]) =>
     [name, nfmt(s.eligible), r.width.toFixed(2)+" pp", percentage(r.reduction)])));
   say("supportedText", `The three initial readers disagreed on ${percentage(full.contested/full.eligible)} of open pixels. The fourth review changed the majority on ${nfmt(full.changed)} pixels. Only ${percentage(full.proposals.supported/full.eligible)} passed the supported-interior rule.`);
@@ -127,7 +140,7 @@ function overlay(id, frame, key, opacity) {
   const image = ctx.createImageData(512,512);
   if (key !== "raw") {
     const category = key === "conflict" ? 3 : key === "changes" ? 4 : null;
-    const data = frame.labels[key] || frame[key];
+    const data = frame.labels[key] || frame.filtered[key] || frame[key];
     for (const [offset, count, k] of data) {
       const [r,g,b] = palette[category ?? k];
       for (let i = 4*offset; i < 4*(offset+count); i+=4) {
@@ -182,7 +195,8 @@ const order = {
   coverage:r => total(r.proposals.supported)/r.eligible
 };
 let visible = [], current = null, frame = null, point = null, sequence = 0, referenceVersion = 0;
-const modes = {...methods, conflict:"Reader disagreement", changes:"Revised majority", raw:"Untinted current"};
+const modes = {...methods, matched_supported:"Supported · agreement filter", matched_complete:"All · agreement filter",
+  conflict:"Reader disagreement", changes:"Revised majority", raw:"Untinted current"};
 function label(id) {return el(id).selectedOptions[0].textContent;}
 function refreshOverlay() {
   if (!frame || frame.n !== current?.number) return;
@@ -205,7 +219,7 @@ function refreshOverlay() {
   say("referenceCaption",label("reference")+(old ? " · "+delay+" before current"+(turned?" · 180° display only":"") : ""));
   say("overlayCaption",label("overlay")+(selected==="raw" ? "" : " · open pixels only"));
   say("flip",old ? "Compare current" : "Compare earlier");
-  const mask = current.proposals[selected];
+  const mask = current.proposals[selected] || current.filtered[selected]?.counts;
   const amount = mask ? total(mask) : selected === "changes" ? current.changed :
     selected === "conflict" ? current.contested : 0;
   const cells = [["Survey labels",total(current.original)],["Protected conflicts",current.locked],
@@ -213,7 +227,8 @@ function refreshOverlay() {
   if (mask) cells.push(...mask.map((n,k) => ["↳ "+classNames[k],n]));
   setHTML("frameBreakdown",table(["Layer","Pixels","Of active camera"],
     cells.map(([k,n]) => [k,nfmt(n),percentage(n/current.support)])));
-  const error = current.hidden[selected] ? errors(current.hidden[selected]) : null;
+  const confusion = current.hidden[selected] || current.filtered[selected]?.hidden;
+  const error = confusion ? errors(confusion) : null;
   say("controlCaption", !error ? "Select a reading to reveal its agreement with the concealed control." :
     error.seen ? `On the concealed control, ${nfmt(error.correct)} of ${nfmt(error.seen)} classified pixels matched (${percentage(error.accuracy)}). ${nfmt(error.n-error.seen)} received no class.` :
       error.n ? "No control pixels were assigned under this rule." : "This quadrant contains no published control pixels.");
@@ -244,8 +259,10 @@ function probe() {
     say("probe",place+"Published "+classNames[truth].toLowerCase()+" · "+kind);
   } else if (at(frame.labels.complete) === null) say("probe",place+"Protected conflict");
   else {
-    say("probe",place+["a","b","c","fourth","complete","supported"].map(k =>
-      (k.length===1 ? k.toUpperCase() : k)+" "+(classNames[at(frame.labels[k])] || "open")).join("  ·  "));
+    const keys=["a","b","c","fourth","complete","supported"], selected=el("overlay").value;
+    if (!keys.includes(selected) && (frame.labels[selected] || frame.filtered[selected])) keys.push(selected);
+    say("probe",place+keys.map(k =>
+      (k.length===1 ? k.toUpperCase() : modes[k])+" "+(classNames[at(frame.labels[k] || frame.filtered[k])] || "open")).join("  ·  "));
   }
 }
 async function inspect(row) {
@@ -389,8 +406,8 @@ function compareRules(group) {
   say("matchedHeadline",`${groups[group]} · ${q.images} exposures have both visible and concealed survey labels. The cloud-fraction comparison requires visible sky in the reference and includes ${base.cloud?.images||0}.`);
   setHTML("baselines",table(cols,rows));
   const conf=q.conflicts.complete, agree=q.tests.matched_supported;
-  const veto=RESULTS.transfer.corroboration.supported;
-  say("filterBound",`Across the entire queue, the agreement filter would retain ${nfmt(veto.pixels)} supported suggestions. Assuming all were correct gives ${bounds(veto.comparisons.original.free)} for the original full-camera error comparison. This is a separate sensitivity check.`);
+  const {complete,supported}=RESULTS.transfer.corroboration;
+  say("filterBound",`Across all ${samples.length} images the filter retained ${nfmt(complete.pixels)} suggestions. If correct, they give ${bounds(complete.comparisons.original.free)} for the original camera comparison. Filtering the supported interiors retained ${nfmt(supported.pixels)} and gives ${bounds(supported.comparisons.original.free)}. Both are exploratory checks.`);
   if(conf) {
     const denom=conf.control_conflicts;
     const nearest=denom ? percentage(conf.nearest_correct/denom) : "—";
@@ -403,12 +420,18 @@ function recoveryCheck() {
   const t=RESULTS.recovery.groups[group];
   say("recoveryLead", `${groups[group]} · Hiding ${nfmt(t.pixels)} known pixels on ${t.images} images widens the range from ${bounds(t.survey)} to ${bounds(t.masked)}. We restored only controls where each method proposed a class. All genuinely missing pixels stayed open.`);
   const labels={...methods,nearest:"Nearest displayed label",matched_supported:"Supported · agreement filter"};
-  const rows=["complete","majority","supported","strict","nearest","matched_supported"].map(k=>{
+  const keys=["complete","majority","supported","strict","nearest","matched_supported"];
+  const rows=keys.map(k=>{
     const test=t.methods[k], trial=test.trials[budget];
     return [labels[k],percentage(t.pixels ? test.assigned/t.pixels : null),bounds(test.reference),bounds(trial.range),
-      trial.excludes_endpoint+" / "+test.images,trial.excess_pp.toFixed(3)];
+      trial.excess_pp.toFixed(3)];
   });
-  setHTML("recoveryTable",table(["Method","Coverage","Survey on subset","Suggestions on subset","Images losing an endpoint","Total shift (pp)"],rows));
+  setHTML("recoveryTable",table(["Method","Coverage","Survey on subset","Suggestions on subset","Total inward shift (pp)"],rows));
+  setHTML("endpointDetails",table(["Method","Images scored","Over budget","Cloud fraction endpoint lost¹","Error endpoint lost¹","Disjoint error ranges"],
+    keys.map(k=>{
+      const test=t.methods[k], trial=test.trials[budget];
+      return [labels[k],test.images,trial.errors_over_budget,trial.excludes_sky_endpoint,trial.excludes_endpoint,trial.disjoint];
+    })));
 }
 function validate() {
   const key = el("checkMethod").value, group = el("checkGroup").value;
@@ -464,6 +487,8 @@ function checks() {
 function files() {
   const names={"proposals.npz":"Three proposal masks per image · NumPy","exposures.csv":"Per-image counts · CSV","supported.json":"Supported suggestions · JSON",
     "complete.json":"All suggestions, including guesses · JSON","strict.json":"Strict suggestions · JSON",
+    "matched_supported.json":"Supported · agreement filter · exploratory JSON",
+    "matched_complete.json":"All · agreement filter · exploratory JSON",
     "sealed.json":"Review drawings, notes and hashes · JSON","summary.json":"Summary and sensitivity results · JSON",
     "records.json":"Controls by image · JSON","pilot.json":"First 50 · JSON",
     "transfer.json":"Comparison with spatial rules · JSON","recovery.json":"Recovery of known bounds · JSON",

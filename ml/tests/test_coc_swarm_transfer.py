@@ -105,6 +105,43 @@ def test_array_masks_keep_omitted_pixels_and_no_pickle(tmp_path):
         view.array_bundle(tmp_path / "bad.npz", records, drafts)
 
 
+def test_archived_adjudicator_text_must_match_all_assignments(tmp_path):
+    brief = tmp_path/"adjudicate.txt"
+    brief.write_text("Decide each frame.\n\nReview these IDs.\n")
+    packet = tmp_path/"packet"
+    for d in range(3):
+        task = packet/f"returns/0d{d}/assignment.txt"
+        task.parent.mkdir(parents=True)
+        task.write_text(brief.read_text() + f"00{d} 01{d}\n")
+    assert view.confirm_brief(packet, 50) == brief
+    task.write_text("A different instruction.\n002 012\n")
+    with pytest.raises(ValueError, match="instructions"):
+        view.confirm_brief(packet, 50)
+
+
+def test_secondary_filter_only_exports_agreements_on_unmarked_pixels():
+    pytest.importorskip("scipy.ndimage")
+    truth = np.array([[0, 255, 255, 1, 1, 255]], dtype=np.uint8)
+    exposed = np.array([[1, 0, 0, 0, 1, 0]], dtype=bool)
+    withheld = (truth < 3) & ~exposed
+    allowed = truth == c.UNKNOWN
+    layers = {
+        "complete": np.array([[0, 0, 2, 2, 0, 1]], np.uint8),
+        "supported": np.array([[0, 0, 255, 255, 0, 255]], np.uint8),
+    }
+    evidence = {
+        "rechecked": {"complete": [1, 1, 0], "supported": [1, 0, 0]},
+        "matrix": {"matched_"+k: [[0]*4, [0, 0, 0, 1], [0]*4] for k in layers},
+    }
+    # Column two proposes obstruction, so either nearest class must veto it.
+    output = view.agreement_layers(layers, truth, exposed, withheld, allowed, evidence)
+    assert output == {"matched_complete": [[1, 1, 0], [5, 1, 1]], "matched_supported": [[1, 1, 0]]}
+    assert layers["complete"].tolist() == [[0, 0, 2, 2, 0, 1]]
+    evidence["rechecked"]["complete"][2] = 1
+    with pytest.raises(ValueError, match="agreement filter"):
+        view.agreement_layers(layers, truth, exposed, withheld, allowed, evidence)
+
+
 def test_viewer_rejects_altered_marks_and_approval(tmp_path):
     marks = tmp_path/"drafts"
     marks.mkdir()

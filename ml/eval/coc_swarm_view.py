@@ -22,6 +22,7 @@ from ml.eval import (
     coc_swarm as swarm,
     coc_swarm_recovery as recovery,
     coc_swarm_score as score,
+    coc_swarm_transfer as comparison,
 )
 
 ASSETS = Path(__file__).with_name("coc_swarm_assets")
@@ -164,6 +165,33 @@ def verify_transfer(path, sha256, relation, plan):
     return evidence
 
 
+def confirm_brief(packet, count):
+    """The exported brief must match the text in every sealed assignment."""
+    brief = packet.parent / "adjudicate.txt"
+    instructions = brief.read_text().strip().splitlines()
+    for group in swarm.sealed_groups(count):
+        for slot in range(3):
+            task = packet / "returns" / f"{group}d{slot}" / "assignment.txt"
+            c.require(instructions and task.read_text().strip().splitlines()[:-1] == instructions,
+                      "The adjudicator instructions differ from the archived assignment")
+    return brief
+
+
+def agreement_layers(layers, truth, fit, hidden, allowed, evidence):
+    """Replay the exploratory veto with only the anchors shown to readers."""
+    _, nearest, _ = comparison.simple_rules(np.where(fit, truth, c.UNKNOWN))
+    control = hidden & (truth < 3)
+    result = {}
+    for key in comparison.RECHECK:
+        smaller, _ = comparison.corroborate(layers[key], nearest, truth, control, allowed)
+        name = "matched_" + key
+        c.require(score.counts(allowed, smaller) == evidence["rechecked"][key]
+                  and c.agreement(truth, smaller, control).tolist() == evidence["matrix"][name],
+                  "Different agreement filter")
+        result[name] = c.encode(smaller, allowed)
+    return result
+
+
 def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, transfer, transfer_sha256, runs, output):
     stats, records = verify_study(study, sha256)
     first, initial = verify_study(pilot, pilot_sha256)
@@ -178,8 +206,13 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
     protocol = packet.parent / "recovery-protocol.txt"
     swarm.checked(protocol, recovery.PROTOCOL)
     tables = c.load_json(swarm.checked(transfer / "frames.json", diagnostics["frames"]))
+    swarm.checked(Path(comparison.__file__), diagnostics["source"])
     items, order = c.queue(audit / "viewer", audit / "priority.csv", 248)
     studies, _, _, _ = score.policies(runs, policy, items, order)
+    in_scope = {}
+    for name, study_data in studies.items():
+        parts = [part for key, part in study_data["parts"].items() if key in records]
+        in_scope[name] = dict(scored=len(parts), informative=sum(p["gain"] > 1.e-9 for p in parts))
     recovered = dict(**swarm.FLAGS, schema="public-sky-recovery-v1", exploratory=True,
                      protocol=recovery.PROTOCOL, source=c.digest(Path(recovery.__file__).read_bytes()),
                      study=sha256, transfer=transfer_sha256,
@@ -202,7 +235,7 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
         "sealed.json": sealed,
         "rules.txt": packet.parent / "rules.txt",
         "reader.txt": packet / "readers" / "protocol.txt",
-        "adjudicator.txt": packet.parent / "adjudicate.txt",
+        "adjudicator.txt": confirm_brief(packet, len(records)),
         **{f"{k}.json": study / "drafts" / f"{k}.json" for k in swarm.SCENARIOS},
     }
     for name, file in copies.items():
@@ -214,6 +247,7 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
         payload = c.load_json((downloads / f"{key}.json").read_bytes())
         drafts[key] = {r["id"]: r["runs"] for r in payload["items"]}
     samples = []
+    filtered = {"matched_"+key: c.empty() for key in comparison.RECHECK}
     for n, item, row, image, prior, seconds, truth, active, allowed, hidden, fit in source.references(audit, history):
         if n not in reviews:
             continue
@@ -224,11 +258,16 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
         labels = {k: drafts[k].get(ident, []) for k in swarm.SCENARIOS}
         c.require(all(c.encode(layer, allowed) == labels[k] for k, layer in layers.items()),
                   "Rendering disagrees with distributed suggestions")
+        checks = tables[ident]
+        subset = agreement_layers(layers, truth, fit, hidden, allowed, checks)
+        for name, runs_list in subset.items():
+            if runs_list:
+                filtered[name]["items"].append(dict(id=ident, key=item["key"], runs=runs_list))
         a, b, d = [layers[k] for k in swarm.READERS]
         conflict = allowed & ((a != b) | (b != d))
         change = allowed & (layers["majority"] != layers["complete"])
         empty = np.zeros_like(truth)
-        panels = dict(id=ident, n=n, labels=labels,
+        panels = dict(id=ident, n=n, labels=labels, filtered=subset,
                       context=c.encode(truth, fit & active), concealed=c.encode(truth, hidden & active),
                       known=c.encode(truth, active), active=c.encode(empty, active),
                       conflict=c.encode(empty, conflict), changes=c.encode(empty, change),
@@ -237,8 +276,15 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
         (frames / f"{n}.png").write_bytes(image)
         (frames / f"{n}.jpg").write_bytes(prior)
         samples.append(dict(id=ident, route=route[row["name"]], rim=rim_agreement(gray(image), gray(prior)),
+                            filtered={k: dict(counts=checks["rechecked"][k.removeprefix("matched_")],
+                                              hidden=checks["matrix"][k]) for k in filtered},
                             **sample))
     c.require(len(samples) == len(records), "Missing visual record")
+    for name, payload in filtered.items():
+        counts = c.verify(payload, items)
+        expected = {r["id"]: r["filtered"][name]["counts"] for r in samples}
+        c.require(counts == {k: v for k, v in expected.items() if sum(v)}, "Changed filtered export")
+        c.save(downloads / (name+".json"), payload)
     samples.sort(key=lambda v: v["rank"])
     with (downloads / "context.csv").open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
@@ -251,7 +297,7 @@ def build(audit, history, packet, study, sha256, pilot, pilot_sha256, policy, tr
     array_bundle(downloads / "proposals.npz", records, drafts)
     bundle(downloads)
     script(output / "data.js", "const RESULTS=", dict(summary=stats, pilot=first, samples=samples,
-                                                       recovery=recovered,
+                                                       recovery=recovered, inScope=in_scope,
                                                        transfer=diagnostics, transferSha256=transfer_sha256,
                                                        sha256=sha256, pilotSha256=pilot_sha256), ";")
     hashes = {str(f.relative_to(output)): c.digest(f.read_bytes()) for f in output.rglob("*") if f.is_file()}

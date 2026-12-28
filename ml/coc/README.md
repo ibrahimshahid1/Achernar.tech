@@ -962,8 +962,8 @@ provides `audit/`, the anonymized reader materials in `packet/readers/`,
 raw drawings and arbitration in `packet/returns/`, the assignment and
 renderer hashes, and the two sealed JSON records. Keep its files intact.
 No command below writes into the original review or into a survey mask.
-Use the COC Python environment. The spatial comparison additionally
-uses SciPy from `ml/requirements-public-data.lock.txt`.
+Use the COC Python environment. The spatial comparison and atlas also
+use SciPy from `ml/requirements-public-data.lock.txt`.
 
 ```bash
 set -euo pipefail
@@ -1008,6 +1008,12 @@ Open `atlas/index.html` offline. `download/sky-review.zip` contains the
 machine suggestions, counts, decisions and provenance. Only the local
 atlas includes photographs. The exports use the development draft schema.
 They grant no human, training, acceptance or live-report status.
+The two additional JSON files `matched_complete` and `matched_supported`
+contain only the subsets that passed the exploratory nearest-label check.
+Keep them separate from the nine original layers. The seal binds the
+files it read. The independent browser replay in the run directory
+checks correspondence between source photos, drawings, rendered reader
+cards and vote maps.
 
 Use `np.load("proposals.npz", allow_pickle=False)` on the NumPy export.
 Arrays `complete`, `supported` and `strict` have shape (images, 512, 512).

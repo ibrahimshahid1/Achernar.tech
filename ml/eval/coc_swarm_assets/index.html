@@ -116,6 +116,7 @@
   <p id="matchedNote"></p>
   <p id="filterBound"></p>
   <p class="small">One comparison assigns the most common displayed class to every pixel. Another copies the nearest displayed label by Euclidean distance. The agreement filter keeps a reader suggestion only where the nearest label matches. It was devised after the first 50 and never changes the nine review layers. Both simple comparisons ignore the photographs.</p>
+  <p class="small">The two earlier review protocols on the first 50 did not show survey labels. Their results describe a different task. Differences can reflect access to partial labels as well as differences in judgment.</p>
   <p class="small">Fraction errors compare displayed + newly assigned controls against displayed + all eligible concealed controls. Pixels in the 16-pixel buffer are omitted. The calculation averages within episodes first. It assesses the known part of the camera only.</p>
  </article>
  <article class="panel standalone">
@@ -123,7 +124,10 @@
   <div class="spread"><h2>Can the drawings recover a known range?</h2><label>Allow mistakes per image <select id="recoveryBudget"><option value="0">0%</option><option value="5">5%</option><option value="10">10%</option></select></label></div>
   <p id="recoveryLead"></p>
   <div id="recoveryTable"></div>
-  <p class="small">Each row restores the exact same pixels twice, once with their published classes and once with the suggested classes. An image loses an endpoint if a suggestion rules out a value the survey permits. The total shift adds up those inward movements before errors from different images can cancel. Fewer losses can reflect lower coverage.</p>
+  <p class="small">Each row restores the same pixels twice, once with their published classes and once with the suggested classes. The total shift adds up the inward movements of the error bounds before errors from different images can cancel.</p>
+  <h3>How many images lost a possible value?</h3>
+  <div id="endpointDetails"></div>
+  <p class="small">¹ Counts include any loss at either end, even if the other end widened. A wrong label can rule out a possible cloud fraction while leaving the difference in model errors unchanged. A method can make fewer mistakes by covering fewer pixels. Over budget counts images where the actual number of misclassified controls exceeds the selected allowance.</p>
   <p class="small">This check keeps every other survey label, including the buffer. It requires displayed clear or cloudy sky. All untested images, calls and weights stay fixed. The error allowance applies to the suggested classes only. <a href="download/recovery-protocol.txt">Read the design ↗</a></p>
  </article>
  <article class="panel standalone">
@@ -139,14 +143,14 @@
  <div class="duo">
  <article class="panel"><h2>Evidence and drawings</h2>
   <a href="download/sky-review.zip" download class="primary">Download the data bundle ↓</a>
-  <p>Includes per-image counts, all nine proposal layers, the three reader maps and adjudicator edits, pilot results, methods and audit results. The bundle also contains the exploratory checks. It omits the original photographs.</p>
+  <p>Includes per-image counts, nine review layers, reader drawings, adjudicator edits, the pilot and validation results. Two separate exploratory drafts retain only suggestions that agree with the nearest displayed label. The original photographs are omitted.</p>
   <div id="fileLinks"></div>
  </article>
  <article class="panel"><h2>How to read the masks</h2>
   <p>The coordinate origin is the upper left of a 512 × 512 exposure. Each JSON run contains a start index, a length and a class. The zero-based index is 512 × row + column. Clear is 0, cloud is 1, and obstruction is 2. Omitted pixels receive no new label.</p>
   <p>The NumPy file contains three arrays in priority order, with shape (images, 512, 512). Each unsigned byte is a proposal or 255 for no addition. The arrays are named <code>complete</code>, <code>supported</code> and <code>strict</code>. Use <code>public_id</code> to join records.</p>
-  <p>Supported interiors require at least two confident initial readers, no confident initial opposition and a confident adjudicator who agrees. Strict interiors require all four to agree confidently. Each rule excludes pixels within three pixels of a class or confidence boundary in the drawings.</p>
-  <p>For complete suggestions a confident adjudicator prevails. If tentative, the adjudicator breaks three-way splits and the initial majority stands elsewhere. These masks include guesses.</p>
+  <p>Supported interiors require at least two confident initial readers, no confident initial opposition and a confident adjudicator who agrees. Strict interiors require all four to agree confidently. A pixel survives only if every point in its 7 × 7 neighborhood meets that rule for the same class.</p>
+  <p>The initial majority uses reader C on a three-way split. For the complete suggestions, the adjudicator decides all three-way splits and can override a majority when confident. Otherwise the majority stands. The complete layer includes guesses.</p>
   <a href="download/rules.txt">Read the pre-scoring decisions ↗</a>
   <p><a href="download/corroboration.txt">Read the follow-up control design ↗</a></p>
  </article>
