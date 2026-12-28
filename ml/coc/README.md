@@ -823,6 +823,32 @@ python -m ml.eval.coc_campaign score "${queue[@]}" --work "$work" \
   --runs "$camera" --draft "$draft" --out "$run/draft-score.json"
 ```
 
+### Check how much the result depends on the drafts
+
+After building the calculator, record the SHA-256 of its
+`verification.json` with the run. Use the recorded value as `receipt`.
+
+```bash
+python -m ml.eval.coc_review_robustness --score "$run/score" \
+  --priority "$audit/priority.csv" --verification-sha256 "$receipt" \
+  --out "$run/robustness.json"
+```
+
+Each percentage permits up to that fraction of the proposed pixels **in
+each image** to have a different class. All open pixels stay unrestricted.
+For each possible integer visible count, the algorithm determines the
+attainable cloud counts and checks the two sides of every model breakpoint.
+Each image retains one common truth across seeds. A separate scenario lets
+one or more entire observing episodes lose every proposed label, preserving
+their original data and weights. The two worst endpoints may come from
+different episodes. Neither experiment estimates how often errors occur.
+
+The planning bound spends each remaining image’s entire uncertainty width
+in the most favorable direction. It gives a necessary number of perfect
+additional reviews before a sign could possibly be established. More may
+be needed, and no amount in the queue is guaranteed to settle the sign.
+It is never a rule to select annotations based on their effect on a model.
+
 ### Evaluate the reporting chain
 
 Use the same public development directory and pairing database as the E8
