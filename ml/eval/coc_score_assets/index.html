@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:;style-src 'unsafe-inline';script-src 'self' file:;connect-src 'none';object-src 'none';base-uri 'none';form-action 'none'">
+<title>Cloud error bounds • Achernar</title>
+<style>
+:root{color-scheme:dark;--bg:#0b141d;--text:#edf6fc;--panel:#12202c;--muted:#adc0ce;--sea:#8be2c7;--gold:#f7c477;--edge:#2b4050}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(92%,1112px);margin:auto;padding:23px 0 36px}
+header,nav,.legend,.bottom{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid var(--edge);padding-bottom:16px;font-size:13px;color:var(--muted)}
+.brand{color:var(--text);letter-spacing:.17em;font-weight:680}.brand span{color:var(--sea);font-size:18px}
+h1,h2,p{margin:0}h1{font-size:clamp(31px,3.8vw,44px);letter-spacing:-.04em;line-height:1.13;margin:24px 0 9px}
+h2{font-size:22px;letter-spacing:-.027em;margin-bottom:4px}
+p,small,summary{color:var(--muted)}p{max-width:95ch}
+nav{margin:23px 0 10px;justify-content:flex-start}nav label{font-weight:570}
+button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid #4c6273;border-radius:7px;padding:10px 13px;cursor:pointer;max-width:100%;min-height:42px}
+button{background:var(--sea);border-color:var(--sea);color:#082721;font-weight:650}
+button:hover{background:#b1f1d9}summary{cursor:pointer}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--sea);outline-offset:3px}
+#message{font-size:14px;color:var(--sea);overflow-wrap:anywhere}#message.error{color:var(--gold)}
+.legend{margin:22px 0 9px;color:var(--muted);font-size:13px}.legend b{font-weight:500}
+.legend i{display:inline-block;width:14px;height:9px;border-radius:2px;margin-right:6px}
+section{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 22px 17px;display:grid;grid-template-columns:1fr auto;column-gap:32px;row-gap:12px;align-items:center;margin-top:12px}
+section p{font-size:14px}.over{text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-size:11px;font-weight:600}
+.answer{text-align:right;min-width:258px}.answer span,.answer strong{display:block}.answer strong{font-size:26px;letter-spacing:-.035em;color:var(--sea)}
+.answer span{font-size:14px;color:var(--muted)}.bottom,.track{grid-column:1/-1}
+.track{height:14px;background:#203442;position:relative;border-radius:4px}
+.track i{position:absolute;inset-block:0;border-radius:4px}.old{background:#617f98}.new{background:var(--sea)}
+.track:after{content:'';position:absolute;left:58.823529%;top:-4px;height:22px;border-left:2px dashed white}
+.bottom b{color:var(--gold);font-size:14px;font-weight:560}small{font-size:13px}.bottom small{white-space:pre-wrap}details{margin:18px 0;font-size:14px}details p{margin:9px 0}
+@media(max-width:680px){section{display:block;padding:16px}section>*+*{margin-top:12px}.answer{text-align:left;min-width:0}.answer strong{font-size:23px}.bottom{gap:4px}.legend{gap:5px}.legend span{width:100%}nav label{width:100%}select{font-size:14px}p{font-size:14px}}
+</style>
+<main>
+<header><div class="brand"><span>✦</span> ACHERNAR</div><div>ML2 &nbsp; / &nbsp; Post-review analysis &nbsp; / &nbsp; Offline</div></header>
+<h1>Cloud error bounds</h1>
+<p>Compare temporal and single-frame cloud estimates after finishing a review. Each range allows every remaining pixel to take any valid class. Negative changes in mean absolute error favor temporal inference.</p>
+<nav><label for="preset">Label scenario</label><select id="preset">
+<option value="base">Published labels only</option>
+<option value="screened">Screened proposals</option>
+<option value="consensus">Confident agreement</option>
+<option value="majority">All 50 proposals, including guesses</option>
+<option value="initial">All 50 single-frame proposals</option>
+</select><button id="import">Open my draft</button><input id="file" type="file" accept=".json,application/json" hidden></nav>
+<div role="status" id="message"></div>
+<div class="legend"><span><i class="old"></i>Published range &nbsp; &nbsp;<i class="new"></i>With selected labels</span><b>Percentage points &nbsp; · &nbsp; Dashed line marks zero</b></div>
+<div id="out"></div>
+<details><summary>How to compare these results</summary>
+<p>All edits remain provisional. Choosing a scenario assumes each included proposal is correct. An incorrect proposal can narrow the range in the wrong direction. The page reads local files only and keeps your draft separate from the published evidence.</p>
+<p>Every comparison keeps the same exposures and report decisions as before your edits. All seeds share a single possible truth for each image. Average images within each seed and observing episode, then seeds and episodes. Only images with confirmed visible sky can measure cloud error. Fully obstructed and unknown-sky cases still matter when auditing bad reports.</p>
+<p>Each row covers a different set of images. A narrow range can come from declining more images or falling back to the same current exposure. No row proves that an estimate is safe to release. The listed frame numbers identify where complete annotation could remove the most remaining uncertainty within the selected 50.</p>
+</details>
+</main><script src="study.js"></script><script src="score.js"></script></html>

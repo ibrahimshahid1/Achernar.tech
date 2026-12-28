@@ -725,6 +725,145 @@ order ranks complete image annotations by the width they would remove,
 assuming equal costs and a fixed evaluation population. The resulting
 sample is deliberately selected and cannot certify generalization.
 
+## Independent development drafts and guarded reporting
+
+The public review packet uses the first 50 entries of the frozen 248-image
+priority list. Keep the two reader groups separate from the evaluation
+inputs. All six drafts, reconciled layers and manual exports are provisional.
+The workflow never modifies a producer mask, changes the evaluation cohort,
+unlocks an image for training, or writes a production model.
+
+On node01, allocate a fresh run with `python3 -m ml.run_storage coc <name>`.
+Existing inputs under `/scratch/achernar_ml_runs/achernar-coc-runs` include
+the original E8 evidence in `legacy-ibr78/ibr99` and `legacy-ibr78/ibr100`,
+the verified predecessor images in `legacy-ibr78/ibr94-source`, and the
+first review in `ibr104-campaign50`. The latter contains `viewer`,
+`priority.csv`, `geometry_masks.npz`, a link to the public development
+dataset at `human`, and the frozen proposals under `work`. The viewer
+supplies current images for the authorized 50 and retains the original
+packet revision. Keep the data drive, training sets and test partitions
+separate.
+
+### Prepare and freeze a review
+
+For a new review set `run` to the fresh directory. For a replay, skip
+preparation and use the existing frozen work directories. Commands use Bash
+arrays and the existing COC environment.
+
+```bash
+root=/scratch/achernar_ml_runs/achernar-coc-runs
+audit="$root/ibr104-campaign50"
+packet="$audit/viewer"
+history="$root/legacy-ibr78/ibr94-source"
+camera="$root/legacy-ibr78/ibr100"
+work="$run/work"
+mkdir "$work"
+queue=(--packet "$packet" --priority "$audit/priority.csv")
+python -m ml.eval.coc_campaign prepare "${queue[@]}" --work "$work"
+cp ml/eval/coc_review_assets/protocol.txt "$work/protocol.txt"
+python -m ml.eval.coc_review_bundle prepare "${queue[@]}" --work "$work" --history "$history"
+```
+
+Give each reader a private copy of `raw/` and the protocol. The second
+team also gets `temporal/previous/` and `temporal/context.json` next to
+its own `raw/`. Each reader sees only the anonymous images, elapsed
+times where supplied, and instructions. Collect one `proposals.json`
+per reader in `reviewA/`, `reviewB/` and `primary/` within each work
+directory. For a fully blind comparison, freeze both teams before
+opening any reference checks or revising the protocol. If a later pass
+responds to errors seen in an earlier audit, describe it as exploratory.
+
+```bash
+for pass in "$work" "$work/temporal"; do
+  python -m ml.eval.coc_campaign freeze "${queue[@]}" --work "$pass"
+done
+for pass in "$work" "$work/temporal"; do
+  python -m ml.eval.coc_campaign audit "${queue[@]}" --work "$pass" \
+    --runs "$camera" --audit-root "$audit" --out "$pass/results.json"
+done
+python -m ml.eval.coc_review_bundle build "${queue[@]}" --work "$work" \
+  --history "$history" --out "$run/viewer"
+```
+
+The freeze binds raw images, review hashes, the queue and the rasterizer.
+Reproduce older studies with their original source snapshot. For a replay
+choose fresh output names. The bundle additionally checks prior-image hashes,
+order, geometry identifiers from the public manifest and same-day membership.
+
+The full-vote layer resolves three different votes with the third reader's
+class for sensitivity analysis only. The agreement layer requires three
+certain votes and excludes a three-pixel rim. The copy button also requires
+matching confident votes across passes, some same-class support in each
+overlap check and no conflicting confident votes on the published pixels
+of that image. These checks cannot measure accuracy on unlabeled pixels.
+
+Open `viewer/index.html` offline. The editor starts empty. Inspect the
+current and earlier exposures, leave uncertain pixels open, and export a
+draft before closing. Validate a draft and recalculate the original bounds
+with the following command.
+
+```bash
+python -m ml.eval.coc_campaign score "${queue[@]}" --work "$work" \
+  --runs "$camera" --draft "$draft" --out "$run/draft-score.json"
+```
+
+### Evaluate the reporting chain
+
+Use the same public development directory and pairing database as the E8
+study. Set `human` to `$audit/human` and `db` to the read-only
+`lenghu_sky8_bulk/pairs.sqlite3` on node01. Restrict the replay to the
+645 fit images. The numeric shadow report is a diagnostic and must stay
+separate from weather safety and equipment control.
+
+```bash
+args=(--human "$human" --database "$db" --source "$history" --runs "$root/legacy-ibr78/ibr99")
+python -m ml.eval.coc_obstruction_screen "${args[@]}" --out "$run/rgb.json"
+python -m ml.eval.coc_sky_replay "${args[@]}" --out "$run/replay.json"
+python -m ml.eval.coc_sensor_texture "${args[@]}" --out "$run/texture.json"
+inputs=(--runs "$root/legacy-ibr78/ibr99" --replay "$run/replay.json" --screen "$run/texture.json")
+python -m ml.eval.coc_release_audit "${inputs[@]}" --out "$run/joint.json"
+python -m ml.eval.coc_preserve_warnings "${inputs[@]}" --out "$run/veto.json"
+python -m ml.eval.coc_repeatability --warnings "$run/veto.json" --out "$run/agreement.json"
+python -m ml.eval.coc_review_score --packet "$run/viewer" --priority "$audit/priority.csv" \
+  --runs "$camera" --joint "$run/joint.json" --warnings "$run/veto.json" --out "$run/score"
+```
+
+Keep `score/` separate from the blind review. It contains model predictions.
+After finishing the annotation, open `score/index.html` and load a JSON
+export. The calculator uses integer-visible-pixel extrema and the original
+episode weights. Its three populations differ. The two screened populations
+contain only reports the respective rules retained, and can include many
+single-frame fallbacks. A shorter range there can reflect abstention.
+
+- The original RGB model owns every obstruction pixel. Only visible
+  sky versus cloud can change. A trusted index independently binds the
+  payload, camera, geometry, timestamp and immediate predecessor. The
+  optical tests also look for repeats, response changes and unsupported
+  shifts. A digest cannot detect distortions already present at ingestion.
+- Unusable history falls back to the matched current-only correction, then
+  original RGB if that correction is unavailable. Missing geometry and
+  more than 30% estimated obstruction block numerical reports. The diagnostic
+  also withholds when over a quarter of visible pixels have low conditional
+  odds or disagree with the matched current prediction. Flipping all
+  low-margin decisions gives a sensitivity range conditional on the RGB mask.
+- The obstruction fits use disjoint observing episodes and only provable
+  full-camera cutoff outcomes for the main screen. Ambiguous cases remain
+  in the coverage and bad-report audit. Compare the learned scores at
+  training-derived cutoffs. Retrospective equal-count comparisons consume
+  evaluation ranks and cannot act as prospective thresholds.
+- `coc_reviewed_sky.classify` composes the two routes for a matching
+  development fold. A suspected repeat retains the single-image labels and
+  withholds the number. With `preserve_warnings=True`, either the RGB-only
+  risk model or the current-image model with a history-availability
+  indicator can also veto the estimate. This rule followed inspection
+  of failures, as did the across-seed check. Both need independent validation.
+- For the historical bad-report definition, count an error above 25
+  percentage points or obstruction above 30%. Check whether each outcome
+  is certain or undecidable under all valid completions. The model calls
+  for an image share one truth. Their count is distinct from the number
+  of camera exposures. Do not substitute a vote, confidence score or
+  unlabeled area for human truth.
+
 ## Transfer across the public camera eras (E9)
 
 Use the original E8 history directory, its read-only pairing database,
