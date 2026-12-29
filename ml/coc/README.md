@@ -978,6 +978,40 @@ labels to reopen to permit each difference on a frame. The scorer
 preserves the published labels and tests both methods on the same
 physical sky with exact integer cutoffs.
 
+### Review the three extra single-frame reports in longer sequences
+
+Reuse `root`, `args` and a fresh `run` from the previous example on node01.
+The frozen development study includes six earlier and six later public
+exposures for each target. The verifier checks all 39 original JPEGs,
+the sequence order, development dates, camera masks and the immediate
+predecessors used in the replay. The center image uses the original
+survey grid. Later images are for retrospective review only.
+
+```bash
+study="$root/ibr120-adjacent-20261229T205500Z"
+python -m ml.eval.coc_adjacent "${args[@]}" --study "$study" --out "$run/adjacent.json"
+python -m ml.eval.coc_adjacent "${args[@]}" --study "$study" --editor --out "$run/blind"
+```
+
+Give an independent reviewer only the `blind` directory. In `review.html`
+the numbered buttons select read-only neighbors. Choose **Target** to
+mark the central exposure. Leave ambiguous regions empty. Save the JSON
+export and score it separately with the same images and replay.
+
+```bash
+python -m ml.eval.coc_adjacent "${args[@]}" --study "$study" \
+  --manual "$operator_export" --out "$run/manual-adjacent.json"
+```
+
+The separate `viewer/index.html` in the study reveals the survey and
+predictions. Compare `pair` with `series` to see how the same readers
+changed their marks. `conditional` accepts the two pairs' nonconflicting
+proposals. `intersection` requires agreement from all four readers.
+`strict` retains the original survey uncertainty unless each task was
+error-free on examples of both visible and blocked regions. The other
+15 influential images retain survey uncertainty throughout. Do not
+transfer earlier labels to a target or use these drafts for training.
+
 ### Audit suggestion quality and decide where another review helps
 
 Use the frozen two-pass records and checksums from the 50-image campaign.

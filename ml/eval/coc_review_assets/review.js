@@ -232,7 +232,7 @@ window.addEventListener('keydown',event=>{
 window.addEventListener('keyup',e=>{if(e.key===' '){peek=false;visibility()}});
 window.addEventListener('blur',()=>{peek=false;visibility();finish()});
 window.addEventListener('beforeunload',e=>{if(dirty||changed){e.preventDefault();e.returnValue=true}});
-let earlier=false, layers={};
+let earlier=false, layers={}, offset=-1;
 const info=()=>DETAILS[entries[ix].id];
 function expand(list){
  const a=fresh();
@@ -241,11 +241,29 @@ function expand(list){
 }
 function stageDetails(){
  const detail=info();
+ offset=-1;
  layers={screened:expand(detail.screened),consensus:expand(detail.consensus),majority:expand(detail.majority),unanimous:expand(detail.unanimous),initial:expand(detail.initial)};
  $('earlier').src='prior/'+entries[ix].id+'.jpg';
  $('elapsed').textContent=Math.floor(detail.age/60)+'m '+String(detail.age%60).padStart(2,'0')+'s apart';
  if(!PACKET.blind)showProposals(detail);
  $('peers').replaceChildren();
+ if(detail.sequence){
+  for(const [i,seconds] of detail.sequence.entries()){
+   const step=i-6, button=document.createElement('button');
+   button.textContent=step===0?'Target':(step>0?'+':'')+step;
+   button.dataset.step=String(step);
+   button.title=seconds+' seconds relative to target';
+   button.onclick=()=>{
+    finish();choosePen(-1);peek=false;earlier=step!==0;
+    if(earlier){
+     offset=step;
+     $('earlier').src='prior/'+entries[ix].id+(step===-1?'':'_'+step)+'.jpg';
+    }
+    setView();
+   };
+   $('peers').append(button);
+  }
+ }
  for(const other of detail.related){
   const btn=document.createElement('button');btn.textContent='Same day · '+DETAILS[other].rank;
   btn.onclick=()=>selectImage(byId.get(other));$('peers').append(btn);
@@ -272,9 +290,19 @@ function setView(){
  const key=$('layer').value;
  $('plate').classList.toggle('past',earlier&&!peek);
  $('time').textContent=earlier?'Current exposure':'Earlier exposure';
+ if(info().sequence){
+  const seconds=Math.abs(info().sequence[offset+6]);
+  const label=Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s '+(offset<0?'earlier':'later');
+  $('time').textContent=earlier?'Return to target':'Compare';
+  $('elapsed').textContent=earlier?label:'Target · editable';
+  $('earlier').alt='Context frame '+label;
+  for(const btn of $('peers').querySelectorAll('[data-step]')){
+   btn.setAttribute('aria-pressed',String(Number(btn.dataset.step)===(earlier?offset:0)));
+  }
+ }
  $('time').setAttribute('aria-pressed',String(earlier));
  $('copySafe').disabled=earlier||!info().usable;
- $('explain').textContent=earlier?'Earlier frame, read-only. Return to the current exposure to edit.':({
+ $('explain').textContent=earlier?'Context frame, read-only. Return to the current exposure to edit.':({
   work:PACKET.blind?'Mark the current exposure. Hold Space to inspect the original.':'Solid colors are operator marks. Patterned proposals still need your marks. Hold Space for the original.',
   screened:'Both teams agreed confidently and passed the available overlap checks. Amber gaps still need review.',
   consensus:'Only confident three-way agreement is colored. Amber pixels remain unresolved.',
@@ -327,7 +355,7 @@ if(PACKET.blind){
  $('layer').parentElement.style.display='none';
  $('copySafe').style.display='none';
  $('reasons').hidden=true;
- $('accepted').textContent='Compare with the earlier exposure. Include stars and the Milky Way in clear sky. Mark thin cloud where visible.';
+ $('accepted').textContent=(entries[0]&&DETAILS[entries[0].id].sequence?'Use the numbered buttons below the image to compare six earlier and six later exposures. ':'Compare with the earlier exposure. ')+'Include stars and the Milky Way in clear sky. Mark thin cloud where visible.';
  $('safety').textContent='Use Blocked only where contamination hides the sky. Leave uncertain boundaries blank.';
  $('areaGuide').textContent='Amber shows the full active area. Scoring preserves all existing survey labels.';
  document.querySelector('footer').textContent='LenghuSky-8 · Public development images · Independent drafts only. No model training, approval or upload.';
@@ -337,4 +365,4 @@ selectImage(byId.get(params.get('id'))??0);zoom();
 if([...$('layer').options].some(o=>o.value===params.get('layer'))){
  $('layer').value=params.get('layer');setView();
 }
-$('earlier').onerror=()=>{earlier=false;setView();note('Earlier exposure unavailable. Keep the prior folder beside this page.',true)};
+$('earlier').onerror=()=>{earlier=false;setView();note('Context exposure unavailable. Keep the prior folder beside this page.',true)};
