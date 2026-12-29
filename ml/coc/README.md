@@ -922,6 +922,62 @@ and checks single-frame reports and the cost of requiring every model
 to permit a number. The [reader audit](../eval/coc_peer_audit.md) measures
 where multiple readers made the same mistake on concealed labels.
 
+### Review the 18 exposures that can change the three-approval comparison
+
+Run `ml.eval.coc_decisive` from the repository root on node01 with the
+COC environment. It verifies the quorum replay, fitting roster, camera
+area, survey counts and both photographs. These targets can change the
+difference in bad reports. Other images can still have uncertain individual
+outcomes. Choose a new run ID and keep the outputs separate from readers.
+
+```bash
+root=/scratch/achernar_ml_runs/achernar-coc-runs
+run=$(python3 -m ml.run_storage coc "$new_run_id") || exit 1
+args=(
+  --replay "$root/ibr111-quorum-20261228T223928Z/result.json"
+  --human "$root/ibr111-cold-start-20261228T223115Z/fit-assets"
+  --history "$root/legacy-ibr78/ibr94-source"
+  --database /scratch/achernar-ibr78/public/lenghu_sky8_bulk/pairs.sqlite3
+)
+python -m ml.eval.coc_decisive editor "${args[@]}" --out "$run/editor"
+python -m ml.eval.coc_decisive prepare "${args[@]}" --out "$run/sky"
+python -m ml.eval.coc_decisive visibility "${args[@]}" --out "$run/visibility"
+```
+
+Give a fresh reviewer only a copy of the editor directory. Open
+`review.html` offline. Compare both exposures and mark the current
+one, leaving uncertainty blank. Export JSON before closing. Existing
+labels, gap locations, suggestions, predictions and source identifiers
+stay out of the packet. The scorer checks marks on concealed labels
+and uses only marks in survey gaps for the conditional counts.
+
+For a separate sensitivity study, give two isolated readers individual
+copies of `sky` and two others copies of `visibility`. Follow the supplied
+`protocol.txt` for each task. Preserve exact inputs and returns and verify
+each packet against its source. The two tasks use different image orders.
+
+```bash
+python -m ml.eval.coc_decisive score "${args[@]}" --manual "$operator_export" \
+  --out "$run/manual.json"
+python -m ml.eval.coc_decisive score "${args[@]}" --readers "$sky_a" "$sky_b" \
+  --visibility "$visible_a" "$visible_b" --out "$run/combined.json"
+```
+
+Each reader argument names a proposals JSON file. Omit `--visibility` for
+sky labels alone. Each pair must agree confidently throughout a 7×7 window.
+Contradictions between pairs remain open. Visibility alone does not imply
+clear sky. `summary` assumes the proposals are correct. `screened` keeps
+frames with nonempty, error-free overlap in each task. `both_classes`
+also requires visible and obstructed examples in each overlap. These
+post-hoc sensitivity checks cannot certify gaps or authorize training.
+
+`bad_delta` counts single-frame bad reports minus those using verified
+history when available. Abstaining contributes zero bad and zero good.
+`minimum_retractions` gives the smallest number of provisional pixel
+labels to reopen to permit each difference on a frame. The scorer
+preserves the published labels and tests both methods on the same
+physical sky with exact integer cutoffs.
+
 ### Audit suggestion quality and decide where another review helps
 
 Use the frozen two-pass records and checksums from the 50-image campaign.

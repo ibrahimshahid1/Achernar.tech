@@ -182,7 +182,9 @@ async function importDraft(file){
  if(!file)return;
  try{
   if(file.size>128*1024**2)throw Error("Draft file is too large.");
-  const {images}=decodeDraft(JSON.parse(await file.text()),header,draftEntries);
+  const data=JSON.parse(await file.text());
+  const {images}=decodeDraft(data,header,draftEntries);
+  if(PACKET.blind&&data.items.some(row=>row.proposals.length))throw Error('Independent review accepts manual marks only.');
   finish();
   const imports=new Map();
   for(const [id,labels] of images){
@@ -242,6 +244,17 @@ function stageDetails(){
  layers={screened:expand(detail.screened),consensus:expand(detail.consensus),majority:expand(detail.majority),unanimous:expand(detail.unanimous),initial:expand(detail.initial)};
  $('earlier').src='prior/'+entries[ix].id+'.jpg';
  $('elapsed').textContent=Math.floor(detail.age/60)+'m '+String(detail.age%60).padStart(2,'0')+'s apart';
+ if(!PACKET.blind)showProposals(detail);
+ $('peers').replaceChildren();
+ for(const other of detail.related){
+  const btn=document.createElement('button');btn.textContent='Same day · '+DETAILS[other].rank;
+  btn.onclick=()=>selectImage(byId.get(other));$('peers').append(btn);
+ }
+ $('reasons').open=false;
+ earlier=false;
+ setView();
+}
+function showProposals(detail){
  $('dissent').textContent=(100*detail.disagree/detail.open).toFixed(1)+'% differ';
  $('accepted').textContent=currency(detail.sure)+' of '+currency(detail.open)+' editable pixels have three confident votes away from a boundary.';
  $('narratives').replaceChildren();
@@ -254,14 +267,6 @@ function stageDetails(){
   :detail.usable?currency(detail.usable)+' pixels agree across both passes and pass the overlap checks. Review before keeping them.'
   :'No matching proposals passed both checks. Paint only what you can identify.';
  $('safety').classList.toggle('warn',!!detail.conflicts);
- $('peers').replaceChildren();
- for(const other of detail.related){
-  const btn=document.createElement('button');btn.textContent='Same day · '+DETAILS[other].rank;
-  btn.onclick=()=>selectImage(byId.get(other));$('peers').append(btn);
- }
- $('reasons').open=false;
- earlier=false;
- setView();
 }
 function setView(){
  const key=$('layer').value;
@@ -270,7 +275,7 @@ function setView(){
  $('time').setAttribute('aria-pressed',String(earlier));
  $('copySafe').disabled=earlier||!info().usable;
  $('explain').textContent=earlier?'Earlier frame, read-only. Return to the current exposure to edit.':({
-  work:'Solid colors are operator marks. Patterned proposals still need your marks. Hold Space for the original.',
+  work:PACKET.blind?'Mark the current exposure. Hold Space to inspect the original.':'Solid colors are operator marks. Patterned proposals still need your marks. Hold Space for the original.',
   screened:'Both teams agreed confidently and passed the available overlap checks. Amber gaps still need review.',
   consensus:'Only confident three-way agreement is colored. Amber pixels remain unresolved.',
   majority:'Sensitivity only. Includes uncertain guesses and a third-reader tiebreak. Editing opens your draft.',
@@ -315,6 +320,18 @@ function editView(){
 }
 
 const params=new URLSearchParams(location.search);
+if(PACKET.blind){
+ document.querySelector('h1').textContent='Independent sky review';
+ $('reviewHome').removeAttribute('href');
+ $('layer').options.length=1;
+ $('layer').parentElement.style.display='none';
+ $('copySafe').style.display='none';
+ $('reasons').hidden=true;
+ $('accepted').textContent='Compare with the earlier exposure. Include stars and the Milky Way in clear sky. Mark thin cloud where visible.';
+ $('safety').textContent='Use Blocked only where contamination hides the sky. Leave uncertain boundaries blank.';
+ $('areaGuide').textContent='Amber shows the full active area. Scoring preserves all existing survey labels.';
+ document.querySelector('footer').textContent='LenghuSky-8 · Public development images · Independent drafts only. No model training, approval or upload.';
+}
 $('brush').oninput();
 selectImage(byId.get(params.get('id'))??0);zoom();
 if([...$('layer').options].some(o=>o.value===params.get('layer'))){
