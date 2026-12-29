@@ -4,6 +4,8 @@ Qualify the **installed optical train and operating mode**. Reuse model specific
 
 This procedure produces evidence for an operator to review before a supervised autofocus trial. The validator reads local files. Use a Python 3.11+ environment with NumPy for the image reducer and Astropy for FITS input. The operator retains control of equipment, profiles, firmware and autofocus.
 
+The optional [loaded return worksheet](focuser-return.md) compares direct landings to returns after a probe sweep at the same target. Use it after confirming range, scale and operating settings. Keep it separate from the required stability observations.
+
 ## 1. Record the installed configuration and prove its local limits
 
 Create a new evidence folder from the repository root.
