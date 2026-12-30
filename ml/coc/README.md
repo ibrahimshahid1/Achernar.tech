@@ -1062,6 +1062,50 @@ the visible disk. That cutoff is descriptive and was never fitted to these
 labels. The bootstrap resamples filename dates within each stratum. Dates
 can share weather. Report missing scores alongside common-cohort metrics.
 
+#### Diagnose transfer of the single-frame correction
+
+Use the preceding KHOnet run as `previous`, or point it at the frozen
+IBR-123 counts. Use a fresh directory with at least 8 GiB available. The
+float32 cache contains per-image features and logits and stays on node01.
+
+```bash
+previous="$root/ibr123-external-20261230T015129Z/kho"
+fit="$root/ibr111-cold-start-20261228T223115Z/fit-assets"
+common=(--archive "$archive" --previous "$previous" --legacy "$legacy")
+for seed in 17 18 19; do
+  python -m ml.eval.coc_kho_inputs "${common[@]}" --seed "$seed" --out "$run/cache"
+done
+for seed in 17 18 19; do
+  python -m ml.eval.coc_kho_intervention "${common[@]}" --seed "$seed" \
+    --inputs "$run/cache" --out "$run/probes"
+done
+python -m ml.eval.coc_kho_diagnosis "${common[@]}" --inputs "$run/cache" \
+  --probes "$run/probes" --fit "$fit" --out "$run/diagnosis.json"
+```
+
+The diagnostic requires the complete no-aurora cohort and reproduces
+the original visibility and both reference cloud counts for every seed.
+Compare equal and inverse-square-root loss weights, heads trained on
+scores alone and heads trained on predictions from held-out episodes.
+The latter change the distribution of training scores as well as their
+relationship to the full model used at inference.
+
+The remaining comparisons change only the weighted correction branch.
+The additive decomposition starts at training-mean appearance, then
+restores brightness with its neighborhood mean, color differences, and
+spatial detail with its local RMS in all six orders. It averages each
+group's effect on the ensemble fraction over those orders. The starting
+score includes the original logits, the residual head's response to those
+logits and its bias. Individual feature substitutions can be physically
+inconsistent. Use them to understand the model's response. Avoid treating
+them as camera calibrations or adding the separate one-at-a-time effects.
+
+`fit_range` compares per-image aperture means with the 5th and 95th
+percentiles of the paired fitting images. Its five original-score bins end
+at 10%, 20%, 30%, 40% and 50%, including the upper endpoint and assigning
+zero to the first bin. Ranges are descriptive. Whole-image labels cannot
+validate pixel fractions. The paired date intervals are exploratory.
+
 #### TREx RGB
 
 Use the [University of Calgary TREx RGB archive](https://data.phys.ucalgary.ca/data/datasets/trex_rgb.html)
@@ -1084,6 +1128,56 @@ the same nominal second in two separately sampled minutes. It cannot supply
 the live predecessor. Compare the two lags on `same_targets` only. Changes
 between estimates, including deliberate age or duplicate interventions,
 cannot establish which is more accurate.
+
+#### Separate TREx image change from timing
+
+The following private checks use the archived IBR-123 pilot and its exact
+frozen replay. The matched study adds six official stream0 minutes. The
+original and matched source hashes, private roster and scripts are in the
+IBR-124 run. The native change probe uses SciPy in addition to the COC
+environment. Use the same HDF5 and image libraries to reproduce pinned
+provenance and PNG digests.
+
+```bash
+study="$root/ibr124-mechanisms-20261230T031159Z"
+prior="$root/ibr123-external-20261230T015129Z/verified"
+pilot="$prior/pilot"
+ref="$prior/trex-metrics.json"
+registered="$root/ibr104-registered/replay.json"
+database=/scratch/achernar-ibr78/public/lenghu_sky8_bulk/pairs.sqlite3
+fit_args=(--legacy "$legacy" --fit "$fit" --registered "$registered")
+python -m ml.eval.coc_trex_duplicates --pilot "$pilot" --reference "$ref" --out "$run/duplicates.json"
+python -m ml.eval.coc_trex_timing "${fit_args[@]}" --pilot "$pilot" --reference "$ref" \
+  --out "$run/timing.json"
+python -m ml.eval.coc_trex_matched "${fit_args[@]}" --pilot "$pilot" --prior "$ref" \
+  --raw "$study/matched/raw" --roster "$study/matched/sources.txt" --out "$run/matched"
+python -m ml.eval.coc_trex_blockers --pilot "$pilot" --matched-pilot "$run/matched/pilot" \
+  --timing-receipt "$run/timing.json" --matched-receipt "$run/matched/matched.json" \
+  --frozen-replay "$ref" --out "$run/blockers.json"
+python -m ml.eval.coc_cadence_source "${fit_args[@]}" --database "$database" \
+  --out "$run/cadence-source.json"
+```
+
+Keep acquisition identity, visual similarity and alignment separate.
+The native probe measures coherent changes after a bounded gain, offset
+and shift fit. Local gain changes can also trigger it. The blocker audit
+evaluates every frozen image check even when the first one fails. Counts
+with a check omitted measure overlap between failure reasons only.
+
+For adjacent candidates the timing probe also requires two fitting
+episodes within three seconds of the actual age. The development audit
+excludes the query episode. It checks a wider 15-second window separately.
+Missing, rejected or unsupported history selects the current-only diagnostic.
+No TREx camera is registered to issue a report.
+
+The matched experiment compares the exact slots 112 and 400 acquisitions
+before each target using recorded UTC times. Cross the two histories
+with their two elapsed times to distinguish clock effects from pixel
+effects. Never bridge a gap or substitute a clock in the live path.
+The source check compares training-sample label mix by recorded hour and
+cadence, then varies only elapsed time on held-out development episodes.
+The recorded clock has no verified time zone. Neither clock experiment
+establishes accuracy.
 
 #### Independent reader packets
 
