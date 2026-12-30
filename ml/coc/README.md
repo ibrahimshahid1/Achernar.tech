@@ -1019,6 +1019,103 @@ estimator error from the effects of reporting gates, replay whole
 development groups, check archival overlap and plan statistical power.
 The rehearsal timetable is development metadata only.
 
+### Probe frozen models on external cameras
+
+These commands measure transfer before reporting checks. They leave the
+registered camera list and operational history rules unchanged. The RGB
+model decides obstruction for both sky classifiers. Each seed supplies one
+cloud fraction inside a centered disk of radius 48 on the 128 grid. Combine
+the three fractions by median only if every denominator is nonzero. The
+disks with radii 40 and 56 are sensitivity checks. None is a camera mask
+approved for reports.
+
+Run in a fresh COC directory under the [node01 storage policy](../README.md#experiment-storage).
+Use the COC Python environment with Pillow, PyTorch and NumPy. TREx import
+also uses h5py 3.14. Keep the private inputs separate from reports.
+
+#### KHOnet2026
+
+Use the [Partamies and Syrjäsuo classification archive](https://zenodo.org/records/19653026)
+and the pinned IBR-122 index. The archive is a collection of individual,
+selected images. Never pair adjacent TAR members or interpret an image
+class as a cloud percentage. The standard full-fit E4 cosine and E8
+weighted current controls share the original obstruction decisions.
+Score the primary no-aurora stratum first. The label audit excludes both
+copies of each contradictory image before running the model.
+
+```bash
+root=/scratch/achernar_ml_runs/achernar-coc-runs
+legacy="$root/legacy-ibr78"
+archive="$root/ibr122-archives-20261230T013312Z"
+run=$(python3 -m ml.run_storage coc "$new_run_id" --minimum-gib 2)
+for seed in 17 18 19; do
+  python -m ml.eval.coc_kho --legacy "$legacy" --archive "$archive" \
+    --seed "$seed" --out "$run/kho/$seed"
+done
+python -m ml.eval.coc_kho_score --archive "$archive" --predictions "$run/kho" \
+  --out "$run/kho-summary.json"
+```
+
+AUROC measures how often a cloudy image ranks above a clear image with half
+credit for ties. A majority-cloud decision uses strictly more than 50% of
+the visible disk. That cutoff is descriptive and was never fitted to these
+labels. The bootstrap resamples filename dates within each stratum. Dates
+can share weather. Report missing scores alongside common-cohort metrics.
+
+#### TREx RGB
+
+Use the [University of Calgary TREx RGB archive](https://data.phys.ucalgary.ca/data/datasets/trex_rgb.html)
+for private research under its [data policy](https://data.phys.ucalgary.ca/data/data_policy.html).
+Do not distribute the recordings, derived images or reviewer panels. The
+importer accepts stream0-relative paths and local HDF5 files by basename.
+The downstream pilot requires the exact ordered manifest. Preserve nominal
+slots, UTC gaps and the full RGB samples. Do not use provider predictions.
+
+```bash
+source_run="$root/ibr123-external-20261230T015129Z"
+python -m ml.eval.coc_trex "$source_run/trex/raw" "$source_run/trex/archive-paths-v2.txt" "$run/pilot"
+python -m ml.eval.coc_trex_replay --pilot "$run/pilot" --legacy "$legacy" --out "$run/trex.json"
+python -m ml.eval.coc_trex_cadence --pilot "$run/pilot" --legacy "$legacy" \
+  --reference "$run/trex.json" --out "$run/cadence.json"
+```
+
+Read `immediate` for adjacent candidates. The 20-minute experiment pairs
+the same nominal second in two separately sampled minutes. It cannot supply
+the live predecessor. Compare the two lags on `same_targets` only. Changes
+between estimates, including deliberate age or duplicate interventions,
+cannot establish which is more accurate.
+
+#### Independent reader packets
+
+```bash
+fit="$root/ibr111-cold-start-20261228T223115Z/fit-assets"
+python -m ml.eval.coc_trex_review --pilot "$run/pilot" --train "$fit" --out "$run/review"
+python -m ml.eval.coc_trex_review --pilot "$run/pilot" --train "$fit" \
+  --history "$legacy/ibr94-source" --out "$run/enhanced"
+python -m ml.eval.coc_trex_votes --packets "$run/review" --readings "$source_run/readings" \
+  --out "$run/basic-votes.json"
+python -m ml.eval.coc_trex_votes --packets "$run/enhanced" --readings "$source_run/enhanced-readings" \
+  --out "$run/enhanced-votes.json"
+```
+
+For a fresh read, give each reader only the six JPEG panels in their own
+subdirectory. Keep `private.json`, model outputs, other readings and site
+metadata hidden. Use fresh readers for each display condition. The control
+camera and context are distinguishable, so the controls can reveal mistakes
+but cannot certify accuracy on TREx. Only the review path may show later
+images or display-adjusted stacks. The native current view stays at left.
+In the enhanced panel the ring locations refer to the minute average.
+
+Collect one JSON object per reader named `sky-a.json`, `sky-b.json`,
+`visibility-a.json` and `visibility-b.json`. Keys are two-digit row IDs
+01–24. Each value has nine marks in row-major order. Sky readers use S for
+clear, C for cloudy, and ? for uncertain or obscured. Visibility readers
+use V for sky (including cloud), B for blocked, and ? for uncertain.
+Disagreement or an inconsistent repeat leaves the point unresolved.
+Review the control confusion counts and repeated readings before using the
+proposals to prioritize human review. Never turn these sparse marks into
+pixel masks, training targets or confirmation labels.
+
 ### Audit suggestion quality and decide where another review helps
 
 Use the frozen two-pass records and checksums from the 50-image campaign.
