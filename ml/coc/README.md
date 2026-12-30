@@ -1179,6 +1179,103 @@ cadence, then varies only elapsed time on held-out development episodes.
 The recorded clock has no verified time zone. Neither clock experiment
 establishes accuracy.
 
+#### Clock ablation, bounded correction and native alignment
+
+Use the same private inputs and environment as above, including SciPy.
+Run from the repository root on node01. Use a fresh study directory and
+keep all crops, fitted heads and per-image decisions on the node. These
+commands use the development fit assets, frozen public-camera files and
+previously published trial receipts. They need no reserved labels.
+
+```bash
+set -e
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+root=/scratch/achernar_ml_runs/achernar-coc-runs
+run=$(python -m ml.run_storage coc "$new_run_id" --minimum-gib 2)
+legacy="$root/legacy-ibr78"
+fit="$root/ibr111-cold-start-20261228T223115Z/fit-assets"
+registered="$root/ibr104-registered/replay.json"
+database=/scratch/achernar-ibr78/public/lenghu_sky8_bulk/pairs.sqlite3
+source_run="$root/ibr123-external-20261230T015129Z"
+study="$root/ibr124-mechanisms-20261230T031159Z"
+archive="$root/ibr122-archives-20261230T013312Z"
+common=(--legacy "$legacy" --fit "$fit" --registered "$registered" --database "$database")
+mkdir "$run"/{transfer,verified,joint,temporal}
+for seed in 17 18 19; do
+  transfer=(--legacy "$legacy" --seed "$seed" --out "$run/transfer/$seed")
+  mkdir "$run/transfer/$seed"
+  python -m ml.eval.coc_transfer_correction "${transfer[@]}" development --human "$fit"
+  python -m ml.eval.coc_transfer_correction "${transfer[@]}" external --archive "$archive" \
+    --previous "$source_run/kho" --inputs "$study/kho/cache"
+  python -m ml.train.coc_noage "${common[@]}" --seed "$seed" --out "$run/temporal/$seed/full"
+  for fold in 0 1 2 3 4; do
+    args=("${common[@]}" --seed "$seed" --fold "$fold")
+    python -m ml.train.coc_noage "${args[@]}" --out "$run/temporal/$seed/$fold"
+    python -m ml.eval.coc_noage_replay "${args[@]}" --models "$run/temporal" \
+      --out "$run/verified/$seed-$fold.json"
+    python -m ml.eval.coc_noage_joint "${args[@]}" --models "$run/temporal" \
+      --corrections "$run/transfer" --out "$run/joint/$seed-$fold.json"
+  done
+done
+python -m ml.eval.coc_noage_score --registered "$registered" \
+  --screen "$root/ibr104-registered/texture.json" \
+  --decisions "$root/ibr111-cold-start-20261228T223115Z/checked/rows.json" \
+  --survey "$root/ibr111-quorum-20261228T223928Z/result.json" \
+  --models "$run/temporal" --predictions "$run/verified" --joint "$run/joint" \
+  --corrections "$run/transfer" --out "$run/combined.json"
+python -m ml.eval.coc_transfer_summary --run "$run/transfer" --out "$run/correction.json"
+python -m ml.eval.coc_transfer_tradeoffs --folder "$run/transfer" --out "$run/tradeoffs.json"
+```
+
+Each temporal fit has a matched clock-aware control. Initialization,
+training pixels and optimization are identical. The new head discards
+elapsed time before normalization and at inference. Timing, identity,
+duplicate and geometry checks still determine eligibility. Appearance
+can still correlate with cadence. The duplicate prior is a sensitivity
+control only. The paired replay changes only verified histories. The joint
+replay also replaces the fallback and the comparator used for disagreement
+warnings. Both require the original RGB visibility decisions and reproduce
+the archived three-seed approvals before evaluating new policies.
+
+The bounded correction sees two logit margins. Its change to the
+cloud-minus-clear score is at most 0.5. Each outer development fold gets
+a separate fit from predictions that exclude both the evaluated fold
+and the fold contributing each training sample. The full external head
+uses pooled out-of-fold scores. Distinguish native labeled pixels, the
+128-pixel square training grid, the registered camera aperture and the
+KHOnet image-level majority diagnostic. The matched error counts in the
+ROC comparison can use different cutoffs. They cannot establish a new
+operating point. Error bounds reflect missing annotations, while bootstrap
+intervals describe variation across groups.
+
+```bash
+python -m ml.eval.coc_trex_noage --pilot "$source_run/verified/pilot" \
+  --matched-pilot "$study/matched/verified/pilot" --timing-receipt "$study/timing/verified-timing.json" \
+  --matched-receipt "$study/matched/verified/matched.json" \
+  --frozen-replay "$source_run/verified/trex-metrics.json" --legacy "$legacy" --fit "$fit" \
+  --registered "$registered" --noage-runs "$run/temporal" --out "$run/temporal-external.json"
+python -m ml.eval.coc_trex_alignment_pilot --prior "$source_run" --study "$study" \
+  --out "$run/alignment.json"
+python -m ml.eval.coc_trex_tracks_pilot --prior "$source_run" --study "$study" \
+  --reference "$run/alignment.json" --out "$run/tracks.json"
+python -m ml.eval.coc_trex_tracked_response --tracks "$run/tracks.json" \
+  --replay "$run/temporal-external.json" --out "$run/response.json"
+# The cross-site replay uses the original Gillam receipt as an equality check.
+original="$root/ibr126-noage-20261230T041213Z/tracks/result.json"
+python -m ml.eval.coc_trex_track_sites --prior "$source_run" --study "$study" \
+  --reference "$run/alignment.json" --gillam "$original" --out "$run/sites"
+```
+
+Native alignment separates camera-fixed structures near the rim from
+points that move with the sky under the dated station skymap. Four-epoch
+tracks must agree on disjoint even and odd stacks and on the exact four
+exposures. The stacks include neighboring frames, can overlap between
+targets and can use later exposures. This is a retrospective diagnostic.
+The exact check is correlated with one stack. The response analysis
+requires matching input digests, IDs and measured ages. It measures
+sensitivity to image changes on one station-night. It supplies no truth
+labels, registration, live predecessor or permission to issue a report.
+
 #### Independent reader packets
 
 ```bash
