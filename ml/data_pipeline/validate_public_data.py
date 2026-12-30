@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ml.data_pipeline.storage import add_intake_root
 from .import_public_cloud import CloudSegmentationDataset
 from .import_public_astrom3 import NativeAstroM3Dataset
 from .lenghu_bulk_dataset import LenghuTeacherDataset, prepare_pairs
@@ -126,7 +127,7 @@ def validate(root, *, hashes=False, require_complete=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',default='ml/data/public')
+    add_intake_root(parser)
     parser.add_argument('--hashes',action='store_true')
     parser.add_argument('--require-complete',action='store_true')
     args=parser.parse_args()

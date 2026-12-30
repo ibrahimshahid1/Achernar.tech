@@ -1,8 +1,72 @@
 # Achernar training data storage
 
-Updated: October 17, 2026.
+## Working on node01
 
-## Migration status
+Keep the training corpus and derived datasets on node01. The original
+`AchernarData` volume contains `/achernar_training_data/public` and
+`/achernar_training_data/raws`. The Linux tools read this APFS volume by
+identity. The device name can change after reboot. Do not mount the shared
+container for writing, reformat it or modify the Time Machine volume.
+
+Run this check over SSH on node01. It opens the correct container read-only,
+drops privileges before parsing, checks the volume name and UUID, compares
+all public and RAW paths and sizes with the migration inventory and hashes
+five manifests. It does not reread every large archive.
+
+```sh
+bash /scratch/achernar_ml_runs/manifests/ibr130/volume.sh check
+df -h /scratch/achernar_ml_runs
+```
+
+Reuse hash-verified, split-appropriate inputs where possible. The existing
+`/scratch/achernar-ibr78/public` is a partial working set. Treat it as
+read-only. KHOnet and TREx inputs remain with their original private
+experiments on the SSD. Resolve paths through the recorded run receipts.
+
+For the frozen ML2 development roster, use
+`/scratch/achernar_ml_runs/achernar-coc-runs/ibr111-cold-start-20261228T223115Z/fit-assets`.
+To reconstruct that view if it is missing, use an empty private SSD run.
+The reader verifies each of the 645 images, 645 masks and two metadata
+files against the frozen list and APFS inventory. It copies no held-out
+images or masks. Keep this view separate from the full public intake.
+
+```sh
+mountpoint -q /scratch || exit 1
+run=$(python3 -m ml.run_storage coc "$run_name" --minimum-gib 1) || exit 1
+bash /scratch/achernar_ml_runs/manifests/ibr130/volume.sh stage-dev "$run" || exit 1
+fit="$run/public/lenghu_sky8_human"
+```
+
+For a new, bounded intake on node01, choose a fresh run using
+[`ml.run_storage`](../ml/README.md#experiment-storage). After checking that
+the scratch mount and capacity are correct, create the working directory
+and set the variable in the job shell. This example only selects a location.
+
+```sh
+mountpoint -q /scratch || exit 1
+run=$(python3 -m ml.run_storage coc "$run_name" --minimum-gib "$required_gib") || exit 1
+mkdir -m 700 "$run/public" || exit 1
+export ACHERNAR_PUBLIC_DATA_ROOT="$run/public"
+```
+
+Public intake commands accept `--root` or `ACHERNAR_PUBLIC_DATA_ROOT` and
+require an existing directory. They reject an unconfigured destination,
+dangling link, Mac internal path or node01 OS filesystem. Validation and
+finalization write derived files too. Use a writable working set and keep
+the acquisition receipts, source identifiers and split hashes. Stop when
+the selected storage is unavailable or short of space. Avoid downloading a
+second copy of a source already on AchernarData. A scratch run is working
+storage. Back up unique evidence separately before retiring any copy.
+
+Keep new images, model input arrays, intermediate caches, masks, annotation
+packets and full prediction tables off the Mac. Copy back small aggregate
+reports and just the assets needed for offline review. Local review
+directories contain a subset of images and are unsuitable for training.
+The separate
+`/mnt/data/achernar_ml_backups` directory holds encrypted recovery archives.
+Do not place unencrypted private captures on that shared filesystem.
+
+## Original migration and verification
 
 **Complete — October 17, 2026, 8:11 p.m. EDT.** Every one of the 7,049 files
 matched its source SHA-256 hash. Directory entry sets, file types, sizes and
@@ -53,7 +117,7 @@ The migration covers **7,049 files**, **98,372,905,967 logical bytes**
 | `public` | 6,505 | 86,107,549,487 |
 | `raws` | 544 | 12,265,356,480 |
 
-## Paths for future agents
+## Historical Mac paths
 
 Compatibility symlinks preserve the existing repository paths:
 
@@ -68,24 +132,9 @@ part of this move. Existing manifests, frozen splits, original images, packed
 TAR archives and intake receipts retain their contents. Historical absolute
 paths in intake receipts describe their original execution location.
 
-Before training, importing or resuming downloads, confirm that the actual
-external volume is mounted:
-
-```sh
-mount | rg 'on /Volumes/AchernarData '
-test -r /Volumes/AchernarData/achernar_training_data/public/validation_report.json
-```
-
-Do not create a replacement directory under `/Volumes/AchernarData` when the
-drive is absent, or replace a dangling compatibility symlink with an internal
-directory. Mount the correct drive first. The import tools also accept an
-explicit public-data root:
-
-```sh
-python -m ml.data_pipeline.validate_public_data \
-  --root /Volumes/AchernarData/achernar_training_data/public \
-  --hashes --require-complete
-```
+The links may be dangling while the drive is attached to node01. Do not
+create a replacement directory under `/Volumes/AchernarData` or replace a
+link with an internal folder. Run imports on node01.
 
 Run from the repository root with an existing environment containing the ML
 dependencies. The full validator writes refreshed derived reports/indexes; the

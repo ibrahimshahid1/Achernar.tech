@@ -3,8 +3,8 @@
 This intake implements the source and label boundaries in `achernar_v6.tex` and
 `achernar_data_collection_v6.tex`. Importing a file establishes neither model
 quality nor authority to control equipment. The machine-readable live status is
-`ml/data/public/validation_report.json`; a source manifest describes only that
-source. Download progress lives in `lenghu_sky8_bulk/progress.json`.
+in `validation_report.json` under the selected root. A source manifest covers
+one source. Download progress lives in `lenghu_sky8_bulk/progress.json`.
 
 ## Admitted inputs and model contracts
 
@@ -46,10 +46,15 @@ alone is not a reason to train their optional neural variants.
 
 ## Reproduce or resume
 
-Run these commands from the repository root with Python 3.12 or later. Install
-the isolated import requirements rather than changing the application's venv:
+Run these commands on node01 from the repository root with Python 3.12 or
+later. Choose a verified, writable working directory with space for the
+requested stage. The bulk download alone needs up to 85 GB plus a 20 GB
+reserve. Check the [storage guide](../../docs/training-data-storage.md)
+before any transfer. Use a separate import environment.
 
 ```sh
+test -n "$ACHERNAR_PUBLIC_DATA_ROOT" && test -d "$ACHERNAR_PUBLIC_DATA_ROOT" || exit 1
+df -h "$ACHERNAR_PUBLIC_DATA_ROOT"
 python3.12 -m venv .venv-public-data
 .venv-public-data/bin/python -m pip install -r ml/requirements-public-data.lock.txt
 .venv-public-data/bin/python -m ml.data_pipeline.prepare_public_data --stage small
@@ -57,8 +62,7 @@ python3.12 -m venv .venv-public-data
 .venv-public-data/bin/python -m ml.data_pipeline.validate_public_data --hashes --require-complete
 ```
 
-`--root /Volumes/AchernarData/achernar_training_data/public` is supported by each
-import entry point.
+`--root` overrides `ACHERNAR_PUBLIC_DATA_ROOT` at each entry point.
 Keep all datasets under that one root so the bulk holdout exclusions can find
 the human records. The store is ignored by Git. Do not run two bulk downloaders
 against the same root. Downloaded complete files are checksum-verified and
@@ -78,7 +82,7 @@ pair index and validate the prepared data:
 python -m ml.data_pipeline.finalize_public_data --wait-download
 ```
 
-`ml/data/public/intake_job.json` records its PID, phase and errors. The current
+`intake_job.json` in the selected directory records its PID, phase and errors. The current
 run also writes `intake_job.log`. It is not a scheduled automation and does not
 train anything. Run only one completion job against a store. A failed job
 retains complete downloads; rerun after addressing the reported error.
@@ -158,10 +162,7 @@ were left untouched. The full source assessments are in
 
 ## External dataset storage
 
-On October 17, 2026, the user approved creating the ordinary APFS volume
-`AchernarData` with a 400 GB quota on the same external drive. The verified
-training-data root is `/Volumes/AchernarData/achernar_training_data`, containing
-`public/` and `raws/`. The protected `SEGATE_1TB` Time Machine volume and its ACL
-are preserved. Migration status, verification receipts, compatibility paths
-and instructions for future agents are in
+The originals live on the AchernarData APFS volume attached to node01.
+Keep `public/`, `raws/` and the protected `SEGATE_1TB` Time Machine volume
+unchanged. The Mac compatibility links can remain disconnected. See
 [`docs/training-data-storage.md`](../../docs/training-data-storage.md).

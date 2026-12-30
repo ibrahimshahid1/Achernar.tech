@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ml.data_pipeline.storage import add_intake_root
 from .import_public_imaging import prepare_hst, _fqe_arrays, _write_npz, _frozen_registry
 from .public_common import sha256_file, write_json, write_jsonl
 
@@ -108,7 +109,7 @@ def prepare(root, max_sources=2000):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("ml/data/public"))
+    add_intake_root(parser)
     parser.add_argument("--max-sources", type=int, default=2000)
     args=parser.parse_args()
     result=prepare(args.root,args.max_sources)

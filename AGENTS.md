@@ -1,6 +1,17 @@
 # Achernar ML experiments
 
 Use the project in Linear for handoffs and the repository's existing devlog workflow.
+Keep training and evaluation datasets off the Mac. The authoritative originals
+are on **AchernarData attached to node01**, under `/achernar_training_data`
+inside that APFS volume. The Linux reader is read-only. Verify the volume with
+`bash /scratch/achernar_ml_runs/manifests/ibr130/volume.sh check` on node01.
+Use the [data storage guide](docs/training-data-storage.md) for staged inputs.
+Keep new downloads, synthetic sets, image packets, masks, tensors and caches
+on node01. Check capacity before staging. Never fall back to a Mac checkout,
+temporary folder, Git object store, or a substitute directory under `/Volumes`.
+Return small summaries and only the assets needed by requested reviews.
+The separate Data drive holds encrypted backups. Keep Time Machine untouched.
+
 For all new experiments, put run outputs on **node01's SSD** under
 `/scratch/achernar_ml_runs/achernar-<family>-runs/<unique-run>`.
 Use `bge` for background and star/focus experiments, `fqe` for focus-quality training,

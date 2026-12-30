@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.request
 
+from ml.data_pipeline.storage import add_intake_root
 from .public_common import download_file, sha256_file, write_json, write_jsonl
 
 REPO = "ruiyicheng/LenghuSky-8"
@@ -182,7 +183,7 @@ def prepare(root, *, workers=4, limit_pairs=None, reserve_gb=20, max_download_gb
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", default="ml/data/public")
+    add_intake_root(parser)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit-pairs", type=int)
     parser.add_argument("--reserve-gb", type=float, default=20)

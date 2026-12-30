@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 import time
 
+from ml.data_pipeline.storage import add_intake_root
 from .import_hst_corpus import prepare as prepare_hst
 from .import_lenghu_bulk import prepare as prepare_bulk
 from .validate_public_data import validate
@@ -22,7 +23,7 @@ from .public_common import write_json
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',type=Path,default=Path('ml/data/public'))
+    add_intake_root(parser)
     parser.add_argument('--wait-download',action='store_true')
     parser.add_argument('--max-hours',type=float,default=4)
     args=parser.parse_args();root=args.root;started=time.monotonic()

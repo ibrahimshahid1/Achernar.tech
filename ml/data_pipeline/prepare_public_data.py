@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
+from ml.data_pipeline.storage import add_intake_root
 from .import_public_cloud import prepare_lenghu,prepare_almeria
 from .import_public_astrom3 import prepare as prepare_astrom3
 from .import_public_imaging import prepare_synthetic,prepare_hst
@@ -15,7 +16,7 @@ from .validate_public_data import validate
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',type=Path,default=Path('ml/data/public'))
+    add_intake_root(parser)
     parser.add_argument('--stage',choices=('small','bulk','all'),default='small')
     parser.add_argument('--workers',type=int,default=4)
     args=parser.parse_args();root=args.root

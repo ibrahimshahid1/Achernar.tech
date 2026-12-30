@@ -14,6 +14,7 @@ import zipfile
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ml.data_pipeline.storage import add_intake_root
 from .public_common import download_file, grouped_split, sha256_file, write_json, write_jsonl
 
 CLASS_MAP = {"sky": 0, "cloud": 1, "contamination": 2}
@@ -284,7 +285,7 @@ class CloudSegmentationDataset:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", default="ml/data/public")
+    add_intake_root(parser)
     parser.add_argument("--dataset", choices=["all", "lenghu", "almeria"], default="all")
     args = parser.parse_args()
     for key, function in (("lenghu", prepare_lenghu), ("almeria", prepare_almeria)):

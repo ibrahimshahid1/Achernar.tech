@@ -1,6 +1,6 @@
 """Pinned native AstroM3 intake, retaining official splits and ragged photometry.
 
-Run ``python -m ml.data_pipeline.import_public_astrom3 --root ml/data/public``.
+Run ``python -m ml.data_pipeline.import_public_astrom3 --root "$ACHERNAR_PUBLIC_DATA_ROOT"``.
 This imports catalog modalities, not the proposed image/guider Edge retrofit.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ml.data_pipeline.storage import add_intake_root
 from .public_common import download_file, sha256_file, write_json, write_jsonl
 
 REPOSITORY = "AstroMLCore/AstroM3Processed"
@@ -224,7 +225,7 @@ class NativeAstroM3Dataset:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", default="ml/data/public")
+    add_intake_root(parser)
     parser.add_argument("--shard-size", type=int, default=256)
     parser.add_argument("--download-only", action="store_true")
     args = parser.parse_args()

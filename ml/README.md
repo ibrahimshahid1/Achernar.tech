@@ -1,7 +1,10 @@
 # Achernar ML
 
-Training dataset locations and external-drive requirements are documented in
-[`docs/training-data-storage.md`](../docs/training-data-storage.md).
+Keep datasets on node01. The [data storage guide](../docs/training-data-storage.md)
+identifies the read-only AchernarData originals, Linux working copies and
+verified recovery archives. Direct downloads and synthetic generation to a
+verified working directory on node01 with `ACHERNAR_PUBLIC_DATA_ROOT` or
+`--root`. Keep raw files, intermediate image banks and reader packets off the Mac.
 
 ## Experiment storage
 
@@ -265,8 +268,8 @@ including manual pins and explicit paths.
 
 The [public dataset runbook](data_pipeline/PUBLIC_DATA.md) documents the
 pinned source releases, import commands, model tensor contracts, frozen splits
-and remaining local-data requirements. The live intake validation report is
-`ml/data/public/validation_report.json`; bulk transfer progress is
-`ml/data/public/lenghu_sky8_bulk/progress.json`. Importing these datasets does
+and remaining local-data requirements. In the selected input directory,
+`validation_report.json` records validation results and
+`lenghu_sky8_bulk/progress.json` tracks bulk downloads. Importing these datasets does
 not train or promote a model. The [v6 architecture](../achernar_v6.tex) and
 [v6 collection plan](../achernar_data_collection_v6.tex) define this workflow.

@@ -2,7 +2,7 @@
 
 Run from the repository root::
 
-    python -m ml.data_pipeline.import_public_imaging --root ml/data/public --seed 42
+    python -m ml.data_pipeline.import_public_imaging --root "$ACHERNAR_PUBLIC_DATA_ROOT" --seed 42
 
 The simulator writes native-pixel, trainer-compatible FQE crops,
 32-pixel TED observations, and full-scene background tests.  A separately
@@ -20,6 +20,7 @@ import sys
 
 import numpy as np
 
+from ml.data_pipeline.storage import add_intake_root
 from ml.data_pipeline.public_common import (
     download_file, grouped_split, sha256_file, write_json, write_jsonl,
 )
@@ -589,7 +590,7 @@ def prepare_hst(root: Path, *, max_sources=2000, product=HST_ROOT,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("ml/data/public"))
+    add_intake_root(parser)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--families", type=int, default=800)
     parser.add_argument("--variants", type=int, default=3)
