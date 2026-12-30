@@ -1012,6 +1012,13 @@ error-free on examples of both visible and blocked regions. The other
 15 influential images retain survey uncertainty throughout. Do not
 transfer earlier labels to a target or use these drafts for training.
 
+### Plan a paired comparison on fresh nights
+
+Use [the paired evaluation protocol](paired-evaluation.md) to separate
+estimator error from the effects of reporting gates, replay whole
+development groups, check archival overlap and plan statistical power.
+The rehearsal timetable is development metadata only.
+
 ### Audit suggestion quality and decide where another review helps
 
 Use the frozen two-pass records and checksums from the 50-image campaign.
