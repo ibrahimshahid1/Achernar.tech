@@ -1276,6 +1276,93 @@ requires matching input digests, IDs and measured ages. It measures
 sensitivity to image changes on one station-night. It supplies no truth
 labels, registration, live predecessor or permission to issue a report.
 
+#### Calibrate the confidence of the bounded single-frame correction
+
+Use the node01 variables and environment from the clock ablation. Allocate
+a fresh output directory. The source receipts intentionally pin the
+reviewed development models and data. In these receipts
+`calibration_used=false` refers to the reserved calibration **split**.
+All confidence maps below are fitted from development predictions.
+
+```bash
+prior="$root/ibr126-noage-20261230T041213Z"
+trial="$root/ibr127-calibration-20261230T045244Z"
+out=$(python -m ml.run_storage coc "$new_run_id" --minimum-gib 2)
+mkdir "$out"/{banks,fits,replay}
+for seed in 17 18 19; do
+  python -m ml.train.coc_calibration_bank --fit "$fit" --legacy "$legacy" \
+    --prior "$prior" --seed "$seed" --out "$out/banks/$seed"
+  python -m ml.train.coc_margin_calibration --fit "$fit" --prior "$prior" \
+    --seed "$seed" --banks "$out/banks" --out "$out/fits/$seed/calibration.json"
+  python -m ml.eval.coc_calibration_replay "${common[@]}" --prior "$prior" \
+    --banks "$out/banks" --fits "$out/fits" --seed "$seed" --out "$out/replay/$seed.json"
+done
+python -m ml.eval.coc_calibration_summary --registered "$registered" \
+  --screen "$root/ibr104-registered/texture.json" --prior "$prior" \
+  --predictions "$out/replay" --fits "$out/fits" --out "$out/calibration.json"
+```
+
+For each outer fold, score a donor fold with the RGB checkpoint that
+omitted both folds. Split the donor by whole episodes, fit the adjustment
+on one half and score the other, then swap. These inner adjustments use
+fewer episodes than the frozen head used to evaluate the outer fold.
+The full external fit instead uses the actual out-of-fold development
+scores. The positive slope rescales the bounded cloud-minus-clear log odds
+and preserves ties. Adding an intercept is a separate sensitivity test.
+The maps minimize binary log loss, weighting episodes equally, then
+eligible images and sampled pixels equally within each image. Neither
+method relearns obstruction, temporal prediction or the release criteria.
+
+Compare Brier score and log loss on the intersection of human-labeled
+sky and RGB-visible pixels. Use paired episode resampling, with seeds
+averaged within each exposure. Ten-bin calibration error is descriptive.
+The report comparison uses the original partial-label bounds. Matched
+counts rank approved images by worst-seed uncertainty and can select
+different images. The private KHOnet replay pins the external-only fits
+before target scoring. Their parameters must match the full trial.
+From `$trial`, run `bash transfer/run.sh new_kho_output` with a fresh
+directory name. KHOnet labels support an image-level diagnostic only.
+
+#### Compare optical evidence on dim TREx nights
+
+Use private [TREx RGB](https://data.phys.ucalgary.ca/data/datasets/trex_rgb.html)
+minutes under the [UCalgary data policy](https://data.phys.ucalgary.ca/data/data_policy.html).
+The signed roster covers four additional dates per station at offsets
+of ±14 and ±28 days. Keep unavailable dates in the schedule. The optional
+absolute-pointing probes (`coc_trex_weak_sky`, `coc_trex_weak_exposures`,
+`coc_trex_weak_gillam`) use Astropy with offline Earth orientation tables
+and the pinned [Hipparcos](https://vizier.cfa.harvard.edu/viz-bin/VizieR?-source=I/239/hip_main)
+selection. Check the Gillam positive control before interpreting a miss.
+
+```bash
+windows="$trial/windows"
+for camera in atha_rgb-07 rabb_rgb-06; do
+  python -m ml.eval.coc_trex_offset_nights --root "$windows" --camera "$camera" \
+    --pilot-root "$source_run" --study "$study" --out "$out/$camera.json"
+done
+sites=(--prior "$source_run" --study "$study")
+python -m ml.eval.coc_trex_weak_differential "${sites[@]}" --out "$out/field.json"
+python -m ml.eval.coc_trex_weak_offset_nights "${sites[@]}" --root "$windows" --out "$out/offset-field.json"
+python -m ml.eval.coc_trex_rim_pilot "${sites[@]}" --reference "$prior/alignment/result.json" \
+  --out "$out/periphery.json"
+python -m ml.eval.coc_trex_rim_nights "${sites[@]}" --root "$windows" --out "$out/offset-rim.json"
+for cohort in pilots atha_rgb-07 rabb_rgb-06; do
+  python -m ml.eval.coc_trex_direct_motion "${sites[@]}" --root "$windows" \
+    --cohort "$cohort" --out "$out/direct-$cohort.json"
+done
+```
+
+Separate the evidence for moving sky and fixed optics. Differencing
+disjoint stacks suppresses stationary detector texture. A peak at the
+predicted motion across a field does not identify individual stars.
+The individual-exposure diagnostic uses distinct auxiliary means from
+06:01 and 06:03 UTC and repeats with them exchanged. Require both lags on
+the same target and check duplicate, wrong-epoch and translation controls.
+Peripheral correlation must survive readout-only controls and show a
+repeatable response to illumination. Shared frames, overlapping stacks
+and later exposures limit all these tests to retrospective diagnostics.
+Keep the original duplicate and timing checks and single-frame fallback.
+
 #### Independent reader packets
 
 ```bash
