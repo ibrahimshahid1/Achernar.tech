@@ -18,6 +18,51 @@ bash /scratch/achernar_ml_runs/manifests/ibr130/volume.sh check
 df -h /scratch/achernar_ml_runs
 ```
 
+### Persistent intake on the Data drive
+
+Use the encrypted dataset workspace on the separate NTFS Data drive, UUID
+`F2B83628B835EBAB`. The contents of `/mnt/data/achernar_datasets` are
+ciphertext. Access them through the private gocryptfs view as `node_01`.
+The view lives under the user's home directory and uses Data drive capacity.
+The mount is on demand. Recheck after a reboot or drive reconnection.
+
+```sh
+ops=/scratch/achernar_ml_runs/manifests/ibr134
+bash "$ops/mount.sh" || exit 1
+datasets="$HOME/.local/share/achernar/datasets"
+mountpoint -q "$datasets" || exit 1
+df -h "$datasets"
+```
+
+* Read `originals/public` and `originals/raws` as immutable mirrors of the
+  APFS inventory. The source volume remains authoritative. Treat any
+  `.pending` directory as incomplete.
+* `external-20270101` preserves public input files from IBR-122 through
+  IBR-127, including the KHOnet archive and TREx observation windows and
+  calibration maps. Its directory names preserve the originating run IDs.
+* Check the full mirror with `(cd "$ops" && sha256sum -c receipt.sha256 && python3 check.py originals)`.
+  This reads about 98 GB. Use `bash "$ops/external.sh" check` for the external
+  archives. Never run a second transfer over an existing archive.
+* The mount helper verifies the device, private configuration and unpacked
+  gocryptfs binary. Recovery material belongs outside the repository and
+  outside the encrypted view. Keep the original encrypted recovery backups.
+
+For **new** data, allocate an empty versioned destination. Verify sufficient
+free space for downloaded files, expanded data and temporary files first.
+
+```sh
+# After the mount checks above, choose a unique issue and version.
+name="ibrNNN-survey-v1"
+mkdir "$datasets/incoming/$name" || exit 1
+export ACHERNAR_PUBLIC_DATA_ROOT="$datasets/incoming/$name"
+```
+
+Public intake refuses direct writes to the shared NTFS filesystem and to
+protected mirror paths. Use the mounted view for persistent datasets and
+the SSD for bounded per-experiment inputs, results and temporary caches.
+
+### SSD working sets
+
 Reuse hash-verified, split-appropriate inputs where possible. The existing
 `/scratch/achernar-ibr78/public` is a partial working set. Treat it as
 read-only. KHOnet and TREx inputs remain with their original private
@@ -37,7 +82,7 @@ bash /scratch/achernar_ml_runs/manifests/ibr130/volume.sh stage-dev "$run" || ex
 fit="$run/public/lenghu_sky8_human"
 ```
 
-For a new, bounded intake on node01, choose a fresh run using
+For a temporary, bounded experiment on node01, choose a fresh run using
 [`ml.run_storage`](../ml/README.md#experiment-storage). After checking that
 the scratch mount and capacity are correct, create the working directory
 and set the variable in the job shell. This example only selects a location.

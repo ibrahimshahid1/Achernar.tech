@@ -5,9 +5,36 @@ import argparse
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 
 ROOT_ENV = "ACHERNAR_PUBLIC_DATA_ROOT"
+DATA_MOUNT = Path.home() / ".local/share/achernar/datasets"
+CIPHER_DIR = Path("/mnt/data/achernar_datasets")
+DATA_UUID = "F2B83628B835EBAB"
+
+
+def _identity(path: Path, fields: str) -> list[str]:
+    try:
+        return subprocess.check_output(
+            ["findmnt", "-n", "-T", str(path), "-o", fields], text=True,
+        ).split()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise argparse.ArgumentTypeError("Cannot verify the node01 Data mount") from exc
+
+
+def _check_node(target: Path) -> None:
+    mount = _mount(target)
+    if target.is_relative_to(DATA_MOUNT):
+        incoming = DATA_MOUNT / "incoming"
+        if (mount != DATA_MOUNT or incoming not in target.parents
+                or _identity(mount, "SOURCE,FSTYPE") != [str(CIPHER_DIR), "fuse.gocryptfs"]
+                or _identity(CIPHER_DIR, "TARGET,UUID") != ["/mnt/data", DATA_UUID]):
+            raise argparse.ArgumentTypeError(
+                "Use a fresh incoming subdirectory on the verified encrypted Data mount"
+            )
+    elif target.is_relative_to(CIPHER_DIR.parent) or mount == Path("/"):
+        raise argparse.ArgumentTypeError("Use encrypted Data intake or a verified node01 scratch mount")
 
 
 def _mount(path: Path) -> Path:
@@ -37,8 +64,7 @@ def intake_root(value: str) -> Path:
         if (mount.parent != Path("/Volumes") or mount.stat().st_dev == Path.home().stat().st_dev):
             raise argparse.ArgumentTypeError("Keep dataset payloads off the Mac. Run intake on node01.")
     elif socket.gethostname().split(".", 1)[0] == "node01":
-        if _mount(target) == Path("/"):
-            raise argparse.ArgumentTypeError("Use a verified data or scratch mount on node01, outside the OS disk")
+        _check_node(target)
     return target
 
 

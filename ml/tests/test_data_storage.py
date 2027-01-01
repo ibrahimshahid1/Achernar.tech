@@ -69,3 +69,30 @@ def test_never_accept_an_existing_file(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         parser().parse_args([])
     assert file.read_text() == "keep"
+
+
+def test_data_intake_requires_private_new_destination_and_correct_drive(tmp_path, monkeypatch):
+    vault = tmp_path.resolve() / "view"
+    cipher = tmp_path.resolve() / "shared" / "encrypted"
+    job = vault / "incoming" / "run"
+    for path in (job, vault / "originals", cipher, cipher.parent / "other"):
+        path.mkdir(parents=True)
+    monkeypatch.setattr(storage.sys, "platform", "linux")
+    monkeypatch.setattr(storage.socket, "gethostname", lambda: "node01")
+    monkeypatch.setattr(storage, "DATA_MOUNT", vault)
+    monkeypatch.setattr(storage, "CIPHER_DIR", cipher)
+    monkeypatch.setattr(storage, "_mount", lambda p: vault if p.is_relative_to(vault) else cipher.parent)
+    identities = {vault: [str(cipher), "fuse.gocryptfs"], cipher: ["/mnt/data", storage.DATA_UUID]}
+    monkeypatch.setattr(storage, "_identity", lambda p, fields: identities[p])
+    assert storage.intake_root(str(job)) == job
+    for path in (vault, vault / "originals", job.parent, cipher, cipher.parent / "other"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            storage.intake_root(str(path))
+    for path in (vault, cipher):
+        with monkeypatch.context() as ctx:
+            ctx.setitem(identities, path, ["wrong"])
+            with pytest.raises(argparse.ArgumentTypeError):
+                storage.intake_root(str(job))
+    monkeypatch.setattr(storage, "_mount", lambda p: Path("/home"))
+    with pytest.raises(argparse.ArgumentTypeError):
+        storage.intake_root(str(job))

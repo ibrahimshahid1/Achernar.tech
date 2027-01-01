@@ -10,7 +10,13 @@ Keep new downloads, synthetic sets, image packets, masks, tensors and caches
 on node01. Check capacity before staging. Never fall back to a Mac checkout,
 temporary folder, Git object store, or a substitute directory under `/Volumes`.
 Return small summaries and only the assets needed by requested reviews.
-The separate Data drive holds encrypted backups. Keep Time Machine untouched.
+Use the encrypted **Data drive** workspace for persistent intake on node01.
+First run `bash /scratch/achernar_ml_runs/manifests/ibr134/mount.sh`.
+The private view is `~/.local/share/achernar/datasets`. Read existing
+`originals` and `external-20270101` as immutable inputs. Create a fresh
+`incoming/<dataset-and-version>` under the mounted view for new imports.
+Never write plaintext into `/mnt/data` or use the underlying encrypted
+directory as a dataset path. Keep backups separate and Time Machine untouched.
 
 For all new experiments, put run outputs on **node01's SSD** under
 `/scratch/achernar_ml_runs/achernar-<family>-runs/<unique-run>`.

@@ -1,9 +1,10 @@
 # Achernar ML
 
 Keep datasets on node01. The [data storage guide](../docs/training-data-storage.md)
-identifies the read-only AchernarData originals, Linux working copies and
-verified recovery archives. Direct downloads and synthetic generation to a
-verified working directory on node01 with `ACHERNAR_PUBLIC_DATA_ROOT` or
+identifies the read-only AchernarData originals, encrypted Data drive,
+Linux working copies and recovery archives. For persistent downloads or
+synthetic datasets, mount the Data workspace and choose a new
+`~/.local/share/achernar/datasets/incoming/<version>` with `ACHERNAR_PUBLIC_DATA_ROOT` or
 `--root`. Keep raw files, intermediate image banks and reader packets off the Mac.
 
 ## Experiment storage

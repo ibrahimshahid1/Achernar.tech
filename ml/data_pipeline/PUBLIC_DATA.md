@@ -50,7 +50,10 @@ Run these commands on node01 from the repository root with Python 3.12 or
 later. Choose a verified, writable working directory with space for the
 requested stage. The bulk download alone needs up to 85 GB plus a 20 GB
 reserve. Check the [storage guide](../../docs/training-data-storage.md)
-before any transfer. Use a separate import environment.
+before any transfer. Use a separate import environment. For persistent
+intake, mount the private Data drive view with the helper in the guide and
+point `ACHERNAR_PUBLIC_DATA_ROOT` to a fresh directory under
+`~/.local/share/achernar/datasets/incoming`. Leave the originals intact.
 
 ```sh
 test -n "$ACHERNAR_PUBLIC_DATA_ROOT" && test -d "$ACHERNAR_PUBLIC_DATA_ROOT" || exit 1
