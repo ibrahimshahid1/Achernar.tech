@@ -150,8 +150,8 @@ tmp/
 /docs/*
 !/docs/training-data-storage.md
 
-# Z114 GoTo retrofit working notes (CAD measurements, fit analysis, plans) — local only, never committed.
-mount_cad/
+# Local mechanical CAD, print files, and validation records.
+/cad_models/
 
 # ESP32 mount firmware for the Z114 retrofit (flashed to the controller) — local only, never committed.
 /mount_cad_esp_32_firmware/
@@ -171,6 +171,3 @@ node_modules/
 # Private local COC camera review samples and operator notes.
 /achernar-daemon/coc-shadow/
 /coc-shadow/
-
-# Local SV105 / binocular-objective guide scope CAD.
-/sv105_guide_scope/
